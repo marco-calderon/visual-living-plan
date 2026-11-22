@@ -78,6 +78,7 @@ Home directory for the service is `~/.config/living-plan` (`$XDG_CONFIG_HOME/liv
 - Every page toolbar is a `header` with the class `titlebar`. The desktop app pads and drags that element on macOS, so a new page keeps the class.
 - A plan page's toolbar is fixed (`src/planPage.css`) and its column pads for it. The hosted plan page (`src/PlanShell.tsx`) takes only `hostToolbarControlsCss`; the dashboards' sticky bar (`hostToolbarBarCss`) would leave its height again as empty space above the plan.
 - The bundled service in the desktop app reads its files at the same paths relative to `dist/cli.js` as the npm package does. A new file the service reads at runtime goes into `SERVICE_ASSETS` in `scripts/build-desktop.ts`. A dependency must still bundle with `bun build`.
+- A package the CLI imports at runtime goes in `dependencies`, not `devDependencies`. The npm package's `dist/` is `tsc` output, not a bundle, and npm installs no devDependencies for its users. The Package check in `.github/workflows/test.yml` installs the packed tarball that way and runs the CLI, so a missing one fails there.
 - A `workflow` block is required in a plan. `check` fails without it.
 - While execution is active, plan forms and review return HTTP 409.
 - Diagnostic logs are not submissions and are not shown on the page. They are files under `~/.config/living-plan/logs` (one registry file per day, one file per plan). `live-plan logs` reads them without a running service, and a restart leaves them in place.

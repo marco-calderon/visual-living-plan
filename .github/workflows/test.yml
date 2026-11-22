@@ -1,9 +1,10 @@
 name: Tests
 
-# Unit and end-to-end tests for every pull request and every push to main.
-# publish.yml calls this workflow too, so a release is published only when both jobs pass.
+# Unit and end-to-end tests, and a check of the npm package, for every pull request and every
+# push to main. publish.yml calls this workflow too, so a release is published only when all
+# three jobs pass.
 #
-# To block merging on a failure, require the "Unit tests" and "E2E tests" checks on main
+# To block merging on a failure, require the "Unit tests", "E2E tests", and "Package" checks on main
 # (Settings → Rules → Rulesets, or Settings → Branches). See docs/context.md.
 on:
   pull_request:
@@ -74,3 +75,34 @@ jobs:
           path: test-results/
           retention-days: 7
           if-no-files-found: ignore
+
+  package:
+    name: Package
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      # prepack builds with scripts/build-cli.mjs, which bundles with `bun build`, and the CLI runs on Bun.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - run: npm ci
+
+      # The tarball npm publish would upload, installed with its runtime dependencies alone, as
+      # `npx` and `npm i -g` install it. A module the CLI loads that is only a devDependency fails
+      # here, not after a release.
+      - name: The packed CLI runs from a clean install
+        run: |
+          mkdir -p "$RUNNER_TEMP/pack" "$RUNNER_TEMP/clean"
+          npm pack --pack-destination "$RUNNER_TEMP/pack"
+          cd "$RUNNER_TEMP/clean"
+          npm init -y > /dev/null
+          npm install --omit=dev --no-audit --no-fund "$RUNNER_TEMP"/pack/visual-living-plan-*.tgz
+          ./node_modules/.bin/live-plan --version
+          ./node_modules/.bin/live-plan check node_modules/visual-living-plan/examples/rate-limit.plan.md > /dev/null
