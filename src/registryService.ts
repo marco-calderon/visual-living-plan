@@ -16,6 +16,9 @@ import { bindElysia } from './httpServer'
 import { archivePlanFile, archivedPlanPath, isPathInside } from './planArchive'
 import { createPlanHost, type PlanHost } from './planHost'
 import { registerPlanRoutes } from './planRoutes'
+import { createMcpEndpoint, type McpEndpoint } from './mcp/endpoint'
+import { choosePlanOpen, rememberPageOpened } from './openedPages'
+import { openUrl } from './openUrl'
 import { guardRequest } from './requestGuard'
 import { readClientAsset } from './planSession'
 import { authorizeLan, cookieValue, currentPeer, grantLanEntry, LAN_COOKIE } from './lanAccess'
@@ -190,6 +193,8 @@ export async function startRegistryServer(options: {
   resolvePeer?: (request: Request) => string | null
   /** Skip mDNS. Tests set this so a LAN-enabled home does not open UDP 5353. */
   advertise?: boolean
+  /** Test seam. Production opens a plan the MCP `serve_plan` tool serves, the first time only, as `serve` does. */
+  openPage?: (url: string) => Promise<void>
 }): Promise<RegistryServer> {
   installServiceLogCapture()
   const host = options.host ?? DEFAULT_REGISTRY_HOST
@@ -215,6 +220,22 @@ export async function startRegistryServer(options: {
     onFinish: remember,
   })
 
+  const mcp: McpEndpoint = createMcpEndpoint({
+    home: options.home,
+    planHost,
+    planUrl: (id) => `${originBox.current.replace(/\/$/, '')}/plans/${id}/`,
+    openPage: options.openPage ?? ((url) => openPageOnce(url, options.home)),
+    version: options.version ?? '0.0.0',
+  })
+  const peerOf = (request: Request): string => (options.resolvePeer ? (options.resolvePeer(request) ?? '') : currentPeer())
+  // The MCP and OAuth handlers read the body themselves.
+  const mcpRoute = async ({ request, set }: { request: Request; set: { status?: number | string } }) => {
+    const response = await mcp.handle(request, peerOf(request))
+    if (response) return response
+    set.status = 404
+    return { error: 'Not found' }
+  }
+
   function dashboardPlans(window?: RunWindow): PlanRecord[] {
     // Plans deleted from the dashboard keep their rows. They are only left out here.
     const deleted = store.deletedPlanIds()
@@ -227,7 +248,7 @@ export async function startRegistryServer(options: {
       .onBeforeHandle(({ request, set }) => {
         set.headers['cache-control'] = 'no-store'
         const url = new URL(request.url)
-        const peer = options.resolvePeer ? (options.resolvePeer(request) ?? '') : currentPeer()
+        const peer = peerOf(request)
         const guard = guardRequest({
           method: request.method,
           host: request.headers.get('host'),
@@ -267,6 +288,32 @@ export async function startRegistryServer(options: {
         set.status = 500
         recordUnexpectedError(error, request)
         return { error: error instanceof Error ? error.message : 'Unknown error' }
+      })
+      .all('/mcp', mcpRoute, { parse: 'none' })
+      .all('/oauth/*', mcpRoute, { parse: 'none' })
+      .all('/.well-known/*', mcpRoute, { parse: 'none' })
+      .get('/api/mcp/agents', ({ request, set }) => {
+        if (!authorized(request, token)) {
+          set.status = 401
+          return { error: 'Unauthorized' }
+        }
+        return { url: `${originBox.current.replace(/\/$/, '')}/mcp`, agents: mcp.store.listGrants() }
+      })
+      .delete('/api/mcp/agents', ({ request, set }) => {
+        if (!authorized(request, token)) {
+          set.status = 401
+          return { error: 'Unauthorized' }
+        }
+        return { ok: true, revoked: mcp.store.revoke() }
+      })
+      .delete('/api/mcp/agents/:clientId', ({ request, params, set }) => {
+        if (!authorized(request, token)) {
+          set.status = 401
+          return { error: 'Unauthorized' }
+        }
+        const revoked = mcp.store.revoke(String(params.clientId ?? ''))
+        if (!revoked) set.status = 404
+        return revoked ? { ok: true, revoked } : { error: 'No agent with that id' }
       })
       .get('/dashboard', () => html(dashboardPage))
       .get('/api/dashboard', ({ request, set }) => {
@@ -526,6 +573,7 @@ export async function startRegistryServer(options: {
   try {
     bound = bindElysia(app, host, options.port ?? 0)
   } catch (error) {
+    await mcp.close()
     await planHost.close()
     store.close()
     throw error
@@ -581,9 +629,18 @@ export async function startRegistryServer(options: {
       if (lock?.pid === process.pid) {
         await rm(registryLockPath(options.home), { force: true })
       }
+      await mcp.close()
       await planHost.close()
       store.close()
       await bound.stop()
     },
   }
+}
+
+/** Open a plan page the MCP `serve_plan` tool served, once per machine, as `serve` does. */
+async function openPageOnce(url: string, home: string): Promise<void> {
+  const choice = await choosePlanOpen(url, { noOpen: false, forceOpen: false }, home).catch(() => 'open' as const)
+  if (choice === 'skip') return
+  await openUrl(url)
+  await rememberPageOpened(url, home).catch(() => undefined)
 }

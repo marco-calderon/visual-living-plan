@@ -283,6 +283,7 @@ flowchart LR
   Archive["plans/id.plan.md"]
 
   Agent -->|"serve, review, events, wait, close"| Service
+  Agent -->|"MCP tools over /mcp"| Service
   Browser -->|"page and form posts"| Service
   Service -->|"watch"| File
   Service -->|"sessions and finished runs"| DB
@@ -293,6 +294,27 @@ flowchart LR
 Each plan is a session under `/plans/<id>/`. The id is a stable hash of the plan path, so registering the same file again returns the same URL.
 
 `--no-registry` does not use this service. It starts one private server for that plan, at the root of its own port. Tests and one-shot runs use that path. That process is the server. The page stops when `serve` exits, and when `review` finishes on approve or deny. Iterate leaves the private process running. The server does not register itself in the plan list. It proxies `GET /api/processes` to the service when a registry URL was passed in, so the Plans panel still works. The agent stream on that server does not require a token.
+
+### The MCP server
+
+The same service answers MCP at `/mcp` ([ADR 0043](decisions/0043-mcp-server.md)). `src/mcp/endpoint.ts` checks the bearer token and hands the request to the SDK's `createMcpHandler`, which builds a server with the six tools from `src/mcp/planTools.ts` for each request. The tools call the plan host and sessions in the same process. `wait_for_events` listens through `PlanSession.listenAgent`, so the page counts it as a listening agent, and acks what it returns. Answers stream over SSE with keep-alive frames, so a wait of several minutes is one request.
+
+The tokens come from the OAuth 2.1 server in `src/mcp/oauthServer.ts`: discovery documents under `/.well-known/`, registration, a consent page at `/oauth/authorize` that only a loopback peer can answer, and a token endpoint with PKCE and refresh. Registered agents and token hashes are in `mcp-oauth.sqlite` (`src/mcp/oauthStore.ts`).
+
+```mermaid
+sequenceDiagram
+  participant Agent as Agent (MCP client)
+  participant Service as Plan service
+  participant Browser as Browser on this machine
+  Agent->>Service: POST /mcp
+  Service-->>Agent: 401, resource_metadata
+  Agent->>Service: discovery, POST /oauth/register
+  Agent->>Browser: open /oauth/authorize
+  Browser->>Service: Allow
+  Service-->>Agent: redirect with code
+  Agent->>Service: POST /oauth/token (code, PKCE verifier)
+  Agent->>Service: POST /mcp with the bearer token
+```
 
 ## Where a request goes
 
@@ -447,7 +469,7 @@ A row overlaps the selected window when it started before the end of the window 
 
 ## What survives a restart
 
-The service writes each open session into `plans` in `~/.config/living-plan/registry.sqlite`. The token, path, and mode are columns. Iteration, responses, comments, execution, review, cwd, and the theme config path are keys in `meta`. Submissions are rows in `plan_events`. On startup it opens those rows again and reattaches the watchers. A missing plan file drops that session. Diagnostic logs are not in the database. They are files under `~/.config/living-plan/logs` and stay on disk across a restart.
+The service writes each open session into `plans` in `~/.config/living-plan/registry.sqlite`. The token, path, and mode are columns. Iteration, responses, comments, execution, review, cwd, and the theme config path are keys in `meta`. Submissions are rows in `plan_events`. On startup it opens those rows again and reattaches the watchers. A missing plan file drops that session. Diagnostic logs are not in the database. They are files under `~/.config/living-plan/logs` and stay on disk across a restart. MCP agents and their token hashes are in `mcp-oauth.sqlite` in the same home, so a restart keeps every agent signed in. A consent page or a code in flight is lost.
 
 `live-plan close`, the idle timeout, and `DELETE /api/plans/<id>` clear that session's token and its `plan_events` rows. A row that is only a session is deleted. A live process row stays until it is pruned. Stopping the service process does not. The next start restores the sessions whose plan files are still on disk. Finished runs stay in `plan_runs` and are not reopened. Live private servers are `plans` rows with a pid in `meta`. A database that still has the older `processes` table, wide columns, or `plan_sessions` is folded into this shape on open. The copied markdown stays at `~/.config/living-plan/plans/<id>.plan.md`.
 

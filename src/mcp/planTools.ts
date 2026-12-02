@@ -1,0 +1,289 @@
+import { dirname, isAbsolute, resolve } from 'node:path'
+import { McpServer, type CallToolResult } from '@modelcontextprotocol/server'
+import { z } from 'zod'
+import { HttpError } from '../http'
+import { checkPlanFile } from '../planCheck'
+import type { PlanHost } from '../planHost'
+import type { PlanSession } from '../planSession'
+import type { PlanSubmissionEvent } from '../types'
+
+/** How long `wait_for_events` waits by default, and at most. */
+export const DEFAULT_WAIT_SECONDS = 300
+export const MAX_WAIT_SECONDS = 3600
+/** After the first submission, wait this long for others sent with it, so one call returns the batch. */
+const BATCH_SETTLE_MS = 200
+const PROGRESS_EVERY_MS = 15_000
+
+export const SERVER_INSTRUCTIONS = `Living Plan shows a plan file you write as a page a person reads and answers.
+
+1. Write the plan as a .plan.md file (the live-plan skill has the format) and call check_plan.
+2. Call serve_plan. The page opens for the person.
+3. Call wait_for_events, again and again. Each call returns what the person submitted: answers (interaction), comments (comment), and verdicts (review). An empty list means nothing came in yet; call it again.
+4. Answer each comment with reply_to_comment. Edit the plan file to show progress; the page updates by itself.
+5. Call set_mode with review when you need the person to approve, deny, or ask for another iteration.
+6. Call close_plan when the work is done.
+
+Every tool takes the plan file's absolute path.`
+
+export type PlanToolOptions = {
+  planHost: PlanHost
+  /** The page URL of a hosted plan. */
+  planUrl: (id: string) => string
+  /** Open a newly served page for the person. */
+  openPage: (url: string) => Promise<void>
+  version: string
+}
+
+const planPath = z.string().describe('Absolute path of the .plan.md file')
+
+function text(value: unknown, isError = false): CallToolResult {
+  return {
+    content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }],
+    ...(isError ? { isError: true } : {}),
+  }
+}
+
+function failure(error: unknown): CallToolResult {
+  if (error instanceof HttpError) return text(error.message, true)
+  if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') {
+    return text('No file at that path.', true)
+  }
+  return text(error instanceof Error ? error.message : String(error), true)
+}
+
+/** Run a tool body and turn a thrown error into a tool error the agent can read. */
+async function attempt(run: () => Promise<CallToolResult> | CallToolResult): Promise<CallToolResult> {
+  try {
+    return await run()
+  } catch (error) {
+    return failure(error)
+  }
+}
+
+function planFile(plan: string): string {
+  if (!isAbsolute(plan)) throw new HttpError(400, 'Pass the plan file as an absolute path.')
+  if (!plan.endsWith('.md')) throw new HttpError(400, 'A plan file ends in .md.')
+  return resolve(plan)
+}
+
+function openSession(planHost: PlanHost, plan: string): PlanSession {
+  const session = planHost.sessionForPath(planFile(plan))
+  if (!session) throw new HttpError(404, 'This plan is not open. Call serve_plan first.')
+  return session
+}
+
+/** The submission as the CLI prints it: event, id, seq, and data. */
+function shown(event: PlanSubmissionEvent) {
+  return { event: event.event, id: event.id, seq: event.seq, data: event.data }
+}
+
+/**
+ * Wait until the person submits something, the timeout passes, or the call is cancelled. While it
+ * waits, the page shows an agent connected. Submissions that reach a call still open are marked
+ * delivered; a cancelled call leaves them queued for the next one.
+ */
+export async function waitForSubmissions(
+  session: PlanSession,
+  timeoutMs: number,
+  signal: AbortSignal,
+  onTick?: (elapsedMs: number) => void,
+): Promise<{ events: PlanSubmissionEvent[]; closed: boolean }> {
+  const listening = new AbortController()
+  const started = Date.now()
+  const received = new Map<string, PlanSubmissionEvent>()
+  let closed = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let tick: ReturnType<typeof setInterval> | undefined
+  try {
+    await new Promise<void>((finish) => {
+      const settle = () => {
+        if (timer) clearTimeout(timer)
+        timer = setTimeout(finish, BATCH_SETTLE_MS)
+      }
+      const take = (event: PlanSubmissionEvent) => {
+        if (event.deliveredAt != null || received.has(event.id)) return
+        received.set(event.id, event)
+        settle()
+      }
+      signal.addEventListener('abort', () => finish(), { once: true })
+      const pending = session.listenAgent(
+        {
+          onNotice: take,
+          onClose: () => {
+            closed = true
+            finish()
+          },
+        },
+        listening.signal,
+      )
+      for (const event of pending) take(event)
+      if (received.size === 0) timer = setTimeout(finish, timeoutMs)
+      if (onTick) tick = setInterval(() => onTick(Date.now() - started), PROGRESS_EVERY_MS)
+      if (signal.aborted) finish()
+    })
+  } finally {
+    if (timer) clearTimeout(timer)
+    if (tick) clearInterval(tick)
+    listening.abort()
+  }
+  const events = [...received.values()].sort((left, right) => left.seq - right.seq)
+  if (events.length > 0 && !signal.aborted && !closed) session.acknowledgeEvents({ ids: events.map((event) => event.id) })
+  return { events: signal.aborted ? [] : events, closed }
+}
+
+/** One MCP server instance with the six plan tools. The handler builds one per request. */
+export function createPlanToolServer(options: PlanToolOptions): McpServer {
+  const { planHost } = options
+  const server = new McpServer(
+    { name: 'living-plan', title: 'Living Plan', version: options.version },
+    { instructions: SERVER_INSTRUCTIONS },
+  )
+
+  server.registerTool(
+    'check_plan',
+    {
+      title: 'Check a plan file',
+      description: 'Validate a .plan.md file before serving it. Returns its title, form ids, and workflow, or the error to fix.',
+      inputSchema: z.object({ plan: planPath }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    ({ plan }) =>
+      attempt(async () => {
+        const checked = await checkPlanFile(planFile(plan))
+        return text(checked, Boolean(checked.error))
+      }),
+  )
+
+  server.registerTool(
+    'serve_plan',
+    {
+      title: 'Show a plan',
+      description:
+        'Open the plan as a page for the person and return its URL. Serving an open plan again keeps its answers and comments.',
+      inputSchema: z.object({ plan: planPath }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    ({ plan }) =>
+      attempt(async () => {
+        const path = planFile(plan)
+        const checked = await checkPlanFile(path)
+        const hosted = await planHost.register({ planPath: path, mode: 'watch', cwd: dirname(path) })
+        await options.openPage(hosted.url).catch(() => undefined)
+        // The page shows a plan that does not compile as an error. The agent hears it here too.
+        return text({
+          id: hosted.id,
+          url: hosted.url,
+          mode: hosted.mode,
+          plan: hosted.planPath,
+          ...(checked.error ? { error: checked.error } : {}),
+        })
+      }),
+  )
+
+  server.registerTool(
+    'wait_for_events',
+    {
+      title: 'Wait for the person',
+      description:
+        'Wait for what the person submits on the plan page: answers (interaction), comments (comment), and verdicts (review). ' +
+        'Returns as soon as something arrives, or an empty list after timeout_seconds. Call it again to keep listening.',
+      inputSchema: z.object({
+        plan: planPath,
+        timeout_seconds: z
+          .number()
+          .int()
+          .min(1)
+          .max(MAX_WAIT_SECONDS)
+          .optional()
+          .describe(`Seconds to wait before returning an empty list. Default ${DEFAULT_WAIT_SECONDS}.`),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    },
+    ({ plan, timeout_seconds }, ctx) =>
+      attempt(async () => {
+        const session = openSession(planHost, plan)
+        const progressToken = ctx.mcpReq._meta?.progressToken
+        const onTick =
+          progressToken === undefined
+            ? undefined
+            : (elapsedMs: number) =>
+                void ctx.mcpReq
+                  .notify({
+                    method: 'notifications/progress',
+                    params: { progressToken, progress: Math.round(elapsedMs / 1000), message: 'Waiting for the person' },
+                  })
+                  .catch(() => undefined)
+        const timeoutMs = (timeout_seconds ?? DEFAULT_WAIT_SECONDS) * 1000
+        const { events, closed } = await waitForSubmissions(session, timeoutMs, ctx.mcpReq.signal, onTick)
+        if (closed) return text('The plan was closed while waiting.', true)
+        return text({ events: events.map(shown), mode: session.mode, timedOut: events.length === 0 })
+      }),
+  )
+
+  server.registerTool(
+    'set_mode',
+    {
+      title: 'Set the page mode',
+      description:
+        'watch shows status, comment invites comments, review asks for a verdict (approve, deny, or iterate). The verdict arrives through wait_for_events.',
+      inputSchema: z.object({
+        plan: planPath,
+        mode: z.enum(['watch', 'comment', 'review']),
+        iteration: z.number().int().min(1).optional().describe('Review round number, when starting a new round'),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    ({ plan, mode, iteration }) =>
+      attempt(() => {
+        const session = openSession(planHost, plan)
+        return text(session.updateMode(iteration === undefined ? { mode } : { mode, iteration }))
+      }),
+  )
+
+  server.registerTool(
+    'reply_to_comment',
+    {
+      title: 'Reply to a comment',
+      description:
+        'Reply to a comment from wait_for_events and mark it answered. Set keep_open to reply without closing it.',
+      inputSchema: z.object({
+        plan: planPath,
+        comment_id: z.string().min(1).describe('The id in the comment event data'),
+        text: z.string().min(1).max(4000),
+        outcome: z
+          .enum(['implemented', 'errored', 'issues'])
+          .optional()
+          .describe('How it ended. Default implemented. Not used with keep_open.'),
+        keep_open: z.boolean().optional(),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    },
+    ({ plan, comment_id, text: reply, outcome, keep_open }) =>
+      attempt(() => {
+        if (keep_open && outcome) return text('outcome closes the comment. Leave it out with keep_open.', true)
+        const session = openSession(planHost, plan)
+        session.replyToComment(comment_id, { text: reply })
+        if (keep_open) return text({ ok: true, commentId: comment_id, open: true })
+        session.addressComment(comment_id, outcome ? { outcome } : {})
+        return text({ ok: true, commentId: comment_id, outcome: outcome ?? 'implemented' })
+      }),
+  )
+
+  server.registerTool(
+    'close_plan',
+    {
+      title: 'Close a plan',
+      description: 'Close the plan page when the work is done. The plan file stays; the run moves to the dashboard history.',
+      inputSchema: z.object({ plan: planPath }),
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    ({ plan }) =>
+      attempt(async () => {
+        const session = openSession(planHost, plan)
+        await planHost.closePlan(session.id)
+        return text({ ok: true, closed: options.planUrl(session.id) })
+      }),
+  )
+
+  return server
+}

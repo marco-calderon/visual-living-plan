@@ -18,6 +18,30 @@ From this repo, `npm run skills:install` copies [`skills/live-plan/`](../skills/
 
 Changing this repository: start with [`docs/context.md`](context.md), [`docs/architecture`](architecture/README.md), and the document design in [`DESIGN.md`](../DESIGN.md). Light and dark use that palette. An accent color does not repaint the page, cards, or body text.
 
+## MCP server
+
+The plan service on this machine is also an MCP server, at `http://127.0.0.1:9477/mcp`. An agent that speaks MCP can drive a plan with tool calls instead of shell commands: no background `events` process to start again, and no output to read after it exits. Add it once as a streamable HTTP server:
+
+```bash
+live-plan mcp                                                          # prints the URL and the agents signed in; starts the service
+claude mcp add --transport http living-plan http://127.0.0.1:9477/mcp  # Claude Code
+```
+
+Other agents take the same URL in their MCP config. The first time, the agent signs in with OAuth: a Living Plan page opens in the browser on this machine, and the person chooses Allow. The token lasts an hour and the agent renews it by itself for 30 days. `live-plan mcp revoke` signs every agent out.
+
+| MCP tool | CLI command | Arguments besides `plan` |
+|---|---|---|
+| `check_plan` | `check` | none |
+| `serve_plan` | `serve` | none |
+| `wait_for_events` | `events` | `timeout_seconds` (default 300, at most 3600) |
+| `set_mode` | `mode` | `mode`, `iteration` |
+| `reply_to_comment` | `reply` | `comment_id`, `text`, `outcome`, `keep_open` |
+| `close_plan` | `close` | none |
+
+`plan` is the plan file's absolute path. The loop is the one below with tools in place of commands: `check_plan`, `serve_plan`, then `wait_for_events` again and again. Each call returns `{ "events": [...], "mode", "timedOut" }`, with every event shaped like an `events` line. An empty list means nothing arrived yet. While a call waits, the page shows the agent connected. If the client cancels a call, what arrived stays queued for the next one.
+
+The MCP server covers plans on this machine's service. Use the CLI for `--cloud`, `--no-registry`, `execution`, `search`, and `theme`. The service has to be running before the agent connects: any `live-plan` command or the desktop app starts it.
+
 ## When to use it
 
 - The work has several steps and the human should see which step is active.

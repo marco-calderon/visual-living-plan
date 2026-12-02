@@ -34,6 +34,8 @@ export type PlanHost = {
   listRecords(): ProcessRecord[]
   dashboardRecords(): PlanRecord[]
   getSession(id: string): PlanSession | undefined
+  /** The open session for a plan file, by its absolute path. */
+  sessionForPath(planPath: string): PlanSession | undefined
   authorize(request: Request, session: PlanSession): boolean
   close(): Promise<void>
 }
@@ -315,6 +317,10 @@ export async function createPlanHost(options: {
     },
     getSession(id) {
       return sessions.get(id)
+    },
+    sessionForPath(planPath) {
+      const wanted = resolve(planPath)
+      return [...sessions.values()].find((session) => session.planPath === wanted)
     },
     authorize,
     async close() {

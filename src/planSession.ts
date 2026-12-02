@@ -168,6 +168,14 @@ export type PlanSession = {
   stopExecution: (body?: unknown) => unknown
   browserEvents: (request: Request) => Response
   agentEvents: (request: Request) => Response
+  /**
+   * An agent listening inside the service (the MCP `wait_for_events` tool). It counts as an open agent
+   * stream until `signal` aborts. Returns the submissions still pending; later ones go to `onNotice`.
+   */
+  listenAgent: (
+    handlers: { onNotice: (event: PlanSubmissionEvent) => void; onClose: () => void },
+    signal: AbortSignal,
+  ) => PlanSubmissionEvent[]
   submitInteraction: (interactionId: string, body: unknown, request?: Request) => unknown
   submitComment: (body: unknown, request?: Request) => unknown
   addressComment: (commentId: string, body?: unknown, request?: Request) => unknown
@@ -988,6 +996,33 @@ export async function openPlanSession(options: {
     )
   }
 
+  function listenAgent(
+    handlers: { onNotice: (event: PlanSubmissionEvent) => void; onClose: () => void },
+    signal: AbortSignal,
+  ): PlanSubmissionEvent[] {
+    touch()
+    if (signal.aborted) return pendingEvents()
+    const leave = () => {
+      if (!agentClients.delete(client)) return
+      agentsChanged()
+      touch()
+      persist()
+    }
+    const client: SseClient = {
+      write(event, data) {
+        if (event === 'notice' && data && typeof data === 'object') handlers.onNotice({ ...(data as PlanSubmissionEvent) })
+      },
+      close() {
+        leave()
+        handlers.onClose()
+      },
+    }
+    agentClients.add(client)
+    agentsChanged()
+    signal.addEventListener('abort', leave, { once: true })
+    return pendingEvents()
+  }
+
   function currentAgentPresence(): AgentPresence {
     return agentPresence(agentClients.size, agentSeenAt)
   }
@@ -1292,6 +1327,7 @@ export async function openPlanSession(options: {
     stopExecution,
     browserEvents,
     agentEvents,
+    listenAgent,
     submitInteraction,
     submitComment,
     addressComment,
