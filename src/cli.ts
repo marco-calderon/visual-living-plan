@@ -1337,9 +1337,19 @@ async function cmdMcp(args: string[]): Promise<number> {
   }
   const listed = (await response.json()) as { url: string; agents: McpAgent[] }
   const url = `${origin}/mcp`
+  // A terminal signed in to an account has the hosted server too, and that one is the one to use:
+  // its plans live on the account, and Claude's own connectors can reach it.
+  const account = (await readCloudFile()).account
+  const cloudUrl = account ? `${account.baseUrl}/mcp` : undefined
   if (hasFlag(args, '--json')) {
-    printJsonLine({ url, agents: listed.agents })
+    printJsonLine({ url, ...(cloudUrl ? { cloudUrl } : {}), agents: listed.agents })
     return 0
+  }
+  if (cloudUrl) {
+    console.log(`Living Plan MCP server on your account: ${cloudUrl}`)
+    console.log(`Use it for plans on your account. Steps for each agent: ${account?.baseUrl}, Settings, then Agents.`)
+    console.log('')
+    console.log('For plans that stay on this computer:')
   }
   console.log(`Living Plan MCP server: ${url}`)
   console.log('')

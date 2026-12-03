@@ -1,0 +1,396 @@
+import { McpServer, type CallToolResult } from '@modelcontextprotocol/server'
+import { z } from 'zod'
+import { pendingFromHello, submissionEvent } from '../submissionEvent'
+import type { PlanSubmissionEvent } from '../types'
+import { agentSlotRefusal, planFetch, publishSource, registerPlanFor, type HostEnv } from './app'
+
+/** How long `wait_for_events` waits by default, and at most. */
+export const DEFAULT_WAIT_SECONDS = 300
+export const MAX_WAIT_SECONDS = 3600
+/** After the first submission, wait this long for others sent with it, so one call returns the batch. */
+const BATCH_SETTLE_MS = 200
+const PROGRESS_EVERY_MS = 15_000
+const ID = /^[A-Za-z0-9_-]{8,80}$/
+/** The largest plan source an agent can send in one call. */
+const MAX_SOURCE_CHARS = 1_000_000
+
+export const HOSTED_SERVER_INSTRUCTIONS = `Living Plan shows a plan you write as a page a person reads and answers, on their Living Plan account.
+
+1. Write the plan in the .plan.md format (the live-plan skill has it) and call check_plan with its source.
+2. Call serve_plan with the source. It returns the plan id and the page URL. Give the URL to the person.
+3. Call wait_for_events with the plan id, again and again. Each call returns what the person submitted: answers (interaction), comments (comment), verdicts (review), and their own edits to the plan (edit, with the new source). An empty list means nothing came in yet; call it again.
+4. Answer each comment with reply_to_comment. To show progress, call serve_plan again with the plan id and the new source.
+5. Call set_mode with review when you need the person to approve, deny, or ask for another iteration.
+6. Call close_plan when the work is done.
+
+Every tool but check_plan takes the plan id serve_plan returned.`
+
+export type HostedToolOptions = {
+  env: HostEnv
+  /** The origin the agent called, so page URLs open on the same host. */
+  origin: string
+  user: { id: string; tier?: unknown }
+  version: string
+}
+
+type OwnedPlan = { id: string; token: string; status: string }
+
+class ToolError extends Error {}
+
+function text(value: unknown, isError = false): CallToolResult {
+  return {
+    content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }],
+    ...(isError ? { isError: true } : {}),
+  }
+}
+
+async function attempt(run: () => Promise<CallToolResult>): Promise<CallToolResult> {
+  try {
+    return await run()
+  } catch (error) {
+    return text(error instanceof Error ? error.message : String(error), true)
+  }
+}
+
+/** The plain-text reason a plan route gave, or a short default. */
+async function refusal(response: Response, fallback: string): Promise<string> {
+  const body = await response.text().catch(() => '')
+  try {
+    const parsed = JSON.parse(body) as { error?: unknown }
+    if (typeof parsed.error === 'string' && parsed.error) return parsed.error
+  } catch {
+    // Plain text.
+  }
+  return body.trim().slice(0, 500) || `${fallback} (HTTP ${response.status})`
+}
+
+function deleted(meta: string | null): boolean {
+  try {
+    return Boolean((JSON.parse(meta ?? '{}') as { deletedAt?: unknown }).deletedAt)
+  } catch {
+    return false
+  }
+}
+
+async function ownedPlan(env: HostEnv, userId: string, planId: string): Promise<OwnedPlan> {
+  if (!ID.test(planId)) throw new ToolError('Pass the plan id serve_plan returned.')
+  const row = await env.DB.prepare('SELECT id, user_id, token, status, meta FROM plans WHERE id = ?')
+    .bind(planId)
+    .first<{ id: string; user_id: string; token: string; status: string; meta: string | null }>()
+  if (!row || row.user_id !== userId || deleted(row.meta)) throw new ToolError('No plan with that id on this account. Call serve_plan to publish it.')
+  return { id: row.id, token: row.token, status: row.status }
+}
+
+function openPlan(plan: OwnedPlan): OwnedPlan {
+  if (plan.status !== 'running') throw new ToolError('This plan is closed. Call serve_plan with its id to open it again.')
+  return plan
+}
+
+/** A request to the plan object as its agent, with the plan bearer the CLI keeps in cloud.json. */
+function asAgent(plan: OwnedPlan, method: string, body?: unknown): Request {
+  return new Request('https://plan.internal/', {
+    method,
+    headers: { authorization: `Bearer ${plan.token}`, 'content-type': 'application/json' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  })
+}
+
+async function checkSource(source: string): Promise<{ title?: string; error?: string } | null> {
+  try {
+    // Loaded on first use, like the parser in the plan object.
+    const { checkPlanSource } = await import('../planCheckSource')
+    return await checkPlanSource(source)
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+function shown(event: PlanSubmissionEvent) {
+  return { event: event.event, id: event.id, seq: event.seq, data: event.data }
+}
+
+type AgentSocket = {
+  accept(): void
+  addEventListener(type: 'message', listener: (event: { data: unknown }) => void): void
+  addEventListener(type: 'close' | 'error', listener: () => void): void
+  close(code?: number, reason?: string): void
+}
+
+/**
+ * Listen on the plan object's agent socket, as `events --cloud` does, until the person submits
+ * something, the timeout passes, or the call is cancelled. The open socket is what shows the agent
+ * connected on the page. Submissions that reach a call still open are acked; a cancelled call leaves
+ * them queued for the next one.
+ */
+export async function waitOnPlan(
+  env: HostEnv,
+  plan: OwnedPlan,
+  timeoutMs: number,
+  signal: AbortSignal,
+  onTick?: (elapsedMs: number) => void,
+): Promise<{ events: PlanSubmissionEvent[]; mode: string | null; closed: boolean }> {
+  const refused = await agentSlotRefusal(env, plan.id)
+  if (refused) throw new ToolError(await refusal(refused, 'The agent could not connect'))
+  const upgrade = new Request('https://plan.internal/api/agent-events', {
+    headers: { upgrade: 'websocket', authorization: `Bearer ${plan.token}` },
+  })
+  const response = await planFetch(env, plan.id, upgrade, '/api/agent-events', '')
+  const socket = (response as Response & { webSocket?: AgentSocket | null }).webSocket
+  if (!socket) throw new ToolError(await refusal(response, 'The agent could not connect'))
+  socket.accept()
+  const started = Date.now()
+  const received = new Map<string, PlanSubmissionEvent>()
+  let mode: string | null = null
+  let closed = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let tick: ReturnType<typeof setInterval> | undefined
+  try {
+    await new Promise<void>((finish) => {
+      const settle = () => {
+        if (timer) clearTimeout(timer)
+        timer = setTimeout(finish, BATCH_SETTLE_MS)
+      }
+      const take = (event: PlanSubmissionEvent | null) => {
+        if (!event || event.deliveredAt != null || received.has(event.id)) return
+        received.set(event.id, event)
+        settle()
+      }
+      socket.addEventListener('message', ({ data }) => {
+        let frame: { event?: unknown; data?: unknown }
+        try {
+          frame = JSON.parse(String(data)) as { event?: unknown; data?: unknown }
+        } catch {
+          return
+        }
+        if (frame.event === 'hello') {
+          const hello = frame.data as { mode?: unknown } | null
+          if (typeof hello?.mode === 'string') mode = hello.mode
+          for (const event of pendingFromHello(frame.data)) take(event)
+        } else if (frame.event === 'notice') {
+          take(submissionEvent(frame.data))
+        } else if (frame.event === 'mode') {
+          const next = (frame.data as { mode?: unknown } | null)?.mode
+          if (typeof next === 'string') mode = next
+        }
+      })
+      const onClose = () => {
+        closed = true
+        finish()
+      }
+      socket.addEventListener('close', onClose)
+      socket.addEventListener('error', onClose)
+      signal.addEventListener('abort', () => finish(), { once: true })
+      timer = setTimeout(finish, timeoutMs)
+      if (onTick) tick = setInterval(() => onTick(Date.now() - started), PROGRESS_EVERY_MS)
+      if (signal.aborted) finish()
+    })
+  } finally {
+    if (timer) clearTimeout(timer)
+    if (tick) clearInterval(tick)
+    try {
+      socket.close(1000, 'done')
+    } catch {
+      // Already closed.
+    }
+  }
+  const events = [...received.values()].sort((left, right) => left.seq - right.seq)
+  if (events.length > 0 && !signal.aborted && !closed) {
+    const ack = await planFetch(env, plan.id, asAgent(plan, 'POST', { ids: events.map((event) => event.id) }), '/api/agent-events/ack', '')
+    if (!ack.ok) throw new ToolError(await refusal(ack, 'The events could not be marked received'))
+  }
+  // A close after the batch arrived still hands the batch over.
+  return { events: signal.aborted ? [] : events, mode, closed: closed && events.length === 0 }
+}
+
+/** One MCP server with the six plan tools for one account. The handler builds one per request. */
+export function createHostedPlanTools(options: HostedToolOptions): McpServer {
+  const { env, origin, user } = options
+  const planUrl = (id: string) => `${origin}/plans/${id}/`
+  const planId = z.string().min(1).max(80).describe('The plan id serve_plan returned')
+  const source = z.string().min(1).max(MAX_SOURCE_CHARS).describe('The whole plan, in the .plan.md format')
+  const server = new McpServer(
+    { name: 'living-plan', title: 'Living Plan', version: options.version },
+    { instructions: HOSTED_SERVER_INSTRUCTIONS },
+  )
+
+  server.registerTool(
+    'check_plan',
+    {
+      title: 'Check a plan',
+      description: 'Validate a plan before serving it. Returns its title, form ids, and workflow, or the error to fix.',
+      inputSchema: z.object({ source }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    ({ source: plan }) =>
+      attempt(async () => {
+        const checked = await checkSource(plan)
+        return text(checked, Boolean(checked?.error))
+      }),
+  )
+
+  server.registerTool(
+    'serve_plan',
+    {
+      title: 'Publish a plan',
+      description:
+        'Publish the plan as a page on the Living Plan account and return its id and URL. ' +
+        'Pass the id to publish a new version of a plan already served; its answers and comments stay.',
+      inputSchema: z.object({ source, plan: planId.optional().describe('The id of a plan already served, to update it') }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    ({ source: markdown, plan }) =>
+      attempt(async () => {
+        const checked = await checkSource(markdown)
+        const title = (checked?.title || 'Living plan').slice(0, 200)
+        const problem = checked?.error ? { error: checked.error } : {}
+        if (!plan) {
+          const registered = await registerPlanFor(env, user, { markdown, title, mode: 'watch' }, origin)
+          if (!registered.ok) return text(await refusal(registered, 'The plan could not be published'), true)
+          const body = (await registered.json()) as { plan: { id: string; mode: string } }
+          return text({ id: body.plan.id, url: planUrl(body.plan.id), mode: body.plan.mode, ...problem })
+        }
+        const owned = await ownedPlan(env, user.id, plan)
+        if (owned.status !== 'running') {
+          const reopened = await registerPlanFor(env, user, { cloudId: owned.id, markdown, title, mode: 'watch' }, origin)
+          if (!reopened.ok) return text(await refusal(reopened, 'The plan could not be opened again'), true)
+        }
+        // An edit the person made on the page that this agent has not received would be lost.
+        const events = await planFetch(env, owned.id, new Request('https://plan.internal/'), '/api/events', 'account')
+        if (events.ok) {
+          const { pending } = (await events.json()) as { pending?: Array<{ event?: unknown }> }
+          if (pending?.some((event) => event.event === 'edit')) {
+            return text('The person edited this plan on the page. Call wait_for_events to get their edit, work it into your source, then call serve_plan again.', true)
+          }
+        }
+        const view = await planFetch(env, owned.id, new Request('https://plan.internal/'), '/view', 'account')
+        if (!view.ok) return text(await refusal(view, 'The plan could not be read'), true)
+        const current = (await view.json()) as { revision?: number; mode?: string }
+        const published = await publishSource(
+          asAgent(owned, 'PUT', { markdown, title, revision: current.revision ?? 0 }),
+          env,
+          owned.id,
+          '',
+        )
+        if (published.status === 409) {
+          return text('The plan changed on the page while you published. Call wait_for_events, then serve_plan again.', true)
+        }
+        if (!published.ok) return text(await refusal(published, 'The plan could not be published'), true)
+        const { revision } = (await published.json()) as { revision?: number }
+        return text({ id: owned.id, url: planUrl(owned.id), mode: current.mode ?? 'watch', revision, ...problem })
+      }),
+  )
+
+  server.registerTool(
+    'wait_for_events',
+    {
+      title: 'Wait for the person',
+      description:
+        'Wait for what the person submits on the plan page: answers (interaction), comments (comment), verdicts (review), and edits (edit). ' +
+        'Returns as soon as something arrives, or an empty list after timeout_seconds. Call it again to keep listening.',
+      inputSchema: z.object({
+        plan: planId,
+        timeout_seconds: z
+          .number()
+          .int()
+          .min(1)
+          .max(MAX_WAIT_SECONDS)
+          .optional()
+          .describe(`Seconds to wait before returning an empty list. Default ${DEFAULT_WAIT_SECONDS}.`),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    },
+    ({ plan, timeout_seconds }, ctx) =>
+      attempt(async () => {
+        const owned = openPlan(await ownedPlan(env, user.id, plan))
+        const progressToken = ctx.mcpReq._meta?.progressToken
+        const onTick =
+          progressToken === undefined
+            ? undefined
+            : (elapsedMs: number) =>
+                void ctx.mcpReq
+                  .notify({
+                    method: 'notifications/progress',
+                    params: { progressToken, progress: Math.round(elapsedMs / 1000), message: 'Waiting for the person' },
+                  })
+                  .catch(() => undefined)
+        const timeoutMs = (timeout_seconds ?? DEFAULT_WAIT_SECONDS) * 1000
+        const { events, mode, closed } = await waitOnPlan(env, owned, timeoutMs, ctx.mcpReq.signal, onTick)
+        if (closed) return text('The plan was closed while waiting.', true)
+        return text({ events: events.map(shown), mode, timedOut: events.length === 0 })
+      }),
+  )
+
+  server.registerTool(
+    'set_mode',
+    {
+      title: 'Set the page mode',
+      description:
+        'watch shows status, comment invites comments, review asks for a verdict (approve, deny, or iterate). The verdict arrives through wait_for_events.',
+      inputSchema: z.object({
+        plan: planId,
+        mode: z.enum(['watch', 'comment', 'review']),
+        iteration: z.number().int().min(1).optional().describe('Review round number, when starting a new round'),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    ({ plan, mode, iteration }) =>
+      attempt(async () => {
+        const owned = openPlan(await ownedPlan(env, user.id, plan))
+        const response = await planFetch(env, owned.id, asAgent(owned, 'POST', iteration === undefined ? { mode } : { mode, iteration }), '/api/mode', '')
+        if (!response.ok) return text(await refusal(response, 'The mode did not change'), true)
+        return text(await response.json())
+      }),
+  )
+
+  server.registerTool(
+    'reply_to_comment',
+    {
+      title: 'Reply to a comment',
+      description: 'Reply to a comment from wait_for_events and mark it answered. Set keep_open to reply without closing it.',
+      inputSchema: z.object({
+        plan: planId,
+        comment_id: z.string().min(1).max(200).describe('The id in the comment event data'),
+        text: z.string().min(1).max(4000),
+        outcome: z
+          .enum(['implemented', 'errored', 'issues'])
+          .optional()
+          .describe('How it ended. Default implemented. Not used with keep_open.'),
+        keep_open: z.boolean().optional(),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    },
+    ({ plan, comment_id, text: reply, outcome, keep_open }) =>
+      attempt(async () => {
+        if (keep_open && outcome) return text('outcome closes the comment. Leave it out with keep_open.', true)
+        const owned = openPlan(await ownedPlan(env, user.id, plan))
+        const path = `/api/comments/${encodeURIComponent(comment_id)}`
+        const replied = await planFetch(env, owned.id, asAgent(owned, 'POST', { text: reply }), `${path}/reply`, '')
+        if (!replied.ok) return text(await refusal(replied, 'The reply was not saved'), true)
+        if (keep_open) return text({ ok: true, commentId: comment_id, open: true })
+        const addressed = await planFetch(env, owned.id, asAgent(owned, 'POST', outcome ? { outcome } : {}), `${path}/address`, '')
+        if (!addressed.ok) return text(await refusal(addressed, 'The comment was not marked answered'), true)
+        return text({ ok: true, commentId: comment_id, outcome: outcome ?? 'implemented' })
+      }),
+  )
+
+  server.registerTool(
+    'close_plan',
+    {
+      title: 'Close a plan',
+      description: 'Close the plan page when the work is done. The plan stays in the account dashboard history.',
+      inputSchema: z.object({ plan: planId }),
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    ({ plan }) =>
+      attempt(async () => {
+        const owned = await ownedPlan(env, user.id, plan)
+        if (owned.status !== 'running') return text({ ok: true, closed: planUrl(owned.id) })
+        const response = await planFetch(env, owned.id, asAgent(owned, 'DELETE'), '/', '')
+        if (!response.ok) return text(await refusal(response, 'The plan did not close'), true)
+        await env.DB.prepare(`UPDATE plans SET status = 'executed', ended_at = ? WHERE id = ?`).bind(Date.now(), owned.id).run()
+        return text({ ok: true, closed: planUrl(owned.id) })
+      }),
+  )
+
+  return server
+}

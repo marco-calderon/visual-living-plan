@@ -6,6 +6,12 @@ export const SETTINGS_SECTIONS = [
     keywords: 'appearance accent color theme page width code wrap pierre diff syntax desktop app setup skills command line cli update updates check version restart',
   },
   {
+    id: 'agents',
+    group: 'Preferences',
+    label: 'Agents',
+    keywords: 'mcp server connector connect agent claude code codex cursor vs code gemini windsurf oauth sign out signed in command line cli terminal skills',
+  },
+  {
     id: 'account',
     group: 'Preferences',
     label: 'Account',

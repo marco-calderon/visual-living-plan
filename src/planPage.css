@@ -2123,3 +2123,11 @@ html[data-desktop] .desktop-only { display: revert; }
 .settings-actions.desktop-only { display: none; }
 html[data-desktop] .settings-actions.desktop-only { display: flex; }
 .settings-actions .plan-btn { text-decoration: none; }
+/* Agents, in the Settings tab: the MCP server address and each harness's steps. */
+[data-agents-local] .agents-code { margin: 0 0 var(--space-sm); padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--tabs-bg, transparent); overflow-x: auto; }
+[data-agents-local] .agents-code code { font-family: var(--font-mono); font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; background: none; padding: 0; }
+[data-agents-local] .agents-harness { border-top: 1px solid var(--line); padding: var(--space-xs) 0; }
+[data-agents-local] .agents-harness:last-of-type { border-bottom: 1px solid var(--line); margin-bottom: var(--space-sm); }
+[data-agents-local] .agents-harness summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+[data-agents-local] .agents-steps { margin: var(--space-xs) 0 var(--space-sm); padding-left: 1.25rem; }
+[data-agents-local] .agents-steps p { margin: 0 0 6px; }

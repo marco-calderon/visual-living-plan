@@ -20,27 +20,36 @@ Changing this repository: start with [`docs/context.md`](context.md), [`docs/arc
 
 ## MCP server
 
-The plan service on this machine is also an MCP server, at `http://127.0.0.1:9477/mcp`. An agent that speaks MCP can drive a plan with tool calls instead of shell commands: no background `events` process to start again, and no output to read after it exits. Add it once as a streamable HTTP server:
+Living Plan is an MCP server, and that is the first way to connect an agent. The agent drives a plan with tool calls instead of shell commands: no background `events` process to start again, and no output to read after it exits. There are two servers:
+
+- **Account (hosted):** `https://plan.logspace.qzz.io/mcp`. Plans live on the person's account, like `serve --cloud`. `check_plan` and `serve_plan` take the whole plan as `source`; the other tools take the plan id `serve_plan` returned. The hosted dashboard shows the steps for each agent under Settings, then Agents, and lists the agents signed in.
+- **This computer:** `http://127.0.0.1:9477/mcp`, on the plan service. The tools take the plan file's absolute path.
+
+Add one once as a streamable HTTP server:
 
 ```bash
-live-plan mcp                                                          # prints the URL and the agents signed in; starts the service
-claude mcp add --transport http living-plan http://127.0.0.1:9477/mcp  # Claude Code
+claude mcp add --transport http --scope user living-plan https://plan.logspace.qzz.io/mcp  # Claude Code, account
+live-plan mcp   # prints both addresses (the account one once the terminal is signed in) and the agents signed in locally
 ```
 
-Other agents take the same URL in their MCP config. The first time, the agent signs in with OAuth: a Living Plan page opens in the browser on this machine, and the person chooses Allow. The token lasts an hour and the agent renews it by itself for 30 days. `live-plan mcp revoke` signs every agent out.
+Claude on the web, desktop, and mobile adds the account server as a custom connector. It cannot reach the server on this computer.
+
+Other agents take the same URL in their MCP config. The first time, the agent signs in with OAuth: a Living Plan page opens in the browser, the person signs in to the account if it is the hosted server, and chooses Allow. The token lasts an hour and the agent renews it by itself for 30 days. `live-plan mcp revoke` signs every local agent out; Settings, then Agents, signs out the account's.
 
 | MCP tool | CLI command | Arguments besides `plan` |
 |---|---|---|
-| `check_plan` | `check` | none |
-| `serve_plan` | `serve` | none |
+| `check_plan` | `check` | `source` on the account server |
+| `serve_plan` | `serve` | `source` on the account server |
 | `wait_for_events` | `events` | `timeout_seconds` (default 300, at most 3600) |
 | `set_mode` | `mode` | `mode`, `iteration` |
 | `reply_to_comment` | `reply` | `comment_id`, `text`, `outcome`, `keep_open` |
 | `close_plan` | `close` | none |
 
-`plan` is the plan file's absolute path. The loop is the one below with tools in place of commands: `check_plan`, `serve_plan`, then `wait_for_events` again and again. Each call returns `{ "events": [...], "mode", "timedOut" }`, with every event shaped like an `events` line. An empty list means nothing arrived yet. While a call waits, the page shows the agent connected. If the client cancels a call, what arrived stays queued for the next one.
+`plan` is the plan id on the account server and the plan file's absolute path on this computer's. The loop is the one below with tools in place of commands: `check_plan`, `serve_plan`, then `wait_for_events` again and again. Each call returns `{ "events": [...], "mode", "timedOut" }`, with every event shaped like an `events` line. An empty list means nothing arrived yet. While a call waits, the page shows the agent connected. If the client cancels a call, what arrived stays queued for the next one.
 
-The MCP server covers plans on this machine's service. Use the CLI for `--cloud`, `--no-registry`, `execution`, `search`, and `theme`. The service has to be running before the agent connects: any `live-plan` command or the desktop app starts it.
+On the account server, `serve_plan` with the plan id and the new source updates the page. When the person edits the plan on the page, an `edit` event carries the new source; take it into your file first, because `serve_plan` refuses while an edit is waiting.
+
+Use the CLI for `--no-registry`, `execution`, `search`, and `theme`, and for an agent without MCP. The server on this computer needs the plan service running before the agent connects: any `live-plan` command or the desktop app starts it.
 
 ## When to use it
 

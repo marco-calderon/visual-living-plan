@@ -10,13 +10,13 @@ import {
 import type { PlanHost } from '../planHost'
 import { recordLog } from '../serviceLog'
 import { createOAuthServer, MCP_PATH } from './oauthServer'
-import { MCP_SCOPE, oauthDatabasePath, openOAuthStore, type OAuthStore } from './oauthStore'
+import { MCP_SCOPE, oauthDatabasePath, openOAuthStore, type LocalOAuthStore } from './oauthStore'
 import { createPlanToolServer } from './planTools'
 
 export type McpEndpoint = {
   /** Answer `/mcp`, the OAuth routes, and their discovery documents. Undefined for any other path. */
   handle(request: Request, peer: string): Promise<Response | undefined>
-  store: OAuthStore
+  store: LocalOAuthStore
   close(): Promise<void>
 }
 
@@ -36,7 +36,7 @@ export function createMcpEndpoint(options: {
   const oauth = createOAuthServer(store)
   const verifier: OAuthTokenVerifier = {
     async verifyAccessToken(token): Promise<AuthInfo> {
-      const grant = store.verifyAccessToken(token)
+      const grant = await store.verifyAccessToken(token, Date.now())
       if (!grant) throw new OAuthError(OAuthErrorCode.InvalidToken, 'The token is not valid or has expired')
       return { token, clientId: grant.clientId, scopes: [MCP_SCOPE], expiresAt: Math.floor(grant.expiresAt / 1000) }
     },

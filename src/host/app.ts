@@ -13,6 +13,8 @@ import { formatBytes } from '../formatBytes'
 import { rehydrateRequest } from './rehydrateRequest'
 import { requestOrigin } from './requestOrigin'
 import { readIteration } from '../reviewRound'
+import { handleHostedMcp, isHostedMcpPath } from './mcpHost'
+import { hostedOAuthStore } from './mcpOAuthStore'
 
 type PlanStub = {
   fetch(request: Request): Promise<Response>
@@ -39,11 +41,11 @@ export interface HostEnv {
 
 const ID = /^[A-Za-z0-9_-]{8,80}$/
 
-function originFor(request: Request, env: HostEnv): string {
+export function originFor(request: Request, env: HostEnv): string {
   return requestOrigin(request, env.PUBLIC_URL, env.TRUSTED_ORIGINS)
 }
 
-function createAuthFor(env: HostEnv, request: Request) {
+export function createAuthFor(env: HostEnv, request: Request) {
   return createAuth(env, originFor(request, env))
 }
 
@@ -66,6 +68,11 @@ export function createHostApp(env: HostEnv, options: { auth?: (request: Request)
     .get('/api/account/search', ({ request }) => accountSearchApi(request, env, authFor(request)))
     .get('/api/account/dashboard', ({ request }) =>
       accountDashboardApi(request, env, authFor(request), originFor(request, env)),
+    )
+    .get('/api/account/agents', ({ request }) => accountAgents(request, env, authFor(request)))
+    .delete('/api/account/agents', ({ request }) => revokeAccountAgents(request, env, authFor(request)))
+    .delete('/api/account/agents/:clientId', ({ request, params }) =>
+      revokeAccountAgents(request, env, authFor(request), params.clientId),
     )
     .delete('/api/account/plans/:planId', ({ request, params }) =>
       deleteAccountPlan(request, env, authFor(request), params.planId),
@@ -95,7 +102,34 @@ export async function handleHostRequest(request: Request, env: HostEnv): Promise
   if (url.pathname.startsWith('/api/auth/') && !url.pathname.startsWith('/api/auth/cli-session')) {
     return createAuthFor(env, request).handler(request)
   }
+  // The MCP server and its OAuth routes read the raw body, so they stay outside the Elysia app.
+  if (isHostedMcpPath(url.pathname)) {
+    const answered = await handleHostedMcp(request, env)
+    if (answered) return answered
+  }
   return createHostApp(env).fetch(request)
+}
+
+/** MCP agents signed in to this account, for the account page. */
+async function accountAgents(request: Request, env: HostEnv, auth: ReturnType<typeof createAuth>): Promise<Response> {
+  const session = await readSession(auth, request, env.DB)
+  if (!session) return text(401, 'Sign in required')
+  const agents = await hostedOAuthStore(env.DB).listAgents(session.user.id, Date.now())
+  return Response.json({ url: `${originFor(request, env)}/mcp`, agents })
+}
+
+/** Sign one MCP agent, or every one, out of this account. */
+async function revokeAccountAgents(
+  request: Request,
+  env: HostEnv,
+  auth: ReturnType<typeof createAuth>,
+  clientId?: string,
+): Promise<Response> {
+  const session = await readSession(auth, request, env.DB)
+  if (!session) return text(401, 'Sign in required')
+  const revoked = await hostedOAuthStore(env.DB).revokeAgents(session.user.id, clientId)
+  if (clientId && revoked === 0) return text(404, 'No agent with that client id is signed in.')
+  return Response.json({ ok: true, revoked })
 }
 
 async function upgradePlan(request: Request, env: HostEnv): Promise<Response> {
@@ -210,7 +244,7 @@ function parseMeta(meta: string | null | undefined): Record<string, unknown> {
  * Measure the plan on its object and save the result on the D1 row the dashboard reads.
  * Best effort: a failure leaves the last saved progress and never fails the write that called it.
  */
-async function syncPlanProgress(env: HostEnv, planId: string): Promise<ProgressFields | null> {
+export async function syncPlanProgress(env: HostEnv, planId: string): Promise<ProgressFields | null> {
   try {
     const stub = env.PLANS.get(env.PLANS.idFromName(planId))
     const response = await stub.fetch(new Request('https://plan.internal/internal/progress'))
@@ -331,9 +365,24 @@ function roundOf(value: unknown): number | undefined {
 async function registerPlan(request: Request, env: HostEnv, auth: ReturnType<typeof createAuth>, origin: string): Promise<Response> {
   const session = await readSession(auth, request, env.DB)
   if (!session || !allows('account', 'register')) return text(401, 'Sign in required')
-  const body = (await request.json().catch(() => null)) as { cloudId?: string; mode?: string; title?: string; markdown?: string; iteration?: unknown } | null
+  const body = (await request.json().catch(() => null)) as RegisterPlanBody | null
   if (!body) return text(400, 'Missing plan')
-  const tier = normalizeTier(session.user.tier)
+  return registerPlanFor(env, session.user, body, origin)
+}
+
+export type RegisterPlanBody = { cloudId?: string; mode?: string; title?: string; markdown?: string; iteration?: unknown }
+
+/**
+ * Register a plan on an account, or open one of its plans again. The CLI's `serve --cloud` and the
+ * MCP `serve_plan` tool both come here.
+ */
+export async function registerPlanFor(
+  env: HostEnv,
+  user: { id: string; tier?: unknown },
+  body: RegisterPlanBody,
+  origin: string,
+): Promise<Response> {
+  const tier = normalizeTier(user.tier)
   const cloudId = body.cloudId && ID.test(body.cloudId) ? body.cloudId : crypto.randomUUID()
   const existing = await env.DB.prepare('SELECT id, user_id, token, status FROM plans WHERE id = ?').bind(cloudId).first<{
     id: string
@@ -341,13 +390,13 @@ async function registerPlan(request: Request, env: HostEnv, auth: ReturnType<typ
     token: string
     status: string
   }>()
-  if (existing && existing.user_id !== session.user.id) return text(409, 'That plan belongs to another account.')
+  if (existing && existing.user_id !== user.id) return text(409, 'That plan belongs to another account.')
   // Registering takes no slot, but refuse early when the agent this plan is for could not connect.
-  const slots = await agentSlots(env.DB, session.user.id, cloudId)
+  const slots = await agentSlots(env.DB, user.id, cloudId)
   if (agentSlotsFull(tier, slots.listening, slots.holdsSlot)) return text(402, agentSlotsMessage(tier))
   const full = await storageRefusal(env.DB, tier, {
     planId: cloudId,
-    userId: session.user.id,
+    userId: user.id,
     title: body.title?.slice(0, 200) || 'Living plan',
     source: body.markdown ?? '',
   })
@@ -367,7 +416,7 @@ async function registerPlan(request: Request, env: HostEnv, auth: ReturnType<typ
       `INSERT INTO plans (id, user_id, token, title, mode, status, plan_path, started_at, ended_at, heartbeat_at, meta)
        VALUES (?, ?, ?, ?, ?, 'running', NULL, ?, NULL, ?, ?)`,
     )
-      .bind(cloudId, session.user.id, token, title, mode, now, now, JSON.stringify({ tier }))
+      .bind(cloudId, user.id, token, title, mode, now, now, JSON.stringify({ tier }))
       .run()
   }
   const stub = env.PLANS.get(env.PLANS.idFromName(cloudId))
@@ -383,7 +432,7 @@ async function registerPlan(request: Request, env: HostEnv, auth: ReturnType<typ
   await syncPlanProgress(env, cloudId)
   await publishPlanVersion(env.DB, {
     planId: cloudId,
-    userId: session.user.id,
+    userId: user.id,
     title,
     source: body.markdown ?? '',
   }).catch(() => undefined)
@@ -517,7 +566,7 @@ async function loadHostedPlan(request: Request, env: HostEnv, planId: string): P
   }
 }
 
-async function publishSource(request: Request, env: HostEnv, planId: string, actor: string): Promise<Response> {
+export async function publishSource(request: Request, env: HostEnv, planId: string, actor: string): Promise<Response> {
   const raw = await request.text()
   let body: { markdown?: unknown; title?: unknown }
   try {
@@ -675,7 +724,7 @@ export async function hostedPlanVersions(request: Request, env: HostEnv, planId:
   })
 }
 
-async function planFetch(env: HostEnv, planId: string, request: Request, path: string, actor: string): Promise<Response> {
+export async function planFetch(env: HostEnv, planId: string, request: Request, path: string, actor: string): Promise<Response> {
   const target = new URL(path, 'https://plan.internal')
   // Keep the query, so a read such as /api/search?q=... reaches the object intact.
   target.search = new URL(request.url).search
@@ -691,7 +740,7 @@ async function planFetch(env: HostEnv, planId: string, request: Request, path: s
   return stub.fetch(new Request(target.toString(), hasBody ? { method: request.method, headers, body: request.body } : { method: request.method, headers }))
 }
 
-async function readSession(auth: ReturnType<typeof createAuth>, request: Request, db: D1Database): Promise<AuthSession | null> {
+export async function readSession(auth: ReturnType<typeof createAuth>, request: Request, db: D1Database): Promise<AuthSession | null> {
   const session = await auth.api.getSession({ headers: request.headers })
   if (session?.user && session.session) return session as AuthSession
   const match = /^Bearer\s+(\S+)$/i.exec(request.headers.get('authorization') ?? '')
@@ -749,7 +798,7 @@ async function agentSlots(db: D1Database, userId: string, planId: string, now = 
   return { listening, holdsSlot }
 }
 
-async function agentSlotRefusal(env: HostEnv, planId: string): Promise<Response | null> {
+export async function agentSlotRefusal(env: HostEnv, planId: string): Promise<Response | null> {
   const row = await env.DB.prepare(
     `SELECT p.user_id, u.tier FROM plans p LEFT JOIN user u ON u.id = p.user_id WHERE p.id = ?`,
   )
