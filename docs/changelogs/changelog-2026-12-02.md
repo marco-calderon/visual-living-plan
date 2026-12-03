@@ -2,7 +2,7 @@
 
 ## 2.33.0
 
-**PR:** pending
+**PR:** [#206](https://github.com/marco-calderon/visual-living-plan/pull/206)
 
 **Bump:** minor
 
