@@ -10,7 +10,7 @@ Put short fields on the component (`id`, `title`, `status`, `prompt`). A workflo
 
 Every plan includes one `workflow` component. That block is the execution path.
 
-`live-plan wait <id>` prints one interaction response as JSON. `live-plan review` prints the review result.
+Each answer reaches you as an event: from the `wait_for_events` MCP tool, or from `live-plan events` on the command line. The response shapes are below.
 
 The page uses the document design in [DESIGN.md](../../DESIGN.md). Light and dark share that system. An accent color tints swatches and node highlights. It does not repaint the canvas, cards, or body text.
 
@@ -25,7 +25,7 @@ mode: watch
 ---
 ```
 
-`mode` is `watch` or `review`. The CLI command (`serve` vs `review`) selects the server mode; frontmatter `mode` is recorded on the parsed plan.
+`mode` is `watch` or `review`. `set_mode` (or `live-plan mode`) switches the page; frontmatter `mode` is only recorded on the parsed plan.
 
 ## phase
 
@@ -602,7 +602,7 @@ Put a diff fence in the component body the same way as a source fence.
 
 ## review result
 
-`live-plan review` prints this and exits `0` approve, `1` deny, `2` iterate, `3` timeout:
+A `review` event carries this as its `data`. The `live-plan review` shortcut prints it and exits `0` approve, `1` deny, `2` iterate, `3` timeout:
 
 ```json
 {

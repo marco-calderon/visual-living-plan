@@ -3,6 +3,7 @@ import { McpServer, type CallToolResult } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 import { HttpError } from '../http'
 import { checkPlanFile } from '../planCheck'
+import { registerPlanFormatTool } from './planFormatTool'
 import type { PlanHost } from '../planHost'
 import type { PlanSession } from '../planSession'
 import type { PlanSubmissionEvent } from '../types'
@@ -16,14 +17,14 @@ const PROGRESS_EVERY_MS = 15_000
 
 export const SERVER_INSTRUCTIONS = `Living Plan shows a plan file you write as a page a person reads and answers.
 
-1. Write the plan as a .plan.md file (the live-plan skill has the format) and call check_plan.
+1. Call plan_format once to learn the format, unless you have the live-plan skill. Write the plan as a .plan.md file and call check_plan.
 2. Call serve_plan. The page opens for the person.
 3. Call wait_for_events, again and again. Each call returns what the person submitted: answers (interaction), comments (comment), and verdicts (review). An empty list means nothing came in yet; call it again.
 4. Answer each comment with reply_to_comment. Edit the plan file to show progress; the page updates by itself.
 5. Call set_mode with review when you need the person to approve, deny, or ask for another iteration.
 6. Call close_plan when the work is done.
 
-Every tool takes the plan file's absolute path.`
+Every tool but plan_format takes the plan file's absolute path.`
 
 export type PlanToolOptions = {
   planHost: PlanHost
@@ -131,13 +132,15 @@ export async function waitForSubmissions(
   return { events: signal.aborted ? [] : events, closed }
 }
 
-/** One MCP server instance with the six plan tools. The handler builds one per request. */
+/** One MCP server instance with the plan tools. The handler builds one per request. */
 export function createPlanToolServer(options: PlanToolOptions): McpServer {
   const { planHost } = options
   const server = new McpServer(
     { name: 'living-plan', title: 'Living Plan', version: options.version },
     { instructions: SERVER_INSTRUCTIONS },
   )
+
+  registerPlanFormatTool(server)
 
   server.registerTool(
     'check_plan',

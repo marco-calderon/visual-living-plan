@@ -2,6 +2,8 @@
 
 Use Live Plan when a human needs a live view of what you are doing, or must answer something before you continue. You own one `.plan.md` file. The human watches a browser URL.
 
+Drive the plan with the Living Plan MCP tools first: add `https://plan.logspace.qzz.io/mcp` to the agent once, and every step is a tool call (see MCP server below). The CLI does the same for an agent without MCP.
+
 The CLI runs on Bun. Invoke it with **bunx** unless the `live-plan` command is already installed.
 
 ```bash
@@ -38,6 +40,7 @@ Other agents take the same URL in their MCP config. The first time, the agent si
 
 | MCP tool | CLI command | Arguments besides `plan` |
 |---|---|---|
+| `plan_format` | none (the skill's `primitives.md`) | takes no `plan`; returns the format and an example plan |
 | `check_plan` | `check` | `source` on the account server |
 | `serve_plan` | `serve` | `source` on the account server |
 | `wait_for_events` | `events` | `timeout_seconds` (default 300, at most 3600) |

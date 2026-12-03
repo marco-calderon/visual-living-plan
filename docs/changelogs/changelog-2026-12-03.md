@@ -1,5 +1,21 @@
 # Changelog — 2026-12-03
 
+## 2.34.1
+
+**PR:** [#208](https://github.com/marco-calderon/visual-living-plan/pull/208)
+
+**Bump:** patch
+
+### Summary
+
+Agents now drive Living Plan through the MCP server first. The live-plan skill leads with the MCP tools, and the server teaches an agent the plan format itself, so a Claude connector or a cloud agent can write plans without the skill installed.
+
+### Improvements
+
+- New `plan_format` tool on the account server and the server on this computer. It returns the plan format, every component, and an example plan. Both servers now tell an agent to call it first.
+- The live-plan skill leads with the MCP tools: connecting, the loop, answering comments, and resuming are all tool calls. An agent on the account server no longer runs `account login` or `serve --cloud`. When the tools are missing, the skill shows the person how to add the server to their agent.
+- The command line moves to the end of the skill, for agents without MCP and for `search`, custom live diagrams, and the accent color.
+
 ## 2.34.0
 
 **PR:** [#207](https://github.com/marco-calderon/visual-living-plan/pull/207)

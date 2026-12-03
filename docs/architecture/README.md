@@ -297,7 +297,7 @@ Each plan is a session under `/plans/<id>/`. The id is a stable hash of the plan
 
 ### The MCP server
 
-The same service answers MCP at `/mcp` ([ADR 0043](decisions/0043-mcp-server.md)). `src/mcp/endpoint.ts` checks the bearer token and hands the request to the SDK's `createMcpHandler`, which builds a server with the six tools from `src/mcp/planTools.ts` for each request. The tools call the plan host and sessions in the same process. `wait_for_events` listens through `PlanSession.listenAgent`, so the page counts it as a listening agent, and acks what it returns. Answers stream over SSE with keep-alive frames, so a wait of several minutes is one request.
+The same service answers MCP at `/mcp` ([ADR 0043](decisions/0043-mcp-server.md)). `src/mcp/endpoint.ts` checks the bearer token and hands the request to the SDK's `createMcpHandler`, which builds a server with the tools from `src/mcp/planTools.ts` for each request. The tools call the plan host and sessions in the same process. `wait_for_events` listens through `PlanSession.listenAgent`, so the page counts it as a listening agent, and acks what it returns. Answers stream over SSE with keep-alive frames, so a wait of several minutes is one request.
 
 The tokens come from the OAuth 2.1 server in `src/mcp/oauthServer.ts`: discovery documents under `/.well-known/`, registration, a consent page at `/oauth/authorize` that only a loopback peer can answer, and a token endpoint with PKCE and refresh. Registered agents and token hashes are in `mcp-oauth.sqlite` (`src/mcp/oauthStore.ts`).
 

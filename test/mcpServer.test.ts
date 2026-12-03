@@ -203,7 +203,7 @@ test('MCP endpoint refuses a request without a token and points to its metadata'
   }
 })
 
-test('an agent signs in with OAuth and drives a plan with the six tools over MCP 2026-07-28', async () => {
+test('an agent signs in with OAuth and drives a plan with the plan tools over MCP 2026-07-28', async () => {
   const service = await startService()
   const endpoint = new URL(`${service.registry.url}/mcp`)
   const auth = new TestAuthProvider()
@@ -221,6 +221,7 @@ test('an agent signs in with OAuth and drives a plan with the six tools over MCP
     assert.deepEqual(tools.map((tool) => tool.name).sort(), [
       'check_plan',
       'close_plan',
+      'plan_format',
       'reply_to_comment',
       'serve_plan',
       'set_mode',
@@ -299,7 +300,7 @@ test('an agent signs in with OAuth and drives a plan with the six tools over MCP
     // A 2025-era client uses the same token.
     const legacy = await connected(endpoint, auth, 'legacy')
     assert.notEqual(legacy.getNegotiatedProtocolVersion(), '2026-07-28')
-    assert.equal((await legacy.listTools()).tools.length, 6)
+    assert.equal((await legacy.listTools()).tools.length, 7)
     await legacy.close()
     await client.close()
   } finally {
@@ -435,7 +436,7 @@ test('tokens survive a service restart', async () => {
         requestInit: { headers: { authorization: `Bearer ${tokens.accessToken}` } },
       }),
     )
-    assert.equal((await client.listTools()).tools.length, 6)
+    assert.equal((await client.listTools()).tools.length, 7)
     await client.close()
   } finally {
     await stopService(again)
