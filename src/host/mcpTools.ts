@@ -1,5 +1,6 @@
 import { McpServer, type CallToolResult } from '@modelcontextprotocol/server'
 import { z } from 'zod'
+import { registerPlanFormatTool } from '../mcp/planFormatTool'
 import { pendingFromHello, submissionEvent } from '../submissionEvent'
 import type { PlanSubmissionEvent } from '../types'
 import { agentSlotRefusal, planFetch, publishSource, registerPlanFor, type HostEnv } from './app'
@@ -16,14 +17,14 @@ const MAX_SOURCE_CHARS = 1_000_000
 
 export const HOSTED_SERVER_INSTRUCTIONS = `Living Plan shows a plan you write as a page a person reads and answers, on their Living Plan account.
 
-1. Write the plan in the .plan.md format (the live-plan skill has it) and call check_plan with its source.
+1. Call plan_format once to learn the format, unless you have the live-plan skill. Write the plan in that .plan.md format and call check_plan with its source.
 2. Call serve_plan with the source. It returns the plan id and the page URL. Give the URL to the person.
 3. Call wait_for_events with the plan id, again and again. Each call returns what the person submitted: answers (interaction), comments (comment), verdicts (review), and their own edits to the plan (edit, with the new source). An empty list means nothing came in yet; call it again.
 4. Answer each comment with reply_to_comment. To show progress, call serve_plan again with the plan id and the new source.
 5. Call set_mode with review when you need the person to approve, deny, or ask for another iteration.
 6. Call close_plan when the work is done.
 
-Every tool but check_plan takes the plan id serve_plan returned.`
+Every tool but plan_format, check_plan, and the first serve_plan takes the plan id serve_plan returned.`
 
 export type HostedToolOptions = {
   env: HostEnv
@@ -202,7 +203,7 @@ export async function waitOnPlan(
   return { events: signal.aborted ? [] : events, mode, closed: closed && events.length === 0 }
 }
 
-/** One MCP server with the six plan tools for one account. The handler builds one per request. */
+/** One MCP server with the plan tools for one account. The handler builds one per request. */
 export function createHostedPlanTools(options: HostedToolOptions): McpServer {
   const { env, origin, user } = options
   const planUrl = (id: string) => `${origin}/plans/${id}/`
@@ -212,6 +213,8 @@ export function createHostedPlanTools(options: HostedToolOptions): McpServer {
     { name: 'living-plan', title: 'Living Plan', version: options.version },
     { instructions: HOSTED_SERVER_INSTRUCTIONS },
   )
+
+  registerPlanFormatTool(server)
 
   server.registerTool(
     'check_plan',

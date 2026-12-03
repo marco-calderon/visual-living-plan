@@ -44,3 +44,8 @@ The Settings dialog also had no place that told a person how to connect an agent
 - Signing an agent out is per account on the host (Settings, then Agents) and per computer locally (`live-plan mcp revoke`).
 - An account that is deleted invalidates its tokens: the next call gets 401.
 - Code the Worker imports must stay free of `node:` modules and ELK. `src/submissionEvent.ts` and `src/planCheckSource.ts` were split out for that.
+
+## Addendum, 2.34.1: MCP leads, and the format comes from the server
+
+- **`plan_format` on both servers** (`src/mcp/planFormatTool.ts`). It takes no arguments and returns the plan format: a short guide, `skills/live-plan/primitives.md`, and `examples/rate-limit.plan.md`. An agent connected only through MCP, such as a Claude connector or a cloud agent, has no skill files, and the server instructions now tell it to call `plan_format` first. The text is a generated module (`src/planFormat.generated.ts`, `bun run build:plan-format`) so the Worker carries it without reading files; a test fails when it falls behind the skill.
+- **The live-plan skill leads with MCP.** Its description, Connect, Loop, Answering a comment, Resuming, and Rules use the tools. It tells an agent without the tools how to help the person add the account server, and says the account server needs no `account login` or `serve --cloud`. The CLI is the skill's last section, for an agent without MCP and for `search`, `execution push --graph`, and `theme`, which have no tool.
