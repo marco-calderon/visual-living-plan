@@ -58,12 +58,16 @@ function documentCacheRequest(request) {
   url.searchParams.set("__lp_shell", DOCUMENT_CACHE_MARKER);
   return new Request(url.href, { method: "GET" });
 }
+function storableType(response) {
+  const type = response.type;
+  return type === "basic" || type === "default";
+}
 function shouldStoreDocument(response) {
   if (response.status !== 200)
     return false;
   if (response.redirected)
     return false;
-  if (response.type !== "basic" && response.type !== "default")
+  if (!storableType(response))
     return false;
   if (response.headers.has("set-cookie"))
     return false;
@@ -72,7 +76,7 @@ function shouldStoreDocument(response) {
 function shouldStoreAsset(response) {
   if (response.status !== 200)
     return false;
-  if (response.type !== "basic" && response.type !== "default")
+  if (!storableType(response))
     return false;
   if (response.headers.has("set-cookie"))
     return false;

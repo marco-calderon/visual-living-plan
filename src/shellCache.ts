@@ -110,18 +110,27 @@ export function documentCacheRequest(request: Request): Request {
   return new Request(url.href, { method: 'GET' })
 }
 
+/**
+ * A same-origin answer: `basic` in a browser, `default` in a worker or a test. Read as a string, since
+ * the Worker's types (this file is imported there for its version) know only `default` and `error`.
+ */
+function storableType(response: Response): boolean {
+  const type: string = response.type
+  return type === 'basic' || type === 'default'
+}
+
 export function shouldStoreDocument(response: Response): boolean {
   if (response.status !== 200) return false
   // A followed redirect (signed out, sent to login) is not the page that was asked for.
   if (response.redirected) return false
-  if (response.type !== 'basic' && response.type !== 'default') return false
+  if (!storableType(response)) return false
   if (response.headers.has('set-cookie')) return false
   return (response.headers.get('content-type') ?? '').toLowerCase().includes('text/html')
 }
 
 export function shouldStoreAsset(response: Response): boolean {
   if (response.status !== 200) return false
-  if (response.type !== 'basic' && response.type !== 'default') return false
+  if (!storableType(response)) return false
   if (response.headers.has('set-cookie')) return false
   const type = (response.headers.get('content-type') ?? '').toLowerCase()
   if (type.includes('text/html') || type.includes('application/json') || type.includes('text/event-stream')) {
