@@ -1,6 +1,6 @@
 {
   "name": "visual-living-plan",
-  "version": "2.32.2",
+  "version": "2.33.0",
   "description": "Agent-authored living plans with human interaction, live updates, and a swappable execution canvas",
   "type": "module",
   "packageManager": "bun@1.4.4",
@@ -60,6 +60,7 @@
   "dependencies": {
     "@base-ui/react": "^1.9.0",
     "@journeyapps/wa-sqlite": "^1.7.2",
+    "@modelcontextprotocol/server": "2.4.0",
     "@semos-labs/glyph": "^0.2.10",
     "@tanstack/browser-db-sqlite-persistence": "^1.0.0-rc.1.1",
     "@tanstack/db": "^1.0.0-rc.1.1",
@@ -78,7 +79,8 @@
     "react": "^19.3.0",
     "winston": "^3.19.0",
     "winston-daily-rotate-file": "^5.0.0",
-    "yaml": "^2.8.1"
+    "yaml": "^2.8.1",
+    "zod": "^4.2.0"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.26.0",
@@ -89,6 +91,7 @@
     "@lexical/selection": "0.48.0",
     "@mdx-js/mdx": "^3.1.1",
     "@mdxeditor/editor": "^4.5.0",
+    "@modelcontextprotocol/client": "2.4.0",
     "@panzoom/panzoom": "^4.6.2",
     "@pierre/diffs": "^1.6.4",
     "@pierre/highlights": "^0.4.0",

@@ -1,7 +1,7 @@
 ---
 name: live-plan
 description: >-
-  Drive a living visual plan with the live-plan CLI so a human can watch phase
+  Drive a living visual plan with the live-plan CLI (or its MCP tools) so a human can watch phase
   status and answer choices, forms, questions, and approval gates in a browser.
   Use when work has multiple steps, needs a human decision before continuing,
   needs Approve/Deny/Iterate on a plan, should show highlighted source or a
@@ -32,6 +32,21 @@ live-plan <command> [args]
 Do not call this repo's `npm run` scripts from a consuming project. Those are for developing Live Plan itself.
 
 Six commands drive a plan: `check`, `serve`, `events`, `mode`, `reply`, and `close`. Each one names the plan by its file path, for example `events path/to/work.plan.md`. `serve` registers the plan, prints its URL, and returns. Pass `--cloud` to host it on the signed-in cloud service (preferred, see Host). `events` is the one listener: it prints what the person did on the page, and every verdict, answer, and comment arrives there. `mode` switches the page between watch, comment, and review. `reply` answers a comment. After an approval the run follows the plan file, so `execution` is optional. Every waiting command reconnects by itself when the connection drops or the service restarts (see Connection drops). `review`, `watch`, `wait`, `addressing`, and `address` still work as shortcuts.
+
+### MCP tools instead of commands
+
+When your tools include `serve_plan` and `wait_for_events` (the Living Plan MCP server), use them for a local plan instead of the commands. They take the plan file's absolute path and follow the same Loop:
+
+| MCP tool | CLI command | Arguments besides `plan` |
+|---|---|---|
+| `check_plan` | `check` | none |
+| `serve_plan` | `serve` | none |
+| `wait_for_events` | `events` | `timeout_seconds` (default 300, at most 3600) |
+| `set_mode` | `mode` | `mode`, `iteration` |
+| `reply_to_comment` | `reply` | `comment_id`, `text`, `outcome`, `keep_open` |
+| `close_plan` | `close` | none |
+
+Call `wait_for_events` again each time it returns. It returns as soon as the person submits something, or `{"events": []}` after `timeout_seconds`; an empty list means nothing arrived yet. Each event has the same `event`, `id`, `seq`, and `data` as an `events` line. Use the commands for `--cloud`, `execution`, and `search`. To set up the server, see `live-plan mcp`: it prints the URL to add to the agent, and the first connection asks the person to choose Allow in the browser.
 
 ## Host
 

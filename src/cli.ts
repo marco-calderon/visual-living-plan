@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { spawn } from 'node:child_process'
-import { planNotReadyReason } from './planReady'
+import { checkPlanFile } from './planCheck'
 import { writeSync } from 'node:fs'
 import { access, readFile, writeFile, mkdir } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
@@ -31,7 +31,6 @@ import {
   saveThemeConfig,
   themePayload,
 } from './theme'
-import { planToExpectedGraph, workflowRequirementError } from './workflow'
 import {
   closeHostedPlan,
   defaultRegistryHome,
@@ -102,6 +101,7 @@ Usage (a plan command takes the plan file, or --url <plan-url>):
   live-plan tui [--period day|week|month] [--registry-port N] [--registry-host HOST]
   live-plan registry [--port N] [--host HOST]
   live-plan lan on|off|status
+  live-plan mcp [--json] | mcp revoke [client-id]
   live-plan account login --url https://host [--headless | --token <token>]
   live-plan skills list|install [--harness <id>]... [--all] [--json]
   live-plan desktop state|configure --json '{...}'|install-cli
@@ -142,6 +142,7 @@ Other commands:
   tui         The registry in the terminal: running plans, and the day, week, and month dashboard. Starts the plan service when it is not already running. Quitting leaves that service up. Active plans are listed first. Click a control, or use Tab, arrows, p, d, and the number keys.
   registry    Run the plan service in the foreground. serve and review start it on their own.
   lan         Publish this machine's plan service on the local network. Off until \`lan on\`.
+  mcp         Print the MCP server URL on this machine's service, how to add it to an agent, and the agents signed in to it. Starts the service when it is not running. An agent signs in with OAuth the first time: a consent page opens in the browser. \`mcp revoke\` signs every agent out, or one with its client id.
   skills      Copy the live-plan skill into agent harnesses: claude-code, codex, cursor, gemini, opencode, agents. \`skills install\` with no --harness uses every harness found on this machine. \`skills list\` shows where it is installed.
   desktop     What the desktop app's setup screen runs. \`state\` prints its config as one JSON line. \`configure --json\` changes it: mode (local or cloud), cloudUrl, colorMode, accent, diffsTheme. \`install-cli\` puts live-plan on the PATH from the app.
 
@@ -538,35 +539,9 @@ async function changeExecution(url: string, action: ExecutionAction, patch: Exec
 }
 
 async function cmdCheck(file: string): Promise<number> {
-  const source = await readFile(resolve(file), 'utf8')
-  const plan = parsePlan(source, file)
-  // The same check the watchers run before a change reaches the page: it must compile as MDX.
-  const workflowError = workflowRequirementError(plan) ?? (await planNotReadyReason(source))
-  const workflow = workflowError ? undefined : planToExpectedGraph(plan)
-  console.log(
-    JSON.stringify(
-      {
-        title: plan.title,
-        summary: plan.summary,
-        agent: plan.agent,
-        blocks: plan.blocks.map((block) => block.type),
-        interactionIds: plan.interactionIds,
-        workflow: workflow
-          ? {
-              title: workflow.title,
-              nodes: workflow.nodes.map((node) => ({
-                id: node.id,
-                planRef: node.planRef,
-                status: node.status,
-              })),
-            }
-          : null,
-        ...(workflowError ? { error: workflowError } : {}),
-      },
-      null,
-      2,
-    ),
-  )
+  const checked = await checkPlanFile(file)
+  console.log(JSON.stringify(checked, null, 2))
+  const workflowError = checked.error
   if (workflowError) {
     await recordLog({
       level: 'error',
@@ -1327,6 +1302,67 @@ async function cmdExecution(args: string[]): Promise<number> {
   return 1
 }
 
+type McpAgent = { clientId: string; clientName: string; lastIssuedAt: number | null }
+
+/** `live-plan mcp`: the MCP endpoint on this machine's service, and the agents allowed to use it. */
+async function cmdMcp(args: string[]): Promise<number> {
+  const action = args[0] && !args[0].startsWith('--') ? args[0] : undefined
+  if (action !== undefined && action !== 'revoke') {
+    console.error('Usage: live-plan mcp [--json] | live-plan mcp revoke [client-id]')
+    return 1
+  }
+  const registry = await openRegistry(args)
+  if (!registry) {
+    console.error('The MCP server runs on the plan service, and the service could not start.')
+    return 1
+  }
+  const origin = registryBindUrl(registry)
+  const headers = { authorization: `Bearer ${registry.token}` }
+  if (action === 'revoke') {
+    const clientId = args[1] && !args[1].startsWith('--') ? args[1] : undefined
+    const target = clientId ? `${origin}/api/mcp/agents/${encodeURIComponent(clientId)}` : `${origin}/api/mcp/agents`
+    const response = await fetch(target, { method: 'DELETE', headers })
+    if (!response.ok) {
+      console.error(clientId ? `No agent with the client id ${clientId}.` : await response.text())
+      return 1
+    }
+    const { revoked } = (await response.json()) as { revoked: number }
+    console.log(clientId ? `Signed out ${clientId}.` : `Signed out ${revoked} agent${revoked === 1 ? '' : 's'}.`)
+    return 0
+  }
+  const response = await fetch(`${origin}/api/mcp/agents`, { headers })
+  if (!response.ok) {
+    console.error(`The service did not list MCP agents (${response.status}). Restart it with a newer live-plan.`)
+    return 1
+  }
+  const listed = (await response.json()) as { url: string; agents: McpAgent[] }
+  const url = `${origin}/mcp`
+  if (hasFlag(args, '--json')) {
+    printJsonLine({ url, agents: listed.agents })
+    return 0
+  }
+  console.log(`Living Plan MCP server: ${url}`)
+  console.log('')
+  console.log('Add it to an agent as a streamable HTTP server. Claude Code:')
+  console.log(`  claude mcp add --transport http living-plan ${url}`)
+  console.log('Other agents take the same URL in their MCP config:')
+  console.log(`  { "mcpServers": { "living-plan": { "url": "${url}" } } }`)
+  console.log('The first time, the agent opens a Living Plan page in your browser. Choose Allow there.')
+  console.log('')
+  if (listed.agents.length === 0) {
+    console.log('No agent is signed in yet.')
+  } else {
+    console.log('Signed in:')
+    for (const agent of listed.agents) {
+      const when = agent.lastIssuedAt ? new Date(agent.lastIssuedAt).toLocaleString() : 'unknown'
+      console.log(`  ${agent.clientName}  ${agent.clientId}  last token ${when}`)
+    }
+    console.log('live-plan mcp revoke signs every agent out. Pass a client id to sign out one.')
+  }
+  console.log('The service has to be running. Any live-plan command or the desktop app starts it.')
+  return 0
+}
+
 async function cmdProcesses(): Promise<number> {
   const home = defaultRegistryHome()
   const lock = await readRegistryLock(home)
@@ -1664,6 +1700,10 @@ async function main(): Promise<number> {
 
   if (command === 'registry') {
     return cmdRegistry(args.slice(1))
+  }
+
+  if (command === 'mcp') {
+    return cmdMcp(args.slice(1))
   }
 
   if (command === 'lan') {

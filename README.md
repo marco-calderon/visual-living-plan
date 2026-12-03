@@ -209,6 +209,8 @@ live-plan theme set --accent #0369a1 --url <printed-plan-url>
 - `POST /api/agent-events/ack` — `{ "ids": ["evt_..."] }` sets `delivered_at`. The CLI calls this after it prints.
 - `POST /api/comments` — comment on one plan part. `live-plan addressing` (`POST /api/comments/:id/addressing`) marks it reviewing. `live-plan reply` (`POST /api/comments/:id/reply`) appends the reply text. `live-plan address` (`POST /api/comments/:id/address`) marks it answered with outcome `implemented` (default), `errored`, or `issues`.
 - `POST /api/mode` — set the session to `watch`, `comment`, or `review`. The open tab follows.
+- `POST /mcp` — the MCP server (protocol 2026-07-28 and the 2025 revisions). Takes an OAuth bearer token; a request without one gets 401 pointing to `/.well-known/oauth-protected-resource/mcp`
+- `/.well-known/oauth-authorization-server`, `POST /oauth/register`, `GET`/`POST /oauth/authorize`, `POST /oauth/token`, `POST /oauth/revoke` — the OAuth 2.1 server agents sign in with. Allow is accepted only from a browser on this machine
 - `GET /api/processes` — plans hosted by the service (directory, git status, site URL). `status` is `ok`, `offline`, or `disabled`
 - `GET /dashboard` — registry page for running and executed plans: day, week, and month summaries, plus a table (status, completion, folder, files modified, start time, duration)
 - `GET /api/dashboard?period=day|week|month` — the same summary and rows as JSON. `live-plan tui` reads this route.
@@ -226,6 +228,8 @@ bunx visual-living-plan serve path/to/work.plan.md
 live-plan serve path/to/work.plan.md
 live-plan events --url <printed-plan-url>
 ```
+
+Agents that speak MCP can use the plan service as an MCP server instead. `live-plan mcp` prints its URL (`http://127.0.0.1:9477/mcp`) and how to add it. It has six tools, `check_plan`, `serve_plan`, `wait_for_events`, `set_mode`, `reply_to_comment`, and `close_plan`, and signs an agent in with OAuth: the first connection opens a consent page in the browser. See [ADR 0043](docs/architecture/decisions/0043-mcp-server.md).
 
 - Guideline: [`docs/agent-guidelines.md`](docs/agent-guidelines.md)
 - Skill: from this repo, `npm run skills:install` copies [`skills/live-plan/`](skills/live-plan/SKILL.md) and the other project skills into `~/.agents/skills`. Run it again to refresh those copies. [`skills/live-plan/SKILL.md`](skills/live-plan/SKILL.md)
