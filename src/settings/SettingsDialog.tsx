@@ -1,6 +1,6 @@
 import { Dialog } from '@base-ui/react/dialog'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Gauge, Info, Search, SlidersHorizontal, UserRound, X } from 'lucide-react'
+import { Bot, Gauge, Info, Search, SlidersHorizontal, UserRound, X } from 'lucide-react'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { applyAppearance } from '../appearanceDom.ts'
 import { versionSectionHtml } from '../changelogParse.ts'
@@ -8,6 +8,7 @@ import { ACCENT_CHOICES } from '../host/accountSettings.ts'
 import type { AccountUsage } from '../host/accountUsage.ts'
 import { loadHostedRelease } from '../hostedRelease.ts'
 import { LinkSocialAccounts } from '../LinkSocialAccounts.tsx'
+import { AgentsSection } from './AgentsSection.tsx'
 import { accountWithSettings, isAccountNetworkFailure } from '../offlineSync.ts'
 import type { AccountPayload } from '../planFns.ts'
 import { Button } from '../../client/ui/button.tsx'
@@ -35,6 +36,7 @@ const WIDTHS = [
 
 const ICONS: Record<SettingsSectionId, ReactNode> = {
   general: <SlidersHorizontal size={16} aria-hidden="true" />,
+  agents: <Bot size={16} aria-hidden="true" />,
   account: <UserRound size={16} aria-hidden="true" />,
   usage: <Gauge size={16} aria-hidden="true" />,
   about: <Info size={16} aria-hidden="true" />,
@@ -233,6 +235,8 @@ function SettingsBody({
           <AccountError error={account.error} />
         ) : section === 'general' ? (
           <GeneralSection account={account.data} />
+        ) : section === 'agents' ? (
+          <AgentsSection />
         ) : section === 'account' ? (
           <AccountSection account={account.data} errorCode={errorCode} />
         ) : section === 'usage' ? (
@@ -489,11 +493,12 @@ function AccountSection({ account, errorCode }: { account: AccountPayload; error
           <span className="settings-badge">{account.user.tier}</span>
         </SettingsRow>
         <SettingsRow
-          title="Publish from a terminal"
+          title="Connect an agent"
           description={
             <>
-              Host a plan from that machine with <code>live-plan serve path/to/work.plan.md --cloud</code>. Each publish
-              stores the plan here. Loopback plans stay separate and do not require this account.
+              Agents publish plans here through the MCP server, or from a terminal with{' '}
+              <code>live-plan serve path/to/work.plan.md --cloud</code>. Settings, Agents, has the steps. Loopback plans
+              stay separate and do not require this account.
             </>
           }
         />

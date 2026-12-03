@@ -1,0 +1,372 @@
+import assert from 'node:assert/strict'
+import { createHash, randomBytes } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+import { Database } from 'bun:sqlite'
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+import { handleHostRequest, type HostEnv } from '../src/host/app.ts'
+import { hostedOAuthStore } from '../src/host/mcpOAuthStore.ts'
+import { waitOnPlan } from '../src/host/mcpTools.ts'
+
+const ORIGIN = 'https://plan.example'
+const REDIRECT = 'https://claude.ai/api/mcp/auth_callback'
+
+/** D1 over bun:sqlite with the Worker's migrations applied. */
+function d1(): D1Database {
+  const sqlite = new Database(':memory:')
+  for (const name of ['0001_auth.sql', '0002_user_settings.sql', '0003_plan_versions.sql', '0004_one_schema.sql']) {
+    sqlite.exec(readFileSync(new URL(`../src/migrations/${name}`, import.meta.url), 'utf8'))
+  }
+  const statementFor = (sql: string, values: unknown[] = []) => {
+    const statement = sqlite.prepare(sql)
+    return {
+      bind: (...next: unknown[]) => statementFor(sql, next),
+      async first<T>() {
+        return (statement.get(...(values as never[])) as T | null) ?? null
+      },
+      async all<T>() {
+        return { results: statement.all(...(values as never[])) as T[], meta: { changes: 0 } }
+      },
+      async run() {
+        const result = statement.run(...(values as never[]))
+        return { success: true, meta: { changes: result.changes } }
+      },
+    }
+  }
+  return {
+    prepare: (sql: string) => statementFor(sql),
+    async batch(statements: Array<{ all(): Promise<unknown> }>) {
+      const results = []
+      for (const statement of statements) results.push(await statement.all())
+      return results
+    },
+    async exec(sql: string) {
+      sqlite.exec(sql)
+      return { count: 0, duration: 0 }
+    },
+  } as unknown as D1Database
+}
+
+type Account = { id: string; session: string }
+
+function addAccount(db: D1Database, id: string): Account {
+  const sqlite = db
+  const session = randomBytes(16).toString('hex')
+  const now = new Date().toISOString()
+  const later = new Date(Date.now() + 86_400_000).toISOString()
+  void sqlite
+    .prepare(`INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt, tier) VALUES (?, ?, ?, 0, ?, ?, 'free')`)
+    .bind(id, id, `${id}@example.com`, now, now)
+    .run()
+  void sqlite
+    .prepare(`INSERT INTO session (id, token, userId, expiresAt, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)`)
+    .bind(`s-${id}`, session, id, later, now, now)
+    .run()
+  return { id, session }
+}
+
+function hostEnv(db: D1Database, plans: HostEnv['PLANS'] = missingPlans()): HostEnv {
+  return { DB: db, PLANS: plans, BETTER_AUTH_SECRET: 'local-dev-secret-at-least-32-characters', PUBLIC_URL: ORIGIN }
+}
+
+function missingPlans(): HostEnv['PLANS'] {
+  return { idFromName: () => 'id', get: () => ({ fetch: async () => new Response('missing', { status: 404 }) }) }
+}
+
+function call(env: HostEnv, path: string, init: RequestInit = {}): Promise<Response> {
+  return handleHostRequest(new Request(`${ORIGIN}${path}`, init), env)
+}
+
+function pkce() {
+  const verifier = randomBytes(32).toString('base64url')
+  return { verifier, challenge: createHash('sha256').update(verifier).digest('base64url') }
+}
+
+async function register(env: HostEnv): Promise<string> {
+  const response = await call(env, '/oauth/register', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ client_name: 'Claude', redirect_uris: [REDIRECT] }),
+  })
+  assert.equal(response.status, 201)
+  return ((await response.json()) as { client_id: string }).client_id
+}
+
+function authorizePath(clientId: string, challenge: string): string {
+  const params = new URLSearchParams({
+    response_type: 'code',
+    client_id: clientId,
+    redirect_uri: REDIRECT,
+    code_challenge: challenge,
+    code_challenge_method: 'S256',
+    state: 'st',
+    resource: `${ORIGIN}/mcp`,
+  })
+  return `/oauth/authorize?${params}`
+}
+
+/** Show the consent page to `account` and answer it. Returns the redirect back to the agent. */
+async function consent(env: HostEnv, account: Account, clientId: string, challenge: string, decision = 'allow'): Promise<URL> {
+  const shown = await call(env, authorizePath(clientId, challenge), { headers: { authorization: `Bearer ${account.session}` } })
+  assert.equal(shown.status, 200)
+  const html = await shown.text()
+  assert.match(html, /Allow Claude to use your plans\?/)
+  assert.match(html, new RegExp(`${account.id}@example\\.com`))
+  const requestId = /name="request" value="([^"]+)"/.exec(html)?.[1] ?? ''
+  const answered = await call(env, '/oauth/authorize', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${account.session}`, origin: ORIGIN, 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ request: requestId, decision }).toString(),
+  })
+  assert.equal(answered.status, 303)
+  return new URL(answered.headers.get('location') ?? '')
+}
+
+async function exchange(env: HostEnv, clientId: string, code: string, verifier: string): Promise<Response> {
+  return call(env, '/oauth/token', {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'authorization_code', client_id: clientId, code, code_verifier: verifier, redirect_uri: REDIRECT }).toString(),
+  })
+}
+
+async function signIn(env: HostEnv, account: Account): Promise<{ clientId: string; accessToken: string; refreshToken: string }> {
+  const clientId = await register(env)
+  const { verifier, challenge } = pkce()
+  const back = await consent(env, account, clientId, challenge)
+  assert.equal(back.searchParams.get('iss'), ORIGIN)
+  const tokens = await exchange(env, clientId, back.searchParams.get('code') ?? '', verifier)
+  assert.equal(tokens.status, 200)
+  const body = (await tokens.json()) as { access_token: string; refresh_token: string }
+  return { clientId, accessToken: body.access_token, refreshToken: body.refresh_token }
+}
+
+test('hosted MCP discovery, 401 challenge, and CORS', async () => {
+  const env = hostEnv(d1())
+  const challenge = await call(env, '/mcp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+  assert.equal(challenge.status, 401)
+  assert.match(challenge.headers.get('www-authenticate') ?? '', /resource_metadata="https:\/\/plan\.example\/\.well-known\/oauth-protected-resource\/mcp"/)
+  assert.equal(challenge.headers.get('access-control-allow-origin'), '*')
+  const resource = (await (await call(env, '/.well-known/oauth-protected-resource/mcp')).json()) as { resource: string; authorization_servers: string[] }
+  assert.deepEqual(resource.authorization_servers, [ORIGIN])
+  assert.equal(resource.resource, `${ORIGIN}/mcp`)
+  const server = (await (await call(env, '/.well-known/oauth-authorization-server')).json()) as { issuer: string; registration_endpoint: string }
+  assert.equal(server.issuer, ORIGIN)
+  assert.equal(server.registration_endpoint, `${ORIGIN}/oauth/register`)
+  const preflight = await call(env, '/mcp', { method: 'OPTIONS' })
+  assert.equal(preflight.status, 204)
+  assert.match(preflight.headers.get('access-control-allow-headers') ?? '', /authorization/)
+  // The consent page is a page, not an API: no CORS.
+  const page = await call(env, '/oauth/authorize?client_id=nobody')
+  assert.equal(page.headers.get('access-control-allow-origin'), null)
+})
+
+test('the consent page asks a signed-out person to sign in first', async () => {
+  const env = hostEnv(d1())
+  const clientId = await register(env)
+  const response = await call(env, authorizePath(clientId, pkce().challenge))
+  assert.equal(response.status, 302)
+  const location = new URL(response.headers.get('location') ?? '', ORIGIN)
+  assert.equal(location.pathname, '/login')
+  assert.match(location.searchParams.get('next') ?? '', /^\/oauth\/authorize\?response_type=code&client_id=lpc_/)
+})
+
+test('a hosted token belongs to the account that allowed it', async () => {
+  const db = d1()
+  const env = hostEnv(db)
+  const alice = addAccount(db, 'alice')
+  const { clientId, accessToken, refreshToken } = await signIn(env, alice)
+  const store = hostedOAuthStore(db)
+  assert.equal((await store.verifyAccessToken(accessToken, Date.now()))?.subject, 'alice')
+
+  // Refresh rotates and keeps the account.
+  const refreshed = await call(env, '/oauth/token', {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'refresh_token', client_id: clientId, refresh_token: refreshToken }).toString(),
+  })
+  assert.equal(refreshed.status, 200)
+  const next = (await refreshed.json()) as { access_token: string }
+  assert.equal((await store.verifyAccessToken(next.access_token, Date.now()))?.subject, 'alice')
+  const reused = await call(env, '/oauth/token', {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'refresh_token', client_id: clientId, refresh_token: refreshToken }).toString(),
+  })
+  assert.equal(reused.status, 400)
+
+  // The account lists its agent and can sign it out.
+  const listed = (await (await call(env, '/api/account/agents', { headers: { authorization: `Bearer ${alice.session}` } })).json()) as {
+    url: string
+    agents: Array<{ clientId: string; clientName: string }>
+  }
+  assert.equal(listed.url, `${ORIGIN}/mcp`)
+  assert.deepEqual(listed.agents.map((agent) => agent.clientName), ['Claude'])
+  const revoked = await call(env, `/api/account/agents/${clientId}`, { method: 'DELETE', headers: { authorization: `Bearer ${alice.session}` } })
+  assert.deepEqual(await revoked.json(), { ok: true, revoked: 1 })
+  assert.equal(await store.verifyAccessToken(next.access_token, Date.now()), null)
+})
+
+test('a consent page answers only for the account it was shown to, and only from its own origin', async () => {
+  const db = d1()
+  const env = hostEnv(db)
+  const alice = addAccount(db, 'alice')
+  const mallory = addAccount(db, 'mallory')
+  const clientId = await register(env)
+  const shown = await call(env, authorizePath(clientId, pkce().challenge), { headers: { authorization: `Bearer ${alice.session}` } })
+  const requestId = /name="request" value="([^"]+)"/.exec(await shown.text())?.[1] ?? ''
+  const answer = (account: Account, origin: string) =>
+    call(env, '/oauth/authorize', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${account.session}`, origin, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ request: requestId, decision: 'allow' }).toString(),
+    })
+  assert.equal((await answer(alice, 'https://evil.example')).status, 403)
+  assert.equal((await answer(mallory, ORIGIN)).status, 403)
+  // The page was used up by the refused answer above; it does not work a second time.
+  assert.equal((await answer(alice, ORIGIN)).status, 400)
+
+  // Deny goes back to the agent with access_denied.
+  const { challenge } = pkce()
+  const denied = await consent(env, alice, clientId, challenge, 'deny')
+  assert.equal(denied.searchParams.get('error'), 'access_denied')
+
+  // A code works once, and only with its verifier.
+  const fresh = pkce()
+  const back = await consent(env, alice, clientId, fresh.challenge)
+  const code = back.searchParams.get('code') ?? ''
+  assert.equal((await exchange(env, clientId, code, pkce().verifier)).status, 400)
+  assert.equal((await exchange(env, clientId, code, fresh.verifier)).status, 400)
+})
+
+/** Calls the Worker in-process: the SDK client's fetch goes straight to handleHostRequest. */
+async function mcpClient(env: HostEnv, accessToken: string): Promise<Client> {
+  const client = new Client({ name: 'test', version: '1.0.0' })
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(`${ORIGIN}/mcp`), {
+      fetch: (input, init) => {
+        const headers = new Headers(init?.headers)
+        headers.set('authorization', `Bearer ${accessToken}`)
+        return handleHostRequest(new Request(input, { ...init, headers }), env)
+      },
+    }),
+  )
+  return client
+}
+
+function toolText(result: unknown): string {
+  return (result as { content: Array<{ text: string }> }).content[0]?.text ?? ''
+}
+
+test('hosted tools check a plan and refuse a plan on another account', async () => {
+  const db = d1()
+  const env = hostEnv(db)
+  const alice = addAccount(db, 'alice')
+  await db
+    .prepare(`INSERT INTO plans (id, user_id, token, title, mode, status, started_at, heartbeat_at, meta) VALUES (?, 'bob', 'secret', 'Bob plan', 'watch', 'running', 0, 0, '{}')`)
+    .bind('bobs-plan-0001')
+    .run()
+  const { accessToken } = await signIn(env, alice)
+  const client = await mcpClient(env, accessToken)
+  try {
+    const tools = (await client.listTools()).tools.map((tool) => tool.name)
+    assert.deepEqual(tools, ['check_plan', 'serve_plan', 'wait_for_events', 'set_mode', 'reply_to_comment', 'close_plan'])
+    const source = readFileSync(new URL('../examples/cloud-showcase.plan.md', import.meta.url), 'utf8')
+    const checked = await client.callTool({ name: 'check_plan', arguments: { source } })
+    assert.equal(checked.isError, undefined)
+    assert.equal(JSON.parse(toolText(checked)).title, 'Cloud showcase')
+    const missing = await client.callTool({ name: 'check_plan', arguments: { source: '# No workflow\n\nJust text.\n' } })
+    assert.equal(missing.isError, true)
+    assert.match(toolText(missing), /requires a workflow block/)
+    for (const name of ['set_mode', 'close_plan', 'wait_for_events']) {
+      const refused = await client.callTool({ name, arguments: { plan: 'bobs-plan-0001', ...(name === 'set_mode' ? { mode: 'watch' } : {}) } })
+      assert.equal(refused.isError, true, name)
+      assert.match(toolText(refused), /No plan with that id on this account/)
+    }
+  } finally {
+    await client.close()
+  }
+})
+
+/** A stand-in agent socket: frames are pushed by the test, and closing it is recorded. */
+class FakeSocket {
+  listeners = new Map<string, Array<(event: { data: unknown }) => void>>()
+  closed = false
+  accept() {}
+  addEventListener(type: string, listener: (event: { data: unknown }) => void) {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener])
+  }
+  emit(type: string, data?: unknown) {
+    for (const listener of this.listeners.get(type) ?? []) listener({ data: typeof data === 'string' ? data : JSON.stringify(data) })
+  }
+  close() {
+    this.closed = true
+  }
+}
+
+test('wait_for_events reads the plan socket, batches, and acks only what it returns', async () => {
+  const db = d1()
+  await db
+    .prepare(`INSERT INTO plans (id, user_id, token, title, mode, status, started_at, heartbeat_at, meta) VALUES (?, 'alice', 'plan-token', 'Plan', 'watch', 'running', 0, 0, '{}')`)
+    .bind('alice-plan-0001')
+    .run()
+  const sockets: FakeSocket[] = []
+  const acks: unknown[] = []
+  const plans: HostEnv['PLANS'] = {
+    idFromName: () => 'id',
+    get: () => ({
+      fetch: async (request: Request) => {
+        const path = new URL(request.url).pathname
+        assert.equal(request.headers.get('authorization'), 'Bearer plan-token')
+        if (path === '/api/agent-events/ack') {
+          acks.push(await request.json())
+          return Response.json({ ok: true })
+        }
+        const socket = new FakeSocket()
+        sockets.push(socket)
+        const response = new Response(null, { status: 200 })
+        Object.defineProperty(response, 'webSocket', { value: socket })
+        return response
+      },
+    }),
+  }
+  const env = hostEnv(db, plans)
+  const plan = { id: 'alice-plan-0001', token: 'plan-token', status: 'running' }
+  const record = (id: string, seq: number) => ({ id, seq, event: 'comment', data: { id: `cmt_${seq}`, text: 'hi' }, createdAt: 1, deliveredAt: null })
+
+  // A pending submission in hello comes back at once, with one sent right after it.
+  const first = waitOnPlan(env, plan, 5_000, new AbortController().signal)
+  await Bun.sleep(10)
+  sockets[0]?.emit('message', { event: 'hello', data: { mode: 'comment', pending: [record('evt_1', 1)] } })
+  sockets[0]?.emit('message', { event: 'notice', data: record('evt_2', 2) })
+  const got = await first
+  assert.deepEqual(got.events.map((event) => event.id), ['evt_1', 'evt_2'])
+  assert.equal(got.mode, 'comment')
+  assert.equal(sockets[0]?.closed, true)
+  assert.deepEqual(acks, [{ ids: ['evt_1', 'evt_2'] }])
+
+  // Nothing arrives: an empty list at the timeout, nothing acked.
+  const quiet = await (async () => {
+    const waiting = waitOnPlan(env, plan, 50, new AbortController().signal)
+    await Bun.sleep(5)
+    sockets[1]?.emit('message', { event: 'hello', data: { mode: 'watch', pending: [] } })
+    return waiting
+  })()
+  assert.deepEqual(quiet.events, [])
+  assert.equal(acks.length, 1)
+
+  // A cancelled call leaves what arrived queued.
+  const cancel = new AbortController()
+  const cancelled = waitOnPlan(env, plan, 5_000, cancel.signal)
+  await Bun.sleep(5)
+  sockets[2]?.emit('message', { event: 'notice', data: record('evt_3', 3) })
+  cancel.abort()
+  assert.deepEqual((await cancelled).events, [])
+  assert.equal(acks.length, 1)
+
+  // The plan closing ends the wait.
+  const closing = waitOnPlan(env, plan, 5_000, new AbortController().signal)
+  await Bun.sleep(5)
+  sockets[3]?.emit('close')
+  assert.equal((await closing).closed, true)
+})

@@ -126,3 +126,13 @@ export function buildExpectedGraph(
     edges,
   }
 }
+
+/** The error a plan without a workflow block gets. No layout, so the hosted Worker can run it. */
+export function workflowRequirementError(plan: PlanDocument): string | undefined {
+  const workflow = planEntries(plan).find((entry) => entry.type === 'workflow')
+  const graph = workflow ? entryWorkflow(workflow) : undefined
+  if (!graph || graph.nodes.length === 0) {
+    return 'A plan requires a workflow block. That block is the execution path.'
+  }
+  return undefined
+}

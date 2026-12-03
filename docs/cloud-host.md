@@ -50,6 +50,8 @@ A signed-in email account links GitHub or Google from the Account section of Set
 
 Run `npx wrangler d1 migrations apply living-plan --remote` again after you update the Worker. Account settings use the `user_settings` table. Published plan documents use the `plan_versions` table.
 
+The Worker is also an MCP server at `/mcp` ([ADR 0044](architecture/decisions/0044-hosted-mcp-server.md)). It needs no secret or migration of its own: the `mcp_oauth_*` tables are created in D1 the first time an agent registers. Each origin describes itself, so a preview's `/.well-known/oauth-authorization-server` names the preview. Settings, then Agents, shows the server URL for the origin it is open on.
+
 ## Workers Builds
 
 The Worker deploys from GitHub through Workers Builds (Worker → Settings → Build). Use these settings:

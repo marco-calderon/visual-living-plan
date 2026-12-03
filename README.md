@@ -229,7 +229,11 @@ live-plan serve path/to/work.plan.md
 live-plan events --url <printed-plan-url>
 ```
 
-Agents that speak MCP can use the plan service as an MCP server instead. `live-plan mcp` prints its URL (`http://127.0.0.1:9477/mcp`) and how to add it. It has six tools, `check_plan`, `serve_plan`, `wait_for_events`, `set_mode`, `reply_to_comment`, and `close_plan`, and signs an agent in with OAuth: the first connection opens a consent page in the browser. See [ADR 0043](docs/architecture/decisions/0043-mcp-server.md).
+The first way to connect an agent is the MCP server. Add `https://plan.logspace.qzz.io/mcp` to the agent once (Claude takes it as a custom connector; Claude Code, Codex, Cursor, VS Code, Gemini CLI, and Windsurf as a streamable HTTP server), and choose Allow on the page that opens. Plans go to your Living Plan account. The hosted dashboard shows the steps for each agent under Settings, then Agents. See [ADR 0044](docs/architecture/decisions/0044-hosted-mcp-server.md).
+
+The plan service on this computer is an MCP server too, at `http://127.0.0.1:9477/mcp`, for plans that stay local. `live-plan mcp` prints its URL, and the account one once the terminal is signed in. Both servers have the same six tools, `check_plan`, `serve_plan`, `wait_for_events`, `set_mode`, `reply_to_comment`, and `close_plan`, and sign an agent in with OAuth. See [ADR 0043](docs/architecture/decisions/0043-mcp-server.md).
+
+The CLI above is the other way, for an agent without MCP.
 
 - Guideline: [`docs/agent-guidelines.md`](docs/agent-guidelines.md)
 - Skill: from this repo, `npm run skills:install` copies [`skills/live-plan/`](skills/live-plan/SKILL.md) and the other project skills into `~/.agents/skills`. Run it again to refresh those copies. [`skills/live-plan/SKILL.md`](skills/live-plan/SKILL.md)

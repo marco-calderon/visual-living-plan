@@ -316,6 +316,31 @@ sequenceDiagram
   Agent->>Service: POST /mcp with the bearer token
 ```
 
+### The hosted MCP server
+
+The Worker answers MCP at `/mcp` too ([ADR 0044](decisions/0044-hosted-mcp-server.md)), for plans on an account. `src/host/mcpHost.ts` takes `/mcp`, `/oauth/*`, and both discovery documents before Elysia sees the request. It runs the same OAuth server as the local service with a different consent gate: the person is the Better Auth session, a signed-out person goes to `/login` and comes back, and the pending consent is bound to that account so another account cannot answer it. Clients, token hashes, pending consents, and codes are D1 tables that `src/host/mcpOAuthStore.ts` creates on first use; each token carries the account id.
+
+The tools in `src/host/mcpTools.ts` take the plan as `source` and name it by id after the first `serve_plan`. They check the plan belongs to the account, then call the plan's Durable Object the way the CLI does over HTTP: `publishSource` for a new revision, `/api/mode`, the comment routes, and the agent WebSocket for `wait_for_events`, which acks what it returns. An undelivered `edit` event blocks `serve_plan`, so an agent never overwrites the person's edit. `check_plan` uses `src/planCheckSource.ts`, which builds the expected workflow without ELK layout, since ELK cannot load in a Worker.
+
+```mermaid
+sequenceDiagram
+  participant Agent as Agent (MCP client)
+  participant Worker as Worker /mcp
+  participant Login as Browser, signed in
+  participant DO as PlanObject
+  Agent->>Worker: POST /mcp
+  Worker-->>Agent: 401, resource_metadata
+  Agent->>Worker: discovery, POST /oauth/register
+  Agent->>Login: open /oauth/authorize
+  Login->>Worker: Allow (session cookie, same origin)
+  Worker-->>Agent: redirect with code and iss
+  Agent->>Worker: POST /oauth/token (code, PKCE verifier)
+  Agent->>Worker: serve_plan, wait_for_events
+  Worker->>DO: publish, agent socket, ack
+```
+
+Settings, then Agents (`src/settings/AgentsSection.tsx`) shows the server URL from the serving origin, the steps for each harness from `src/mcpHarnesses.ts`, and the agents signed in to the account through `/api/account/agents`. The local plan page's Settings tab renders the same harness list for the local server.
+
 ## Where a request goes
 
 `src/registryService.ts` is an Elysia app, bound with Bun. Each path is a route handler. Paths under `/plans/<id>/` resolve that session in `src/planHost.ts` and run the handlers in `src/planRoutes.ts`. `src/planSession.ts` holds the plan state and both event streams. Everything else is the catalog, the dashboard, or shared assets.

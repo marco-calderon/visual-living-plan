@@ -1049,3 +1049,116 @@
 .settings-dialog .settings-group.desktop-only { display: none; }
 html[data-desktop] .settings-dialog .settings-group.desktop-only { display: grid; }
 .settings-dialog .settings-group.desktop-only a { text-decoration: none; }
+
+/* Agents. The MCP server URL and each harness's steps, with a copy button on every command. */
+.settings-dialog [data-agents-section] h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.settings-dialog [data-agents-section] h3 .settings-badge {
+  height: 20px;
+  font-size: 12px;
+  text-transform: none;
+}
+
+.agents-code {
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0 0 var(--space-md);
+}
+
+.agents-code pre {
+  margin: 0;
+  padding: 10px 44px 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--tabs-bg);
+  overflow-x: auto;
+}
+
+.agents-code code {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.settings-dialog .agents-copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+}
+
+.settings-dialog .agents-harnesses {
+  display: flex;
+  margin-bottom: var(--space-md);
+  border: 0;
+  padding: 0;
+  background: transparent;
+  gap: 6px;
+}
+
+.settings-dialog .agents-harnesses .width-choice {
+  border: 1px solid var(--line);
+  padding: 6px 12px;
+}
+
+.agents-harness {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-md);
+}
+
+.agents-harness > a {
+  justify-self: start;
+}
+
+.agents-steps {
+  width: 100%;
+  margin: 0;
+  padding-left: 1.25rem;
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.agents-steps li {
+  min-width: 0;
+  padding-left: 0.25rem;
+}
+
+.agents-steps p {
+  margin: 0 0 var(--space-sm);
+  line-height: 1.5;
+}
+
+.agents-list {
+  list-style: none;
+  margin: 0 0 var(--space-md);
+  padding: 0;
+}
+
+.agents-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding: var(--space-sm) 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.agents-list li:last-child {
+  border-bottom: 0;
+}
+
+.agents-list .settings-row-title,
+.agents-list .settings-row-description {
+  margin: 0;
+}

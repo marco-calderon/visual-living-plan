@@ -1,3 +1,4 @@
+import { mcpAgentsHtml } from './mcpAgentsHtml'
 import { readFileSync } from 'node:fs'
 import type { ClientAssets } from './assets'
 import type { ExecutionState } from './execution'
@@ -1542,6 +1543,7 @@ export function renderPlanPage(options: {
           <h3>Local plan</h3>
           <p class="settings-copy">This plan is on loopback. Appearance stays in the theme file on this machine. An account is not required.</p>
         </section>
+        ${basePath ? mcpAgentsHtml() : ''}
         ${appearanceSettingsHtml({
           accent: theme.accent,
           pageWidth: layoutMode,
@@ -1554,11 +1556,6 @@ export function renderPlanPage(options: {
           wrapNote: `Saved to <code>${savedTo}</code> as <code>theme.wrapCode</code>.`,
           diffsNote: `Saved to <code>${savedTo}</code> as <code>theme.diffsTheme</code>.`,
         })}
-        <section class="block settings-section" data-section>
-          <h3>Agent skills</h3>
-          <p class="settings-copy">The live-plan skill teaches an agent to write and serve plans. <code>live-plan skills install</code> copies it into Claude Code, Codex, Cursor, Gemini CLI, and OpenCode.</p>
-          <p class="settings-actions desktop-only"><a class="plan-btn" href="living-plan://setup/skills">Install skills</a></p>
-        </section>
         <section class="block settings-section desktop-only" data-section>
           <h3>Desktop app</h3>
           <p class="settings-copy">Setup holds the choices from the first launch: local or cloud, the color mode, the accent and syntax theme, and the command line tool.</p>

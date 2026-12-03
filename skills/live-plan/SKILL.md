@@ -33,20 +33,29 @@ Do not call this repo's `npm run` scripts from a consuming project. Those are fo
 
 Six commands drive a plan: `check`, `serve`, `events`, `mode`, `reply`, and `close`. Each one names the plan by its file path, for example `events path/to/work.plan.md`. `serve` registers the plan, prints its URL, and returns. Pass `--cloud` to host it on the signed-in cloud service (preferred, see Host). `events` is the one listener: it prints what the person did on the page, and every verdict, answer, and comment arrives there. `mode` switches the page between watch, comment, and review. `reply` answers a comment. After an approval the run follows the plan file, so `execution` is optional. Every waiting command reconnects by itself when the connection drops or the service restarts (see Connection drops). `review`, `watch`, `wait`, `addressing`, and `address` still work as shortcuts.
 
-### MCP tools instead of commands
+### MCP tools (preferred when connected)
 
-When your tools include `serve_plan` and `wait_for_events` (the Living Plan MCP server), use them for a local plan instead of the commands. They take the plan file's absolute path and follow the same Loop:
+When your tools include `serve_plan` and `wait_for_events`, you are connected to a Living Plan MCP server. Use its tools instead of the commands. There are two servers, and the tool arguments tell you which one you have:
+
+| Server | Address | `plan` argument | Plans live |
+|---|---|---|---|
+| Account (hosted) | `https://plan.logspace.qzz.io/mcp` | the plan id `serve_plan` returned; `check_plan` and `serve_plan` take the whole plan as `source` | on the person's account, like `serve --cloud` |
+| This computer | `http://127.0.0.1:9477/mcp` | the plan file's absolute path | in the local session, like `serve` |
 
 | MCP tool | CLI command | Arguments besides `plan` |
 |---|---|---|
-| `check_plan` | `check` | none |
-| `serve_plan` | `serve` | none |
+| `check_plan` | `check` | `source` on the account server |
+| `serve_plan` | `serve` | `source` on the account server |
 | `wait_for_events` | `events` | `timeout_seconds` (default 300, at most 3600) |
 | `set_mode` | `mode` | `mode`, `iteration` |
 | `reply_to_comment` | `reply` | `comment_id`, `text`, `outcome`, `keep_open` |
 | `close_plan` | `close` | none |
 
-Call `wait_for_events` again each time it returns. It returns as soon as the person submits something, or `{"events": []}` after `timeout_seconds`; an empty list means nothing arrived yet. Each event has the same `event`, `id`, `seq`, and `data` as an `events` line. Use the commands for `--cloud`, `execution`, and `search`. To set up the server, see `live-plan mcp`: it prints the URL to add to the agent, and the first connection asks the person to choose Allow in the browser.
+Call `wait_for_events` again each time it returns. It returns as soon as the person submits something, or `{"events": []}` after `timeout_seconds`; an empty list means nothing arrived yet. Each event has the same `event`, `id`, `seq`, and `data` as an `events` line.
+
+On the account server, keep the plan in your own file as usual and send its whole text as `source`. The first `serve_plan` (no `plan`) returns the id and URL. Call `serve_plan` again with that id and the new source to update the page. When the person edits the plan on the page, an `edit` event carries the new source: take it into your file before the next `serve_plan`, which refuses while an edit is waiting.
+
+To connect a server, the person adds its address to the agent once; the first connection opens a page where they choose Allow. The account's dashboard lists the steps for each agent under Settings, then Agents, and `live-plan mcp` prints both addresses. Without MCP tools, use the commands below. Use the commands for `execution` and `search` either way.
 
 ## Host
 
