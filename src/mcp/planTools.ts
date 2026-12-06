@@ -3,7 +3,9 @@ import { McpServer, type CallToolResult } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 import { HttpError } from '../http'
 import { checkPlanFile } from '../planCheck'
+import type { LocalWaitTasks } from './localWaitTasks'
 import { registerPlanFormatTool } from './planFormatTool'
+import { clientTakesTasks, createdTaskResult, registerTaskMethods } from './waitTasks'
 import type { PlanHost } from '../planHost'
 import type { PlanSession } from '../planSession'
 import type { PlanSubmissionEvent } from '../types'
@@ -19,7 +21,7 @@ export const SERVER_INSTRUCTIONS = `Living Plan shows a plan file you write as a
 
 1. Call plan_format once to learn the format, unless you have the live-plan skill. Write the plan as a .plan.md file and call check_plan.
 2. Call serve_plan. The page opens for the person.
-3. Call wait_for_events, again and again. Each call returns what the person submitted: answers (interaction), comments (comment), and verdicts (review). An empty list means nothing came in yet; call it again.
+3. Call wait_for_events, again and again. Each call returns what the person submitted: answers (interaction), comments (comment), and verdicts (review). An empty list means nothing came in yet; call it again. A client that speaks the MCP tasks extension gets a task back at once and polls it, so the wait does not hold up the agent.
 4. Answer each comment with reply_to_comment. Edit the plan file to show progress; the page updates by itself.
 5. Call set_mode with review when you need the person to approve, deny, or ask for another iteration.
 6. Call close_plan when the work is done.
@@ -33,6 +35,8 @@ export type PlanToolOptions = {
   /** Open a newly served page for the person. */
   openPage: (url: string) => Promise<void>
   version: string
+  /** Background waits, when this request's agent is known and speaks the 2026-07-28 protocol. */
+  tasks?: { store: LocalWaitTasks; owner: string }
 }
 
 const planPath = z.string().describe('Absolute path of the .plan.md file')
@@ -81,13 +85,15 @@ function shown(event: PlanSubmissionEvent) {
 /**
  * Wait until the person submits something, the timeout passes, or the call is cancelled. While it
  * waits, the page shows an agent connected. Submissions that reach a call still open are marked
- * delivered; a cancelled call leaves them queued for the next one.
+ * delivered, unless `acknowledge` is false and the caller marks them when it hands them over; a
+ * cancelled call leaves them queued for the next one.
  */
 export async function waitForSubmissions(
   session: PlanSession,
   timeoutMs: number,
   signal: AbortSignal,
   onTick?: (elapsedMs: number) => void,
+  acknowledge = true,
 ): Promise<{ events: PlanSubmissionEvent[]; closed: boolean }> {
   const listening = new AbortController()
   const started = Date.now()
@@ -128,7 +134,7 @@ export async function waitForSubmissions(
     listening.abort()
   }
   const events = [...received.values()].sort((left, right) => left.seq - right.seq)
-  if (events.length > 0 && !signal.aborted && !closed) session.acknowledgeEvents({ ids: events.map((event) => event.id) })
+  if (acknowledge && events.length > 0 && !signal.aborted && !closed) session.acknowledgeEvents({ ids: events.map((event) => event.id) })
   return { events: signal.aborted ? [] : events, closed }
 }
 
@@ -141,6 +147,7 @@ export function createPlanToolServer(options: PlanToolOptions): McpServer {
   )
 
   registerPlanFormatTool(server)
+  if (options.tasks) registerTaskMethods(server, options.tasks.store.backend(options.tasks.owner))
 
   server.registerTool(
     'check_plan',
@@ -189,7 +196,8 @@ export function createPlanToolServer(options: PlanToolOptions): McpServer {
       title: 'Wait for the person',
       description:
         'Wait for what the person submits on the plan page: answers (interaction), comments (comment), and verdicts (review). ' +
-        'Returns as soon as something arrives, or an empty list after timeout_seconds. Call it again to keep listening.',
+        'Returns as soon as something arrives, or an empty list after timeout_seconds. Call it again to keep listening. ' +
+        'A client with the MCP tasks extension gets a task at once and polls tasks/get, so the agent is not blocked while it waits.',
       inputSchema: z.object({
         plan: planPath,
         timeout_seconds: z
@@ -205,6 +213,14 @@ export function createPlanToolServer(options: PlanToolOptions): McpServer {
     ({ plan, timeout_seconds }, ctx) =>
       attempt(async () => {
         const session = openSession(planHost, plan)
+        const timeoutMs = (timeout_seconds ?? DEFAULT_WAIT_SECONDS) * 1000
+        const finish = (events: PlanSubmissionEvent[], closed: boolean) =>
+          closed
+            ? text('The plan was closed while waiting.', true)
+            : text({ events: events.map(shown), mode: session.mode, timedOut: events.length === 0 })
+        if (options.tasks && clientTakesTasks(ctx)) {
+          return createdTaskResult(options.tasks.store.start(session, options.tasks.owner, timeoutMs, finish))
+        }
         const progressToken = ctx.mcpReq._meta?.progressToken
         const onTick =
           progressToken === undefined
@@ -216,10 +232,8 @@ export function createPlanToolServer(options: PlanToolOptions): McpServer {
                     params: { progressToken, progress: Math.round(elapsedMs / 1000), message: 'Waiting for the person' },
                   })
                   .catch(() => undefined)
-        const timeoutMs = (timeout_seconds ?? DEFAULT_WAIT_SECONDS) * 1000
         const { events, closed } = await waitForSubmissions(session, timeoutMs, ctx.mcpReq.signal, onTick)
-        if (closed) return text('The plan was closed while waiting.', true)
-        return text({ events: events.map(shown), mode: session.mode, timedOut: events.length === 0 })
+        return finish(events, closed)
       }),
   )
 

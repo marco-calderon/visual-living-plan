@@ -136,7 +136,8 @@ async function answer(request: Request, env: HostEnv): Promise<Response | undefi
     })
   }
   const handler = createMcpHandler(
-    () => createHostedPlanTools({ env, origin: origin(request), user: { id: user.id, tier: user.tier }, version: SHELL_CACHE_VERSION }),
+    ({ era }) =>
+      createHostedPlanTools({ env, origin: origin(request), user: { id: user.id, tier: user.tier }, version: SHELL_CACHE_VERSION, era }),
     // Always stream, so a long wait_for_events carries keep-alive frames instead of an idle socket.
     { responseMode: 'sse' },
   )
