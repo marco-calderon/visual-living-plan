@@ -299,6 +299,8 @@ Each plan is a session under `/plans/<id>/`. The id is a stable hash of the plan
 
 The same service answers MCP at `/mcp` ([ADR 0043](decisions/0043-mcp-server.md)). `src/mcp/endpoint.ts` checks the bearer token and hands the request to the SDK's `createMcpHandler`, which builds a server with the tools from `src/mcp/planTools.ts` for each request. The tools call the plan host and sessions in the same process. `wait_for_events` listens through `PlanSession.listenAgent`, so the page counts it as a listening agent, and acks what it returns. Answers stream over SSE with keep-alive frames, so a wait of several minutes is one request.
 
+A client that speaks MCP 2026-07-28 and declares the `io.modelcontextprotocol/tasks` extension gets a task from `wait_for_events` instead, and is not blocked ([ADR 0045](decisions/0045-mcp-tasks-for-wait.md)). `LocalWaitTasks` (`src/mcp/localWaitTasks.ts`) sits on the endpoint, outside the per-request servers, and runs the same wait in the background; `tasks/get` returns it, and acks the batch the first time it hands it over. `src/mcp/waitTasks.ts` holds the wire shapes and the `tasks/get`, `tasks/update`, and `tasks/cancel` handlers both servers share.
+
 The tokens come from the OAuth 2.1 server in `src/mcp/oauthServer.ts`: discovery documents under `/.well-known/`, registration, a consent page at `/oauth/authorize` that only a loopback peer can answer, and a token endpoint with PKCE and refresh. Registered agents and token hashes are in `mcp-oauth.sqlite` (`src/mcp/oauthStore.ts`).
 
 ```mermaid
@@ -321,6 +323,8 @@ sequenceDiagram
 The Worker answers MCP at `/mcp` too ([ADR 0044](decisions/0044-hosted-mcp-server.md)), for plans on an account. `src/host/mcpHost.ts` takes `/mcp`, `/oauth/*`, and both discovery documents before Elysia sees the request. It runs the same OAuth server as the local service with a different consent gate: the person is the Better Auth session, a signed-out person goes to `/login` and comes back, and the pending consent is bound to that account so another account cannot answer it. Clients, token hashes, pending consents, and codes are D1 tables that `src/host/mcpOAuthStore.ts` creates on first use; each token carries the account id.
 
 The tools in `src/host/mcpTools.ts` take the plan as `source` and name it by id after the first `serve_plan`. They check the plan belongs to the account, then call the plan's Durable Object the way the CLI does over HTTP: `publishSource` for a new revision, `/api/mode`, the comment routes, and the agent WebSocket for `wait_for_events`, which acks what it returns. An undelivered `edit` event blocks `serve_plan`, so an agent never overwrites the person's edit. `check_plan` uses `src/planCheckSource.ts`, which builds the expected workflow without ELK layout, since ELK cannot load in a Worker.
+
+A task from `wait_for_events` cannot hold the socket between requests, so on the Worker it is a row in `mcp_wait_tasks` (`src/host/mcpWaitTasks.ts`, created on first use). Each `tasks/get` reads the plan object's undelivered submissions once: any of them, the plan closing, or the deadline completes the task, and the poll that stores the result acks the batch.
 
 ```mermaid
 sequenceDiagram

@@ -1,9 +1,11 @@
 import { McpServer, type CallToolResult } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 import { registerPlanFormatTool } from '../mcp/planFormatTool'
+import { clientTakesTasks, createdTaskResult, registerTaskMethods } from '../mcp/waitTasks'
 import { pendingFromHello, submissionEvent } from '../submissionEvent'
 import type { PlanSubmissionEvent } from '../types'
 import { agentSlotRefusal, planFetch, publishSource, registerPlanFor, type HostEnv } from './app'
+import { hostedTaskBackend, startHostedWait, type PollPlan } from './mcpWaitTasks'
 
 /** How long `wait_for_events` waits by default, and at most. */
 export const DEFAULT_WAIT_SECONDS = 300
@@ -19,7 +21,7 @@ export const HOSTED_SERVER_INSTRUCTIONS = `Living Plan shows a plan you write as
 
 1. Call plan_format once to learn the format, unless you have the live-plan skill. Write the plan in that .plan.md format and call check_plan with its source.
 2. Call serve_plan with the source. It returns the plan id and the page URL. Give the URL to the person.
-3. Call wait_for_events with the plan id, again and again. Each call returns what the person submitted: answers (interaction), comments (comment), verdicts (review), and their own edits to the plan (edit, with the new source). An empty list means nothing came in yet; call it again.
+3. Call wait_for_events with the plan id, again and again. Each call returns what the person submitted: answers (interaction), comments (comment), verdicts (review), and their own edits to the plan (edit, with the new source). An empty list means nothing came in yet; call it again. A client that speaks the MCP tasks extension gets a task back at once and polls it, so the wait does not hold up the agent.
 4. Answer each comment with reply_to_comment. To show progress, call serve_plan again with the plan id and the new source.
 5. Call set_mode with review when you need the person to approve, deny, or ask for another iteration.
 6. Call close_plan when the work is done.
@@ -32,6 +34,8 @@ export type HostedToolOptions = {
   origin: string
   user: { id: string; tier?: unknown }
   version: string
+  /** `modern` for a 2026-07-28 request, which can take a task back from wait_for_events. */
+  era?: 'legacy' | 'modern'
 }
 
 type OwnedPlan = { id: string; token: string; status: string }
@@ -203,6 +207,39 @@ export async function waitOnPlan(
   return { events: signal.aborted ? [] : events, mode, closed: closed && events.length === 0 }
 }
 
+/** The plan's mode, read as the account. Null when the plan object does not say. */
+async function planMode(env: HostEnv, planId: string): Promise<string | null> {
+  const view = await planFetch(env, planId, new Request('https://plan.internal/'), '/view', 'account')
+  if (!view.ok) return null
+  const { mode } = (await view.json()) as { mode?: unknown }
+  return typeof mode === 'string' ? mode : null
+}
+
+/**
+ * One look at the plan for a background wait, without the socket: what the person submitted that
+ * no agent has received yet ends the wait, and so does the plan closing or the deadline.
+ */
+function pollPlan(env: HostEnv, userId: string): PollPlan {
+  return async (planId, timedOut) => {
+    const owned = await ownedPlan(env, userId, planId)
+    if (owned.status !== 'running') return { result: text('The plan was closed while waiting.', true) }
+    // Read as the account, as serve_plan does; the plan bearer only writes.
+    const response = await planFetch(env, owned.id, new Request('https://plan.internal/'), '/api/events', 'account')
+    if (!response.ok) throw new ToolError(await refusal(response, 'The plan could not be read'))
+    const events = pendingFromHello(await response.json()).sort((left, right) => left.seq - right.seq)
+    if (events.length === 0 && !timedOut) return null
+    const result = text({ events: events.map(shown), mode: await planMode(env, owned.id), timedOut: events.length === 0 })
+    if (events.length === 0) return { result }
+    return {
+      result,
+      deliver: async () => {
+        const ack = await planFetch(env, owned.id, asAgent(owned, 'POST', { ids: events.map((event) => event.id) }), '/api/agent-events/ack', '')
+        if (!ack.ok) throw new ToolError(await refusal(ack, 'The events could not be marked received'))
+      },
+    }
+  }
+}
+
 /** One MCP server with the plan tools for one account. The handler builds one per request. */
 export function createHostedPlanTools(options: HostedToolOptions): McpServer {
   const { env, origin, user } = options
@@ -215,6 +252,9 @@ export function createHostedPlanTools(options: HostedToolOptions): McpServer {
   )
 
   registerPlanFormatTool(server)
+  // Tasks are a 2026-07-28 extension; a 2025 client keeps the blocking call.
+  const tasks = options.era === 'modern'
+  if (tasks) registerTaskMethods(server, hostedTaskBackend(env.DB, user.id, pollPlan(env, user.id)))
 
   server.registerTool(
     'check_plan',
@@ -289,7 +329,8 @@ export function createHostedPlanTools(options: HostedToolOptions): McpServer {
       title: 'Wait for the person',
       description:
         'Wait for what the person submits on the plan page: answers (interaction), comments (comment), verdicts (review), and edits (edit). ' +
-        'Returns as soon as something arrives, or an empty list after timeout_seconds. Call it again to keep listening.',
+        'Returns as soon as something arrives, or an empty list after timeout_seconds. Call it again to keep listening. ' +
+        'A client with the MCP tasks extension gets a task at once and polls tasks/get, so the agent is not blocked while it waits.',
       inputSchema: z.object({
         plan: planId,
         timeout_seconds: z
@@ -305,6 +346,8 @@ export function createHostedPlanTools(options: HostedToolOptions): McpServer {
     ({ plan, timeout_seconds }, ctx) =>
       attempt(async () => {
         const owned = openPlan(await ownedPlan(env, user.id, plan))
+        const timeoutMs = (timeout_seconds ?? DEFAULT_WAIT_SECONDS) * 1000
+        if (tasks && clientTakesTasks(ctx)) return createdTaskResult(await startHostedWait(env.DB, user.id, owned.id, timeoutMs))
         const progressToken = ctx.mcpReq._meta?.progressToken
         const onTick =
           progressToken === undefined
@@ -316,7 +359,6 @@ export function createHostedPlanTools(options: HostedToolOptions): McpServer {
                     params: { progressToken, progress: Math.round(elapsedMs / 1000), message: 'Waiting for the person' },
                   })
                   .catch(() => undefined)
-        const timeoutMs = (timeout_seconds ?? DEFAULT_WAIT_SECONDS) * 1000
         const { events, mode, closed } = await waitOnPlan(env, owned, timeoutMs, ctx.mcpReq.signal, onTick)
         if (closed) return text('The plan was closed while waiting.', true)
         return text({ events: events.map(shown), mode, timedOut: events.length === 0 })

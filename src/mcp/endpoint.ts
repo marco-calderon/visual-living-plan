@@ -9,6 +9,7 @@ import {
 } from '@modelcontextprotocol/server'
 import type { PlanHost } from '../planHost'
 import { recordLog } from '../serviceLog'
+import { LocalWaitTasks } from './localWaitTasks'
 import { createOAuthServer, MCP_PATH } from './oauthServer'
 import { MCP_SCOPE, oauthDatabasePath, openOAuthStore, type LocalOAuthStore } from './oauthStore'
 import { createPlanToolServer } from './planTools'
@@ -34,6 +35,8 @@ export function createMcpEndpoint(options: {
 }): McpEndpoint {
   const store = openOAuthStore(oauthDatabasePath(options.home))
   const oauth = createOAuthServer(store)
+  // Outlives the per-request servers, so a task started by one request is there for the next.
+  const tasks = new LocalWaitTasks()
   const verifier: OAuthTokenVerifier = {
     async verifyAccessToken(token): Promise<AuthInfo> {
       const grant = await store.verifyAccessToken(token, Date.now())
@@ -42,12 +45,14 @@ export function createMcpEndpoint(options: {
     },
   }
   const handler = createMcpHandler(
-    () =>
+    ({ era, authInfo }) =>
       createPlanToolServer({
         planHost: options.planHost,
         planUrl: options.planUrl,
         openPage: options.openPage,
         version: options.version,
+        // Tasks are a 2026-07-28 extension, and each belongs to the agent that started it.
+        ...(era === 'modern' && authInfo?.clientId ? { tasks: { store: tasks, owner: authInfo.clientId } } : {}),
       }),
     {
       // Always stream, so a long wait_for_events carries keep-alive frames instead of an idle socket.
@@ -78,6 +83,7 @@ export function createMcpEndpoint(options: {
     },
     store,
     async close() {
+      tasks.close()
       await handler.close()
       store.close()
     },

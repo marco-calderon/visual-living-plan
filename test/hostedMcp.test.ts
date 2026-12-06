@@ -7,6 +7,8 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { handleHostRequest, type HostEnv } from '../src/host/app.ts'
 import { hostedOAuthStore } from '../src/host/mcpOAuthStore.ts'
 import { waitOnPlan } from '../src/host/mcpTools.ts'
+import { TASKS_EXTENSION } from '../src/mcp/waitTasks.ts'
+import { resultJson, rpc, settleTask } from './mcpTasksRpc.ts'
 
 const ORIGIN = 'https://plan.example'
 const REDIRECT = 'https://claude.ai/api/mcp/auth_callback'
@@ -372,4 +374,90 @@ test('wait_for_events reads the plan socket, batches, and acks only what it retu
   await Bun.sleep(5)
   sockets[3]?.emit('close')
   assert.equal((await closing).closed, true)
+})
+
+test('a hosted wait_for_events is a task the agent polls: each poll looks at the plan once', async () => {
+  const db = d1()
+  const alice = addAccount(db, 'alice')
+  const bob = addAccount(db, 'bob')
+  await db
+    .prepare(`INSERT INTO plans (id, user_id, token, title, mode, status, started_at, heartbeat_at, meta) VALUES (?, 'alice', 'plan-token', 'Plan', 'watch', 'running', 0, 0, '{}')`)
+    .bind('alice-plan-0001')
+    .run()
+  let pending: unknown[] = []
+  const acks: unknown[] = []
+  let sockets = 0
+  const plans: HostEnv['PLANS'] = {
+    idFromName: () => 'id',
+    get: () => ({
+      fetch: async (request: Request) => {
+        if (request.headers.get('upgrade')) sockets += 1
+        const path = new URL(request.url).pathname
+        if (path === '/api/events') {
+          assert.equal(request.headers.get('x-living-plan-actor'), 'account')
+          return Response.json({ pending })
+        }
+        if (path === '/view') return Response.json({ mode: 'comment', revision: 1 })
+        if (path === '/api/agent-events/ack') {
+          assert.equal(request.headers.get('authorization'), 'Bearer plan-token')
+          const body = (await request.json()) as { ids: string[] }
+          acks.push(body)
+          pending = pending.filter((entry) => !body.ids.includes((entry as { id: string }).id))
+          return Response.json({ ok: true })
+        }
+        return new Response('missing', { status: 404 })
+      },
+    }),
+  }
+  const env = hostEnv(db, plans)
+  const fetcher = (request: Request) => handleHostRequest(request, env)
+  const { accessToken } = await signIn(env, alice)
+  const call = (method: string, params: Record<string, unknown>) => rpc(fetcher, `${ORIGIN}/mcp`, accessToken, method, params)
+  const record = (id: string, seq: number) => ({ id, seq, event: 'comment', data: { id: `cmt_${seq}`, text: 'hi' }, createdAt: 1, deliveredAt: null })
+
+  const discovered = await call('server/discover', {})
+  assert.deepEqual(discovered.result?.capabilities?.extensions?.[TASKS_EXTENSION], {})
+
+  const task = (await call('tools/call', { name: 'wait_for_events', arguments: { plan: 'alice-plan-0001', timeout_seconds: 60 } })).result
+  assert.equal(task.resultType, 'task')
+  assert.equal(task.status, 'working')
+  assert.equal(sockets, 0, 'a task does not hold the plan socket open')
+  const get = () => call('tasks/get', { taskId: task.taskId })
+  assert.equal((await get()).result.status, 'working')
+  assert.equal(acks.length, 0)
+
+  // Another account cannot see it.
+  const other = await signIn(env, bob)
+  assert.equal((await rpc(fetcher, `${ORIGIN}/mcp`, other.accessToken, 'tasks/get', { taskId: task.taskId })).error?.code, -32602)
+
+  // What arrives completes the task on the next poll, and is acked once.
+  pending = [record('evt_2', 2), record('evt_1', 1)]
+  const done = (await get()).result
+  assert.equal(done.status, 'completed')
+  const heard = resultJson(done.result)
+  assert.deepEqual(heard.events.map((event: { id: string }) => event.id), ['evt_1', 'evt_2'])
+  assert.equal(heard.mode, 'comment')
+  assert.deepEqual(acks, [{ ids: ['evt_1', 'evt_2'] }])
+  assert.deepEqual(resultJson((await get()).result.result), heard)
+  assert.equal(acks.length, 1)
+
+  // No one answers: the deadline completes it with an empty list, and nothing is acked.
+  const quiet = (await call('tools/call', { name: 'wait_for_events', arguments: { plan: 'alice-plan-0001', timeout_seconds: 1 } })).result
+  const timedOut = await settleTask(() => call('tasks/get', { taskId: quiet.taskId }), 3_000)
+  assert.deepEqual(resultJson(timedOut.result), { events: [], mode: 'comment', timedOut: true })
+  assert.equal(acks.length, 1)
+
+  // A cancelled task stays cancelled and takes nothing.
+  const cancelled = (await call('tools/call', { name: 'wait_for_events', arguments: { plan: 'alice-plan-0001', timeout_seconds: 60 } })).result
+  assert.equal((await call('tasks/cancel', { taskId: cancelled.taskId })).error, undefined)
+  pending = [record('evt_3', 3)]
+  assert.equal((await call('tasks/get', { taskId: cancelled.taskId })).result.status, 'cancelled')
+  assert.equal(acks.length, 1)
+
+  // A closed plan ends the wait with the error a blocking call gets.
+  const closing = (await call('tools/call', { name: 'wait_for_events', arguments: { plan: 'alice-plan-0001', timeout_seconds: 60 } })).result
+  await db.prepare(`UPDATE plans SET status = 'executed' WHERE id = 'alice-plan-0001'`).run()
+  const closed = (await call('tasks/get', { taskId: closing.taskId })).result
+  assert.equal(closed.result.isError, true)
+  assert.match(closed.result.content[0].text, /closed while waiting/)
 })

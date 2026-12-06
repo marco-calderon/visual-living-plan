@@ -13,6 +13,8 @@ import {
   type StoredOAuthTokens,
 } from '@modelcontextprotocol/client'
 import { allowedRedirectUri, redirectMatches } from '../src/mcp/oauthServer.ts'
+import { TASKS_EXTENSION } from '../src/mcp/waitTasks.ts'
+import { resultJson, rpc, settleTask } from './mcpTasksRpc.ts'
 import { startRegistryServer, type RegistryServer } from '../src/registryService.ts'
 
 const REDIRECT = 'http://127.0.0.1:33418/callback'
@@ -460,4 +462,93 @@ test('registration takes only redirect URIs that cannot leak a code', async () =
   assert.equal(redirectMatches('http://127.0.0.1:1000/cb', 'http://127.0.0.1:2000/cb'), true)
   assert.equal(redirectMatches('http://127.0.0.1:1000/cb', 'http://127.0.0.1:2000/other'), false)
   assert.equal(redirectMatches('https://a.example/cb', 'https://a.example:444/cb'), false)
+})
+
+test('a 2026-07-28 client with the tasks extension gets wait_for_events back as a task, not a blocked call', async () => {
+  const service = await startService()
+  const url = `${service.registry.url}/mcp`
+  try {
+    const { accessToken } = await signIn(service.registry.url)
+    const call = (method: string, params: Record<string, unknown>, options?: { tasks?: boolean }) =>
+      rpc(fetch, url, accessToken, method, params, options)
+    const listed = await call('server/discover', {})
+    assert.deepEqual(listed.result?.capabilities?.extensions?.[TASKS_EXTENSION], {})
+
+    // A quick tool answers as before, even for a client that takes tasks.
+    const served = await call('tools/call', { name: 'serve_plan', arguments: { plan: service.plan } })
+    assert.equal(served.result.resultType, 'complete')
+    const page = resultJson(served.result).url as string
+
+    // The wait comes back at once as a task, and keeps waiting in the service.
+    const started = Date.now()
+    const created = await call('tools/call', { name: 'wait_for_events', arguments: { plan: service.plan, timeout_seconds: 60 } })
+    assert.ok(Date.now() - started < 2_000, 'the call did not wait for the person')
+    const task = created.result
+    assert.equal(task.resultType, 'task')
+    assert.equal(task.status, 'working')
+    assert.match(task.taskId, /^task_[a-f0-9]{48}$/)
+    assert.equal(typeof task.pollIntervalMs, 'number')
+    assert.ok(task.ttlMs >= 60_000)
+    assert.ok(!Number.isNaN(Date.parse(task.createdAt)))
+    const get = () => call('tasks/get', { taskId: task.taskId })
+    assert.equal((await get()).result.status, 'working')
+    const plans = (await (await fetch(`${service.registry.url}/api/plans`)).json()) as { plans: Array<{ agentConnected?: boolean }> }
+    assert.equal(plans.plans[0]?.agentConnected, true, 'the page shows the agent waiting')
+
+    // Another agent cannot read it, and a made-up id is refused the same way.
+    const other = await signIn(service.registry.url)
+    const stranger = await rpc(fetch, url, other.accessToken, 'tasks/get', { taskId: task.taskId })
+    assert.equal(stranger.error?.code, -32602)
+    assert.equal((await call('tasks/get', { taskId: 'task_nope' })).error?.code, -32602)
+
+    // The person answers: the next poll has the batch, as a blocking call would have returned it.
+    const answered = await fetch(new URL('api/interactions/fail-mode', page), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'choice', id: 'fail-mode', optionId: 'open', label: 'Fail open' }),
+    })
+    assert.equal(answered.status, 200)
+    const done = await settleTask(get)
+    assert.equal(done.status, 'completed')
+    assert.equal(done.pollIntervalMs, undefined)
+    const heard = resultJson(done.result)
+    assert.equal(heard.events.length, 1)
+    assert.equal(heard.events[0].data.optionId, 'open')
+    assert.equal(heard.timedOut, false)
+    // A finished task keeps its result for the next poll.
+    assert.deepEqual(resultJson((await get()).result.result), heard)
+
+    // Handed over once: a blocking wait after it hears nothing.
+    const after = await call('tools/call', { name: 'wait_for_events', arguments: { plan: service.plan, timeout_seconds: 1 } }, { tasks: false })
+    assert.equal(after.result.resultType, 'complete')
+    assert.deepEqual(resultJson(after.result).events, [])
+
+    // A cancelled task leaves what arrives queued for the next wait.
+    const second = (await call('tools/call', { name: 'wait_for_events', arguments: { plan: service.plan, timeout_seconds: 60 } })).result
+    const cancelled = await call('tasks/cancel', { taskId: second.taskId })
+    assert.deepEqual(cancelled.error, undefined)
+    assert.equal((await call('tasks/get', { taskId: second.taskId })).result.status, 'cancelled')
+    const commented = await fetch(new URL('api/comments', page), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ partId: 'callout:redis-dependency/label', kind: 'label', text: 'Say why' }),
+    })
+    assert.equal(commented.status, 200)
+    const queued = await call('tools/call', { name: 'wait_for_events', arguments: { plan: service.plan, timeout_seconds: 5 } }, { tasks: false })
+    assert.equal(resultJson(queued.result).events[0].event, 'comment')
+
+    // Nothing arrives: the task completes with an empty list at the timeout.
+    const quiet = (await call('tools/call', { name: 'wait_for_events', arguments: { plan: service.plan, timeout_seconds: 1 } })).result
+    const timedOut = await settleTask(() => call('tasks/get', { taskId: quiet.taskId }))
+    assert.equal(resultJson(timedOut.result).timedOut, true)
+
+    // Closing the plan ends a waiting task with the same error a blocking call gets.
+    const closing = (await call('tools/call', { name: 'wait_for_events', arguments: { plan: service.plan, timeout_seconds: 60 } })).result
+    await call('tools/call', { name: 'close_plan', arguments: { plan: service.plan } })
+    const closed = await settleTask(() => call('tasks/get', { taskId: closing.taskId }))
+    assert.equal(closed.result.isError, true)
+    assert.match(closed.result.content[0].text, /closed while waiting/)
+  } finally {
+    await stopService(service)
+  }
 })
