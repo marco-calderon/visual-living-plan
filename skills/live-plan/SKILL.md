@@ -75,7 +75,7 @@ Skip when the change is a single obvious step, the user asked for plain prose, o
 
 1. Write the plan in a `.plan.md` file: title, short summary, phases, a `<workflow>` component, then only the interactions you need now. The workflow component is required. It is the execution path. Schemas are in [primitives.md](primitives.md). Without this skill's files at hand, call `plan_format` once: it returns the same reference and an example plan.
 2. Validate: `check_plan`. Fix what it reports.
-3. Publish: `serve_plan`. It returns the plan `id`, the page `url`, and the `mode`. Give the person the URL.
+3. Publish: `serve_plan`. It returns the plan `id`, the page `url`, and the `mode`. Give the person the URL, and open it for them the first time (see Opening the page).
    - **Account server:** the first call has no `plan`. Keep the returned `id` for every later call. Each time you change the file, call `serve_plan` again with that `id` and the whole new `source`; that is what updates the page.
    - **This computer:** pass the file's absolute path. The page follows the file when you save it, so you call `serve_plan` only once.
 4. Listen: call `wait_for_events` with the plan. It returns `{ "events": [...], "mode", "timedOut" }` as soon as the person submits something, or an empty list after `timeout_seconds`. An empty list means nothing arrived yet. Call it again every time it returns, until the work is finished. While it waits, the page shows the agent connected. Your MCP client may limit how long a tool call can run; if a call times out, pass a smaller `timeout_seconds`. A cancelled call loses nothing: what arrived stays queued for the next one. If your client supports MCP tasks, the call returns at once as a task and your client polls it, so you are not blocked while the person reads; the result is the same when it arrives.
@@ -101,13 +101,27 @@ That writes your reply and marks the comment answered. A minibar message shows t
 - `outcome` `errored` or `issues` records that the change failed or had problems. The default is `implemented`.
 - `keep_open` writes the reply and leaves the comment open, for a question back to the person or an update on a long change. Reply again without it when you are done.
 
+## Opening the page
+
+Open the page on the person's computer two times only: when you publish a new plan, and when the person asks to see it. The page opens in the Living Plan app when it is installed and knows the host. Otherwise it opens in the installed Living Plan web app, or in a browser tab.
+
+| When | Account server | This computer |
+|---|---|---|
+| New plan (first `serve_plan`) | Run `bunx visual-living-plan open <url>` | `serve_plan` opens it. `opened` says where: `app`, `web-app`, or `browser` |
+| The person asks to see it | Run `bunx visual-living-plan open <url>` | Run `bunx visual-living-plan open <url>` |
+| You publish a change, or resume | Do not open it. The open page follows | Do not open it. The open page follows |
+
+- `open` prints where it opened, for example `Opened <url> in the Living Plan app.` Tell the person to look there.
+- Use `live-plan open <url>` when `live-plan` is on `PATH`.
+- Skip `open` when you run where the person cannot see the screen: a cloud agent, a container, a VM, or a remote session. Give the URL only.
+
 ## Resuming
 
 The person opens the plan page once. After that, the tab they have follows the plan, the mode, and the workflow on its own. Do not ask them to reload.
 
 - **Account server:** keep the plan id with the plan, for example in your notes or the task. On a resume, call `serve_plan` with that id and the current source. It reopens a closed plan. Then call `wait_for_events`: answers and comments sent while you were away are waiting there. A plan id this account does not have is refused with "No plan with that id on this account."; serve it again without an id to publish it as a new plan.
-- **This computer:** call `serve_plan` with the same path. The plan keeps its URL, and the page opens in the browser only the first time this computer sees it.
-- Give the person the URL again in case their tab was closed.
+- **This computer:** call `serve_plan` with the same path. The plan keeps its URL, and the page opens only the first time this computer sees it.
+- Give the person the URL again in case their tab was closed. Open it again only when they ask (see Opening the page).
 
 ## Primitives
 
@@ -201,6 +215,7 @@ Settings has Wrap text in code. Off, which is the start, long lines in a source 
 - Answer every comment with `reply_to_comment`. The page shows your answer and marks it answered only after that.
 - After an approval, mark phases `active`, `done`, or `failed` as the work moves, and publish. The run starts and ends from those statuses.
 - Ask for a verdict only while no run is on. Finish the run first.
+- Open the page for a new plan and when the person asks. Do not open it to show a change (see Opening the page).
 - Prefer the account server. When its tools are missing, help the person add it (see Connect) before you fall back to the server on this computer or the command line.
 - Phase and callout bodies support headings, lists, pipe tables, fenced code, bold, italic, and inline code. The row under a table header is `| --- |`. `:---`, `---:`, and `:---:` align that column. A blank line ends the table. Cell text wraps between words to fit the column. Inline code stays on one line, and a word is never split, so a table with long code or many columns still scrolls sideways.
 - A mermaid fence, or a `<Mermaid>` component, draws a figure in the plan text. Put it in the plan markdown, or inside a phase, callout, or approve component.
@@ -325,10 +340,10 @@ Omit `--cloud`. `serve` registers the plan on this machine's service. `--host` d
 The person opens the plan page once. After that, the tab they have follows the file, the mode, and the workflow on its own. Stopping and resuming an agent must not open a second tab.
 
 - `serve` and `review` open a plan page only the first time this machine sees that plan URL. They record it in `~/.config/living-plan/opened-pages.json`. A later `serve` or `review` of the same plan prints `Page already opened before. Not opening it again` and leaves the browser alone.
-- On a Mac with the Living Plan app installed, a local plan opens in that app instead of the browser. Tell the person to look there.
+- On a Mac with the Living Plan app installed, a plan opens in that app instead of the browser. Tell the person to look there.
 - When you resume work on a plan you served earlier, in this session or a previous one, pass `--no-open` to `serve` and `review`. Give the person the printed URL in case their tab was closed.
 - Do not reopen the page to show a change. Edit the file, run `mode`, or push the workflow. The open tab follows.
-- Pass `--open` only when the person asks you to open the page again.
+- When the person asks you to open the page again, run `open <file>` (or `open <url>`). It opens at once and prints where.
 
 ### Loop on the command line
 
@@ -431,6 +446,7 @@ That writes your reply and marks the comment answered. A minibar message shows t
 | `mode <watch\|comment\|review> <file>` | Switch the open session and return. The tab follows: comment arms the part selector, review shows the verdict bar, watch is the status page. `--iteration N` sets the review round. `mode review` exits `1` while the last verdict has not reached an agent. |
 | `reply <comment-id> <file> --text "..."` | Answer a comment and mark it answered. `--outcome implemented` (default), `errored`, or `issues`. `--keep-open` leaves it open. |
 | `close <file>` | Drop the plan from the service. |
+| `open <url\|file>` | Open the plan page on this computer now: the Living Plan app, else the installed web app, else a browser tab. Prints where it opened. Takes the URL `serve_plan` returned, or a plan file. |
 | `execution start\|push\|stop <file>` | Optional after an approval, when the run follows the file. `push --graph` draws a custom live diagram. `start` runs a plan without an approval. `stop` ends a run by hand. A flag you leave out keeps its current value. |
 | `search --query TERMS` | Find terms across every plan on this machine's service, the same search as the dashboard. `--cloud` searches every plan on the signed-in account instead. Prints each plan with its link, then its hits. Terms in a plan's title count toward each of its blocks, and a title that holds every term lists the plan on its own. `--version all` adds saved versions; `--any`, `--fuzzy`, and `--json` work as below. Exits `0` with hits, `2` with none. |
 | `search <file> --query TERMS` | Find terms in one plan, block by block. Prints the block id, type, file line, and a snippet for each hit. Repeat `--query` for more terms; `"quotes"` keep a phrase. Every term must be in one block unless `--any`. `--version N` searches one saved version and `--version all` the live plan plus every saved one. `--fuzzy` also matches word starts, one or two typos, and words run together. Matching is exact without it. `--json` prints the response. Exits `0` with hits, `2` with none. Use it when you resume a plan, or to check an earlier decision before you change it. |
@@ -472,4 +488,4 @@ bunx visual-living-plan theme set --accent #0369a1 --plan path/to/work.plan.md
 - Answer every comment with `reply`. The page shows your answer and marks it answered only after that command.
 - Ask for a verdict only while no run is on. Finish or `execution stop` the run first.
 - Prefer `--cloud`. If the user has no account, walk them through the sign-in journey under Host before you fall back to the local session.
-- Let the CLI open the page the first time only. Do not pass `--open` on a resume, and pass `--no-open` when the person already has the page or cannot use a local browser.
+- Let the CLI open the page the first time only. Do not pass `--open` on a resume, and pass `--no-open` when the person already has the page or cannot use a local browser. When the person asks to see the page, run `open`.

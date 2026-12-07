@@ -64,7 +64,7 @@ import {
 import { cloudCredential, normalizeBase, planRecordForUrl, readCloudFile, writeCloudFile } from './cloudStore'
 import { CLI_TOKEN_PATH } from './cliToken'
 import { choosePlanOpen, rememberPageOpened } from './openedPages'
-import { openInBrowser, openUrl } from './openUrl'
+import { openedInText, openInBrowser, openUrl } from './openUrl'
 import { readIteration } from './reviewRound'
 import { resolvePlanUrl } from './planTarget'
 
@@ -123,6 +123,7 @@ Plan commands:
   mode        Switch the open session between watch, comment, and review. The open tab follows. --iteration N sets the review round. A verdict then arrives on events as a review line. Review is refused while the person's last verdict has not reached an agent.
   reply       Answer a comment and mark it answered. The page already shows the comment in progress once events printed it. --outcome errored or issues records the result. --keep-open leaves it open.
   close       Drop a plan from the service.
+  open        Open a plan page on this computer now: in the Living Plan Mac app when it can show it, else the installed web app, else a browser tab. Takes a page URL, such as the one serve_plan returned, or a plan file. Prints where it opened.
   execution   Optional. After an approval the run follows the plan file: a phase marked active starts it, every step done or one failed ends it. start, push, and stop are for a plan without a review, a custom graph, or ending a run by hand.
 
 Shortcuts:
@@ -1238,6 +1239,27 @@ async function searchAllPlans(args: string[], params: URLSearchParams): Promise<
   return result.plans.length > 0 ? 0 : 2
 }
 
+/**
+ * `open <plan-url|plan-file>`: show a plan page on this computer now, in the Mac app when it can
+ * show it, else the installed web app, else a browser tab. An agent on the account MCP server runs
+ * it, because that server cannot open a page on the person's computer. It always opens: the agent
+ * decides when (after the first publish, or when the person asks).
+ */
+async function cmdOpen(args: string[]): Promise<number> {
+  const usage = 'Usage: live-plan open <plan-url|plan-file|--url plan-url>'
+  const direct = args.find((arg) => /^https?:\/\//i.test(arg))
+  const url = direct ?? (await planUrlArg(args, usage))
+  if (!url) return 1
+  if (!/^https?:\/\//i.test(url)) {
+    console.error(`Not a page address: ${url}`)
+    return 1
+  }
+  const openedIn = await openUrl(url)
+  await rememberPageOpened(url).catch(() => undefined)
+  console.log(openedInText(url, openedIn))
+  return 0
+}
+
 async function cmdClose(args: string[]): Promise<number> {
   const url = await planUrlArg(args, 'Usage: live-plan close <plan-file|--url plan-url>')
   if (!url) return 1
@@ -1665,6 +1687,10 @@ async function main(): Promise<number> {
 
   if (command === 'close') {
     return cmdClose(args.slice(1))
+  }
+
+  if (command === 'open') {
+    return cmdOpen(args.slice(1))
   }
 
   if (command === 'mode') {

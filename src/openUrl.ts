@@ -23,6 +23,9 @@ import { WEB_MANIFEST_ID } from './webManifest'
 
 export type OpenTarget = { platform: NodeJS.Platform; env: NodeJS.ProcessEnv; home: string }
 
+/** Where `openUrl` showed the page: the Mac app, an installed web app, or a browser tab. */
+export type OpenedIn = 'app' | 'web-app' | 'browser'
+
 export type InstalledApp = {
   browser: string
   binary: string
@@ -34,16 +37,24 @@ type ChromiumBrowser = { name: string; userData: string; binaries: string[] }
 
 const currentTarget = (): OpenTarget => ({ platform: process.platform, env: process.env, home: homedir() })
 
-/** Open `url`, preferring the Mac app, then the installed web app. */
-export async function openUrl(url: string, target: OpenTarget = currentTarget()): Promise<void> {
+/** Open `url`, preferring the Mac app, then the installed web app. Resolves where it opened. */
+export async function openUrl(url: string, target: OpenTarget = currentTarget()): Promise<OpenedIn> {
   if (target.env.LIVE_PLAN_OPEN === 'browser') {
     openInBrowser(url, target.platform)
-    return
+    return 'browser'
   }
-  if (await openInDesktopApp(url, { platform: target.platform, env: target.env })) return
+  if (await openInDesktopApp(url, { platform: target.platform, env: target.env })) return 'app'
   const app = findInstalledApp(url, target)
-  if (app && launch(app.binary, appLaunchArgs(app, url))) return
+  if (app && launch(app.binary, appLaunchArgs(app, url))) return 'web-app'
   openInBrowser(url, target.platform)
+  return 'browser'
+}
+
+/** One line for a person or an agent: where the page opened. */
+export function openedInText(url: string, openedIn: OpenedIn): string {
+  if (openedIn === 'app') return `Opened ${url} in the Living Plan app.`
+  if (openedIn === 'web-app') return `Opened ${url} in the installed Living Plan web app.`
+  return `Opened ${url} in a browser tab.`
 }
 
 /** Open `url` in the default browser, as a new tab. */

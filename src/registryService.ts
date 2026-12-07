@@ -18,7 +18,7 @@ import { createPlanHost, type PlanHost } from './planHost'
 import { registerPlanRoutes } from './planRoutes'
 import { createMcpEndpoint, type McpEndpoint } from './mcp/endpoint'
 import { choosePlanOpen, rememberPageOpened } from './openedPages'
-import { openUrl } from './openUrl'
+import { openUrl, type OpenedIn } from './openUrl'
 import { guardRequest } from './requestGuard'
 import { readClientAsset } from './planSession'
 import { authorizeLan, cookieValue, currentPeer, grantLanEntry, LAN_COOKIE } from './lanAccess'
@@ -194,7 +194,7 @@ export async function startRegistryServer(options: {
   /** Skip mDNS. Tests set this so a LAN-enabled home does not open UDP 5353. */
   advertise?: boolean
   /** Test seam. Production opens a plan the MCP `serve_plan` tool serves, the first time only, as `serve` does. */
-  openPage?: (url: string) => Promise<void>
+  openPage?: (url: string) => Promise<OpenedIn | null | void>
 }): Promise<RegistryServer> {
   installServiceLogCapture()
   const host = options.host ?? DEFAULT_REGISTRY_HOST
@@ -638,9 +638,11 @@ export async function startRegistryServer(options: {
 }
 
 /** Open a plan page the MCP `serve_plan` tool served, once per machine, as `serve` does. */
-async function openPageOnce(url: string, home: string): Promise<void> {
+/** Open a plan page the first time this machine sees it. Resolves where it opened, or null when it was opened before. */
+async function openPageOnce(url: string, home: string): Promise<OpenedIn | null> {
   const choice = await choosePlanOpen(url, { noOpen: false, forceOpen: false }, home).catch(() => 'open' as const)
-  if (choice === 'skip') return
-  await openUrl(url)
+  if (choice === 'skip') return null
+  const openedIn = await openUrl(url)
   await rememberPageOpened(url, home).catch(() => undefined)
+  return openedIn
 }

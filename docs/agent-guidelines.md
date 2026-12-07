@@ -48,6 +48,8 @@ Other agents take the same URL in their MCP config. The first time, the agent si
 | `reply_to_comment` | `reply` | `comment_id`, `text`, `outcome`, `keep_open` |
 | `close_plan` | `close` | none |
 
+The account server cannot open a page on the person's computer. After the first `serve_plan` of a new plan, and when the person asks to see the page, an agent that runs on that computer runs `bunx visual-living-plan open <url>`. The server on this computer opens a new plan's page itself, and `serve_plan` returns `opened` (`app`, `web-app`, or `browser`) when it did. Do not open the page to show a change: the open page follows each publish.
+
 `plan` is the plan id on the account server and the plan file's absolute path on this computer's. The loop is the one below with tools in place of commands: `check_plan`, `serve_plan`, then `wait_for_events` again and again. Each call returns `{ "events": [...], "mode", "timedOut" }`, with every event shaped like an `events` line. An empty list means nothing arrived yet. While a call waits, the page shows the agent connected. If the client cancels a call, what arrived stays queued for the next one.
 
 On the account server, `serve_plan` with the plan id and the new source updates the page. When the person edits the plan on the page, an `edit` event carries the new source; take it into your file first, because `serve_plan` refuses while an edit is waiting.
@@ -88,6 +90,7 @@ Swap the `bunx visual-living-plan` prefix for `live-plan` when that command is o
 | `dump <file>` | Print the parsed plan as JSON | `0` ok, `1` usage or parse error |
 | `serve <file>` | Register the plan on the machine service (or the signed-in host with `--cloud`), print its URL, and return. The page and the service stay up. `--listen` also prints the next undelivered submissions and exits, as `events` does. `--detach` is accepted and does nothing. | `0` registered, `1` registration failed; with `--listen`, as `events` |
 | `review <file>` | Shortcut: `serve`, `mode review`, and a blocking wait for the verdict. Leaves the plan open. Approve and deny return the session to watch. Iterate leaves it in review. A verdict the person sent while no agent received it is kept, and this prints it at once. | `0` approve, `1` deny, `2` iterate, `3` timeout, `4` the stream was refused or never connected |
+| `open <url\|file>` | Open the plan page on this computer now: in the Living Plan Mac app when it can show it, else the installed web app, else a browser tab. Prints where it opened. Use it for a new plan on the account server, and when the person asks to see the page. | `0` opened, `1` usage or not a page address |
 | `mode <watch\|comment\|review> <file>` | Switch that session. Comment arms the part selector. Review shows the verdict bar. Watch is the status page. The open tab follows. A comment does not leave comment mode. `--iteration N` sets the review round. `mode review` is refused (HTTP 409) while the person's last verdict has not reached any agent. | `0` switched, `1` usage, HTTP error, or an unread verdict |
 | `reply <comment-id> <file> --text "..."` | Write the reply and mark the comment answered: sets `addressedAt` and `outcome` (`--outcome implemented` by default, `errored`, or `issues`). A minibar message shows the reply on the tray and the outcome. A part comment shows it in its thread and says Addressed. `--keep-open` writes the reply and leaves the comment open. | `0` sent, `1` usage or HTTP error |
 | `addressing <comment-id> <file>` | Shortcut: mark that comment in progress by hand. A listener already does this when it prints the comment. Sets `addressingAt`. | `0` set, `1` usage or HTTP error |
@@ -117,7 +120,7 @@ Flags:
 - `--out <file>` writes the review JSON as well as printing it.
 - `serve` and `review` open a plan page only the first time this machine sees that plan URL (recorded in `~/.config/living-plan/opened-pages.json`). Resuming the same plan does not open another tab.
 - `--no-open` skips launching a browser. Pass it when you resume a plan the person already has open, and for headless or CI runs.
-- `--open` opens the page again even when it was opened before. Use it only when the person asks.
+- `--open` opens the page again even when it was opened before. Use it only when the person asks. `open <file>` does the same without serving.
 - `serve` registers the plan and returns. `--listen` keeps the older behavior of printing the next undelivered submissions before it exits. `--detach` is accepted and does nothing.
 - `--no-registry` serves this plan in its own process. By default `serve` and `review` use the machine service, so every planner page can list running plans.
 - `--cloud` on `serve` and `review` hosts that plan on the signed-in service. Run `account login` first. It does not start the local registry, and it does not fall back to loopback. It cannot be combined with `--no-registry`. The same plan commands work on that plan, named by its file or by the printed https URL. `dashboard`, `tui`, `logs`, and `lan` stay on this machine.

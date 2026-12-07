@@ -32,8 +32,11 @@ async function startService(options: { home?: string; peer?: string } = {}): Pro
     token: 'test-token-value',
     advertise: false,
     version: '9.9.9',
+    // Like the service: a page opens the first time only, and says where.
     openPage: async (url) => {
+      if (opened.includes(url)) return null
       opened.push(url)
+      return 'app' as const
     },
     ...(options.peer ? { resolvePeer: () => options.peer ?? null } : {}),
   })
@@ -243,6 +246,9 @@ test('an agent signs in with OAuth and drives a plan with the plan tools over MC
     const served = toolJson(await client.callTool({ name: 'serve_plan', arguments: { plan: service.plan } }))
     assert.match(served.url, /\/plans\/[a-f0-9]{24}\/$/)
     assert.deepEqual(service.opened, [served.url])
+    assert.equal(served.opened, 'app', 'the agent hears where the page opened')
+    const again = toolJson(await client.callTool({ name: 'serve_plan', arguments: { plan: service.plan } }))
+    assert.equal(again.opened, undefined, 'a page opened before does not open again')
 
     const quiet = toolJson(await client.callTool({ name: 'wait_for_events', arguments: { plan: service.plan, timeout_seconds: 1 } }))
     assert.deepEqual(quiet.events, [])

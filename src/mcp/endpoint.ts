@@ -7,6 +7,7 @@ import {
   type AuthInfo,
   type OAuthTokenVerifier,
 } from '@modelcontextprotocol/server'
+import type { OpenedIn } from '../openUrl'
 import type { PlanHost } from '../planHost'
 import { recordLog } from '../serviceLog'
 import { LocalWaitTasks } from './localWaitTasks'
@@ -30,7 +31,7 @@ export function createMcpEndpoint(options: {
   home: string
   planHost: PlanHost
   planUrl: (id: string) => string
-  openPage: (url: string) => Promise<void>
+  openPage: (url: string) => Promise<OpenedIn | null | void>
   version: string
 }): McpEndpoint {
   const store = openOAuthStore(oauthDatabasePath(options.home))

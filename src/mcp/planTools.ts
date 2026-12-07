@@ -2,6 +2,7 @@ import { dirname, isAbsolute, resolve } from 'node:path'
 import { McpServer, type CallToolResult } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 import { HttpError } from '../http'
+import type { OpenedIn } from '../openUrl'
 import { checkPlanFile } from '../planCheck'
 import type { LocalWaitTasks } from './localWaitTasks'
 import { registerPlanFormatTool } from './planFormatTool'
@@ -20,7 +21,7 @@ const PROGRESS_EVERY_MS = 15_000
 export const SERVER_INSTRUCTIONS = `Living Plan shows a plan file you write as a page a person reads and answers.
 
 1. Call plan_format once to learn the format, unless you have the live-plan skill. Write the plan as a .plan.md file and call check_plan.
-2. Call serve_plan. The page opens for the person.
+2. Call serve_plan. The first time this computer serves a plan, its page opens for the person: in the Living Plan app when it is installed, else in the browser. "opened" in the result says where; tell the person to look there. When the person asks to see the page again, run \`bunx visual-living-plan open <url>\`.
 3. Call wait_for_events, again and again. Each call returns what the person submitted: answers (interaction), comments (comment), and verdicts (review). An empty list means nothing came in yet; call it again. A client that speaks the MCP tasks extension gets a task back at once and polls it, so the wait does not hold up the agent.
 4. Answer each comment with reply_to_comment. Edit the plan file to show progress; the page updates by itself.
 5. Call set_mode with review when you need the person to approve, deny, or ask for another iteration.
@@ -32,8 +33,8 @@ export type PlanToolOptions = {
   planHost: PlanHost
   /** The page URL of a hosted plan. */
   planUrl: (id: string) => string
-  /** Open a newly served page for the person. */
-  openPage: (url: string) => Promise<void>
+  /** Open a newly served page for the person. Resolves where it opened, or nothing when it did not. */
+  openPage: (url: string) => Promise<OpenedIn | null | void>
   version: string
   /** Background waits, when this request's agent is known and speaks the 2026-07-28 protocol. */
   tasks?: { store: LocalWaitTasks; owner: string }
@@ -169,7 +170,7 @@ export function createPlanToolServer(options: PlanToolOptions): McpServer {
     {
       title: 'Show a plan',
       description:
-        'Open the plan as a page for the person and return its URL. Serving an open plan again keeps its answers and comments.',
+        'Open the plan as a page for the person and return its URL. The page opens on this computer only the first time; "opened" says where (app, web-app, or browser). Serving an open plan again keeps its answers and comments.',
       inputSchema: z.object({ plan: planPath }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
@@ -178,13 +179,14 @@ export function createPlanToolServer(options: PlanToolOptions): McpServer {
         const path = planFile(plan)
         const checked = await checkPlanFile(path)
         const hosted = await planHost.register({ planPath: path, mode: 'watch', cwd: dirname(path) })
-        await options.openPage(hosted.url).catch(() => undefined)
+        const openedIn = await options.openPage(hosted.url).catch(() => null)
         // The page shows a plan that does not compile as an error. The agent hears it here too.
         return text({
           id: hosted.id,
           url: hosted.url,
           mode: hosted.mode,
           plan: hosted.planPath,
+          ...(openedIn ? { opened: openedIn } : {}),
           ...(checked.error ? { error: checked.error } : {}),
         })
       }),

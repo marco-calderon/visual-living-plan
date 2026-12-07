@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { appLaunchArgs, chromiumAppId, findInstalledApp, manifestIdFor } from '../src/openUrl.ts'
+import { appLaunchArgs, chromiumAppId, findInstalledApp, manifestIdFor, openedInText, openUrl } from '../src/openUrl.ts'
 
 const planUrl = 'http://127.0.0.1:9477/plans/abc/'
 
@@ -95,4 +95,24 @@ test('an installed app without its browser on PATH means a browser tab', () => {
   } finally {
     rmSync(machine.root, { recursive: true, force: true })
   }
+})
+
+test('openUrl says where the page opened', async () => {
+  const machine = fakeMachine()
+  try {
+    machine.install('Default')
+    // The fake browser is a script that does nothing, so launching it is safe.
+    assert.equal(await openUrl(planUrl, machine.target), 'web-app')
+    // `cmd` does not exist off Windows, so the browser tab fallback launches nothing here.
+    const tab = { ...machine.target, platform: 'win32' as const }
+    assert.equal(await openUrl(planUrl, { ...tab, env: { LIVE_PLAN_OPEN: 'browser' } }), 'browser')
+  } finally {
+    rmSync(machine.root, { recursive: true, force: true })
+  }
+})
+
+test('the open line names the app, the web app, or a tab', () => {
+  assert.equal(openedInText(planUrl, 'app'), `Opened ${planUrl} in the Living Plan app.`)
+  assert.match(openedInText(planUrl, 'web-app'), /installed Living Plan web app/)
+  assert.match(openedInText(planUrl, 'browser'), /browser tab/)
 })

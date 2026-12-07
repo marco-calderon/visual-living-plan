@@ -20,7 +20,7 @@ const MAX_SOURCE_CHARS = 1_000_000
 export const HOSTED_SERVER_INSTRUCTIONS = `Living Plan shows a plan you write as a page a person reads and answers, on their Living Plan account.
 
 1. Call plan_format once to learn the format, unless you have the live-plan skill. Write the plan in that .plan.md format and call check_plan with its source.
-2. Call serve_plan with the source. It returns the plan id and the page URL. Give the URL to the person.
+2. Call serve_plan with the source. It returns the plan id and the page URL. Give the URL to the person. This server cannot open it on their computer. When you run on that computer and can run commands, open it once after the first serve_plan, and again when the person asks: \`bunx visual-living-plan open <url>\`. It opens in the Living Plan app when installed, else in the browser. Do not open it again to show a change: the open page follows each serve_plan.
 3. Call wait_for_events with the plan id, again and again. Each call returns what the person submitted: answers (interaction), comments (comment), verdicts (review), and their own edits to the plan (edit, with the new source). An empty list means nothing came in yet; call it again. A client that speaks the MCP tasks extension gets a task back at once and polls it, so the wait does not hold up the agent.
 4. Answer each comment with reply_to_comment. To show progress, call serve_plan again with the plan id and the new source.
 5. Call set_mode with review when you need the person to approve, deny, or ask for another iteration.
