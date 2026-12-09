@@ -21,7 +21,7 @@ const PROGRESS_EVERY_MS = 15_000
 export const SERVER_INSTRUCTIONS = `Living Plan shows a plan file you write as a page a person reads and answers.
 
 1. Call plan_format once to learn the format, unless you have the live-plan skill. Write the plan as a .plan.md file and call check_plan.
-2. Call serve_plan. The first time this computer serves a plan, its page opens for the person: in the Living Plan app when it is installed, else in the browser. "opened" in the result says where; tell the person to look there. When the person asks to see the page again, run \`bunx visual-living-plan open <url>\`.
+2. Call serve_plan. The first time this computer serves a plan, its page opens for the person: in the Living Plan app when it is installed, else in the browser. "opened" in the result says where; tell the person to look there. When the person asks to see the page again, run \`bunx visual-living-plan@latest open <url>\`. Without the CLI on macOS, run \`open "living-plan://plans/<id>"\`, and \`open <url>\` for a browser tab when that fails.
 3. Call wait_for_events, again and again. Each call returns what the person submitted: answers (interaction), comments (comment), and verdicts (review). An empty list means nothing came in yet; call it again. A client that speaks the MCP tasks extension gets a task back at once and polls it, so the wait does not hold up the agent.
 4. Answer each comment with reply_to_comment. Edit the plan file to show progress; the page updates by itself.
 5. Call set_mode with review when you need the person to approve, deny, or ask for another iteration.

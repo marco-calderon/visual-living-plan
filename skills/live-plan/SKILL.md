@@ -103,17 +103,40 @@ That writes your reply and marks the comment answered. A minibar message shows t
 
 ## Opening the page
 
-Open the page on the person's computer two times only: when you publish a new plan, and when the person asks to see it. The page opens in the Living Plan app when it is installed and knows the host. Otherwise it opens in the installed Living Plan web app, or in a browser tab.
+Open the page on the person's computer two times only: when you publish a new plan, and when the person asks to see it. You open it. Do not ask the person to open it. The page opens in the Living Plan desktop app when it is installed and knows the host. When the app is not installed, it opens in the installed Living Plan web app, or in a browser tab.
 
 | When | Account server | This computer |
 |---|---|---|
-| New plan (first `serve_plan`) | Run `bunx visual-living-plan open <url>` | `serve_plan` opens it. `opened` says where: `app`, `web-app`, or `browser` |
-| The person asks to see it | Run `bunx visual-living-plan open <url>` | Run `bunx visual-living-plan open <url>` |
+| New plan (first `serve_plan`) | Open it (steps below) | `serve_plan` opens it. `opened` says where: `app`, `web-app`, or `browser` |
+| The person asks to see it | Open it (steps below) | Open it (steps below) |
 | You publish a change, or resume | Do not open it. The open page follows | Do not open it. The open page follows |
 
-- `open` prints where it opened, for example `Opened <url> in the Living Plan app.` Tell the person to look there.
-- Use `live-plan open <url>` when `live-plan` is on `PATH`.
-- Skip `open` when you run where the person cannot see the screen: a cloud agent, a container, a VM, or a remote session. Give the URL only.
+To open the page, use the first step that works:
+
+1. The CLI, version 2.36.0 or later. It tries the desktop app, then the web app, then a browser tab, and prints where it opened, for example `Opened <url> in the Living Plan app.`
+
+   ```sh
+   live-plan open <url>
+   ```
+
+   When `live-plan` is not on `PATH`, or `live-plan --version` is earlier than 2.36.0 (no `open` command), use the latest package. Plain `bunx visual-living-plan` can run an older installed copy.
+
+   ```sh
+   bunx visual-living-plan@latest open <url>
+   ```
+
+2. No CLI, on macOS: open the desktop app link. Use `living-plan://cloud/plans/<id>` for an account plan and `living-plan://plans/<id>` for a plan on this computer. `<id>` is the last part of the page URL.
+
+   ```sh
+   open "living-plan://cloud/plans/<id>"
+   ```
+
+   `open` exits with a non-zero code when the desktop app is not installed. Then go to step 3.
+
+3. Open a browser tab: `open <url>` on macOS, `xdg-open <url>` on Linux, `start "" <url>` on Windows.
+
+- Tell the person where the page opened: the Living Plan app, the web app, or a browser tab.
+- Skip all steps when you run where the person cannot see the screen: a cloud agent, a container, a VM, or a remote session. Give the URL only.
 
 ## Resuming
 
