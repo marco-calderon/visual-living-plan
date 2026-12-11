@@ -12,6 +12,7 @@ import { pwaIconName } from './pwaIcons'
  */
 
 function iconContentType(name: string): string {
+  if (name.endsWith('.svg')) return 'image/svg+xml'
   return name.endsWith('.ico') ? 'image/x-icon' : 'image/png'
 }
 

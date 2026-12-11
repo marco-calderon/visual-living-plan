@@ -4,8 +4,10 @@ import { test } from 'node:test'
 import { Elysia } from 'elysia'
 import { lanProtectedRequest } from '../src/lanAccess.ts'
 import { registerPlanRoutes } from '../src/planRoutes.ts'
-import { APPLE_TOUCH_ICON, FAVICON_16, FAVICON_32, FAVICON_ICO, manifestIcons, pwaIconFromAsset, pwaIconName } from '../src/pwaIcons.ts'
+import { APPLE_TOUCH_ICON, FAVICON_16, FAVICON_32, FAVICON_ICO, FAVICON_SVG, manifestIcons, pwaIconFromAsset, pwaIconName } from '../src/pwaIcons.ts'
 import { webManifestHead } from '../src/webManifest.ts'
+// @ts-expect-error: a plain .mjs build script without types
+import { faviconSvg } from '../scripts/pwa-icons/favicon-svg.mjs'
 
 const origin = 'http://127.0.0.1:9477'
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
@@ -73,4 +75,13 @@ test('pages link the tab icons and the Apple touch icon', () => {
   assert.ok(webManifestHead.includes(`href="${FAVICON_ICO}"`))
   const root = readFileSync(new URL('../src/routes/__root.tsx', import.meta.url), 'utf8')
   assert.match(root, /rel: 'apple-touch-icon', href: APPLE_TOUCH_ICON/)
+})
+
+test('the SVG favicon has a dark version and matches its generator', () => {
+  const svg = readFileSync(new URL(`../public${FAVICON_SVG}`, import.meta.url), 'utf8')
+  assert.equal(svg, faviconSvg())
+  assert.match(svg, /@media \(prefers-color-scheme: dark\)\{\.tile\{fill:#1c1c1c\}/)
+  assert.equal(pwaIconName(FAVICON_SVG), 'favicon.svg')
+  const links = webManifestHead.match(/<link rel="icon"[^>]*>/g) ?? []
+  assert.match(links.at(-1) ?? '', /type="image\/svg\+xml" href="\/icons\/favicon\.svg" sizes="any"/)
 })

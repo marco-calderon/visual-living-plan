@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { writeFaviconSvg } from './favicon-svg.mjs'
 
 /**
  * Regenerate public/icons/ with @vite-pwa/assets-generator.
@@ -37,5 +38,6 @@ for (const dir of ['tile', 'mark']) {
     copyFileSync(join(work, dir, name), join(out, name))
   }
 }
+writeFaviconSvg()
 rmSync(work, { recursive: true, force: true })
 console.log(`Icons written to ${out}`)
