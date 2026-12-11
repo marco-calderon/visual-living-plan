@@ -18,17 +18,18 @@ test('only a known section opens the settings modal', () => {
 test('search matches section labels and keywords', () => {
   assert.deepEqual(
     filterSections('').map((section) => section.id),
-    ['general', 'agents', 'account', 'usage', 'about'],
+    ['general', 'agents', 'notifications', 'account', 'usage', 'about'],
   )
   assert.deepEqual(filterSections('storage').map((section) => section.id), ['usage'])
   assert.deepEqual(filterSections('GitHub').map((section) => section.id), ['account'])
   assert.deepEqual(filterSections('mcp cursor').map((section) => section.id), ['agents'])
   assert.deepEqual(filterSections('code wrap').map((section) => section.id), ['general'])
+  assert.deepEqual(filterSections('push').map((section) => section.id), ['notifications'])
   assert.deepEqual(filterSections('nothing here'), [])
   assert.deepEqual(
     groupSections(filterSections('')).map((group) => [group.group, group.sections.length]),
     [
-      ['Preferences', 4],
+      ['Preferences', 5],
       ['Host', 1],
     ],
   )

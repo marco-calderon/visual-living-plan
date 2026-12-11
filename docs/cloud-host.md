@@ -88,6 +88,14 @@ Deploy production after setting it, because production must answer the proxy cal
 
 `wrangler.jsonc` pins `account_id`, so the build's Worker lookup always runs in this account. When a build fails with "The name in your wrangler.json file (visual-living-plan) must match the name of your Worker" and the name is correct, the Git connection points at a Worker that no longer exists. Add the build variable `WRANGLER_LOG=debug` to see the expected and actual Worker tags. Disconnect and reconnect the repository under Settings → Build to fix it.
 
+## Notifications
+
+The installed web app gets Web Push ([ADR 0046](architecture/decisions/0046-web-push.md)). It needs no secret, migration, or extra Cloudflare project: the Worker makes its VAPID key the first time a signed-in page opens Settings, then Notifications, and keeps it in the `push_keys` D1 table beside `push_subscriptions`. Both tables are created on first use. Production and previews have separate D1 databases, so each has its own key.
+
+Settings, then Notifications, turns pushes on for a device and sends a test. A plan's owner then hears when the agent puts the plan up for review, replies to a comment, or addresses one, while no page has that plan open. On iPhone and iPad, push works only in the app added to the Home Screen (iOS 16.4 or later).
+
+Do not delete the `push_keys` row: every browser subscription is tied to that key, and each person would have to turn notifications on again.
+
 ## Signed-in pages
 
 TanStack Start serves `/dashboard`, `/account`, `/settings` (a redirect that opens the settings modal), `/login`, `/signup`, `/plans/:id`, and `/plans/:id/history`. `/` and `/review` redirect to `/dashboard`. The Worker does not return those documents. Elysia in `src/host/app.ts` serves the account and plan APIs those pages call, including `GET /api/account`, `GET /api/account/dashboard`, `GET /api/account/usage`, and `PUT /api/account/settings`, plus plan writes and the Durable Object. Only the account that owns a plan can open it ([ADR 0028](architecture/decisions/0028-owner-only-hosted-plans.md)). A loopback plan keeps writing the theme file beside that plan and does not ask for an account. `/local` stays that sample, with no sign-in.

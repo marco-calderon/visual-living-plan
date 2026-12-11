@@ -2,8 +2,8 @@
 
 // src/shellCache.ts
 var SHELL_CACHE_PREFIX = "visual-living-plan-shell-";
-var SHELL_CACHE_VERSION = "2.36.2";
-var SHELL_CACHE_NAME = "visual-living-plan-shell-2.36.2";
+var SHELL_CACHE_VERSION = "2.37.0";
+var SHELL_CACHE_NAME = "visual-living-plan-shell-2.37.0";
 var DOCUMENT_CACHE_MARKER = "device";
 var PRECACHE_BATCH = 16;
 var ASSET_EXTENSION = /\.(?:js|mjs|css|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|wasm)$/i;
@@ -265,6 +265,48 @@ function requestDestination(request) {
   return request.headers.get("sec-fetch-dest") ?? "";
 }
 
+// src/pushWorker.ts
+var ICON = "/icons/pwa-192x192.png";
+function noticeFromPush(payload) {
+  let data = {};
+  try {
+    const parsed = payload ? payload.json() : {};
+    if (parsed && typeof parsed === "object")
+      data = parsed;
+  } catch {
+    data = { body: payload ? payload.text() : "" };
+  }
+  const text = (value, fallback) => typeof value === "string" && value.trim() ? value : fallback;
+  return {
+    title: text(data.title, "Living Plan"),
+    options: {
+      body: text(data.body, "An agent needs you."),
+      tag: text(data.tag, "living-plan"),
+      icon: ICON,
+      badge: ICON,
+      data: { url: safePath(data.url) }
+    }
+  };
+}
+function safePath(value) {
+  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//"))
+    return "/dashboard";
+  return value;
+}
+async function openNoticeTarget(path, origin, clients) {
+  const target = new URL(safePath(path), origin).href;
+  const windows = await clients.matchAll({ type: "window", includeUncontrolled: true });
+  const same = windows.find((client) => client.url.split("#")[0] === target);
+  if (same)
+    return same.focus();
+  const first = windows[0];
+  if (first?.navigate) {
+    await first.navigate(target);
+    return first.focus();
+  }
+  return clients.openWindow(target);
+}
+
 // src/shellWorker.ts
 function inServiceWorker(scope) {
   const ctor = scope.ServiceWorkerGlobalScope;
@@ -315,6 +357,14 @@ if (inServiceWorker(globalThis)) {
       const cache = await scope.caches.open(SHELL_CACHE_NAME);
       await forgetShellDocuments(cache, message);
     })());
+  });
+  scope.addEventListener("push", (event) => {
+    const notice = noticeFromPush(event.data);
+    event.waitUntil(scope.registration.showNotification(notice.title, notice.options));
+  });
+  scope.addEventListener("notificationclick", (event) => {
+    event.notification?.close();
+    event.waitUntil(openNoticeTarget(event.notification?.data?.url ?? "/dashboard", scope.location.origin, scope.clients));
   });
 }
 export {

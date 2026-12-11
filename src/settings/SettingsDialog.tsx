@@ -1,6 +1,6 @@
 import { Dialog } from '@base-ui/react/dialog'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bot, Gauge, Info, Search, SlidersHorizontal, UserRound, X } from 'lucide-react'
+import { Bell, Bot, Gauge, Info, Search, SlidersHorizontal, UserRound, X } from 'lucide-react'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { applyAppearance } from '../appearanceDom.ts'
 import { versionSectionHtml } from '../changelogParse.ts'
@@ -9,6 +9,7 @@ import type { AccountUsage } from '../host/accountUsage.ts'
 import { loadHostedRelease } from '../hostedRelease.ts'
 import { LinkSocialAccounts } from '../LinkSocialAccounts.tsx'
 import { AgentsSection } from './AgentsSection.tsx'
+import { currentSubscription, disablePush, enablePush, isIOS, pushSupport, readPushState, sendTestPush } from '../pushClient.ts'
 import { accountWithSettings, isAccountNetworkFailure } from '../offlineSync.ts'
 import type { AccountPayload } from '../planFns.ts'
 import { Button } from '../../client/ui/button.tsx'
@@ -37,6 +38,7 @@ const WIDTHS = [
 const ICONS: Record<SettingsSectionId, ReactNode> = {
   general: <SlidersHorizontal size={16} aria-hidden="true" />,
   agents: <Bot size={16} aria-hidden="true" />,
+  notifications: <Bell size={16} aria-hidden="true" />,
   account: <UserRound size={16} aria-hidden="true" />,
   usage: <Gauge size={16} aria-hidden="true" />,
   about: <Info size={16} aria-hidden="true" />,
@@ -237,6 +239,8 @@ function SettingsBody({
           <GeneralSection account={account.data} />
         ) : section === 'agents' ? (
           <AgentsSection />
+        ) : section === 'notifications' ? (
+          <NotificationsSection />
         ) : section === 'account' ? (
           <AccountSection account={account.data} errorCode={errorCode} />
         ) : section === 'usage' ? (
@@ -505,6 +509,99 @@ function AccountSection({ account, errorCode }: { account: AccountPayload; error
       </section>
       <LinkSocialAccounts email={account.user.email} accounts={account.accounts ?? []} errorCode={errorCode} />
     </>
+  )
+}
+
+/** Web Push on this browser ([ADR 0046](../../docs/architecture/decisions/0046-web-push.md)). */
+function NotificationsSection() {
+  const support = typeof window === 'undefined' ? 'unsupported' : pushSupport()
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  const state = useQuery({
+    queryKey: ['settings-push'],
+    enabled: support === 'supported',
+    retry: false,
+    queryFn: async () => {
+      const subscription = await currentSubscription()
+      const server = await readPushState(subscription?.endpoint)
+      return { on: Boolean(subscription && server.subscribed), permission: Notification.permission }
+    },
+  })
+  const toggle = useMutation({
+    mutationFn: async (next: boolean) => (next ? enablePush() : disablePush()),
+    onMutate: () => {
+      setError('')
+      setMessage('')
+    },
+    onError: (failure) => setError(failure instanceof Error ? failure.message : 'Could not change notifications.'),
+    onSettled: () => void state.refetch(),
+  })
+  const test = useMutation({
+    mutationFn: sendTestPush,
+    onMutate: () => {
+      setError('')
+      setMessage('')
+    },
+    onSuccess: (result) =>
+      setMessage(result.sent > 0 ? `Sent to ${result.sent} browser${result.sent === 1 ? '' : 's'}.` : 'No browser received it. Turn notifications on again.'),
+    onError: (failure) => setError(failure instanceof Error ? failure.message : 'Could not send a test notification.'),
+  })
+
+  if (support === 'needs-install') {
+    return (
+      <section className="settings-group">
+        <p className="settings-copy">
+          On {isIOS() ? 'iPhone and iPad' : 'this device'}, notifications work only in the app on the Home Screen. Tap Share, then Add to
+          Home Screen, open Living Plan from there, and come back to this page.
+        </p>
+      </section>
+    )
+  }
+  if (support === 'unsupported') {
+    return (
+      <section className="settings-group">
+        <p className="settings-copy">This browser cannot receive push notifications.</p>
+      </section>
+    )
+  }
+  const on = state.data?.on ?? false
+  const blocked = state.data?.permission === 'denied'
+  return (
+    <section className="settings-group" aria-labelledby="settings-push-label">
+      <SettingsRow
+        title="Notify this device"
+        id="settings-push-label"
+        description="Hear when an agent puts a plan up for review, replies to a comment, or addresses one, while no page has that plan open. Works with the installed app closed."
+      >
+        <Switch
+          checked={on}
+          disabled={state.isPending || toggle.isPending || (blocked && !on)}
+          aria-labelledby="settings-push-label"
+          onCheckedChange={(next) => toggle.mutate(next)}
+        />
+      </SettingsRow>
+      {on ? (
+        <SettingsRow title="Test" description="Send a notification to every browser on this account.">
+          <Button variant="secondary" disabled={test.isPending} onClick={() => test.mutate()}>
+            {test.isPending ? 'Sending…' : 'Send test'}
+          </Button>
+        </SettingsRow>
+      ) : null}
+      {blocked ? (
+        <p className="settings-meta">Notifications are blocked for this site. Allow them in the browser or system settings, then turn this on.</p>
+      ) : null}
+      {state.isError ? (
+        <p className="settings-copy settings-error" role="alert">
+          {state.error.message}
+        </p>
+      ) : null}
+      {error ? (
+        <p className="settings-copy settings-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {message ? <p className="settings-meta">{message}</p> : null}
+    </section>
   )
 }
 
