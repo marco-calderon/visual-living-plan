@@ -1,5 +1,23 @@
 # Changelog — 2026-12-11
 
+## 2.38.0
+
+**PR:** (link once known)
+
+**Bump:** minor
+
+### Summary
+
+The Mac app has a dark mode icon. On macOS 26 and later, with the icon style set to Dark, the Dock, Finder, and Launchpad show a dark icon with a light mark.
+
+### New features
+
+- A dark appearance for the Mac app icon: a near-black body with a near-white Cycle mark. It ships as an Icon Composer icon (`src-tauri/icons/AppIcon.icon`), compiled into the app's `Assets.car`. macOS 26 also derives the tinted and clear styles from it.
+
+### Notes
+
+macOS 13 to 15 keep the current light icon from the `.icns`. The desktop build now runs on GitHub's macOS 26 runner for Xcode 26, and stops if the app comes out without the compiled icon. `bun run desktop:icons` writes the new icon with the others. The shell cache name is 2.38.0.
+
 ## 2.37.2
 
 **PR:** [#214](https://github.com/marco-calderon/visual-living-plan/pull/214)

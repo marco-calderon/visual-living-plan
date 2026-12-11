@@ -45,8 +45,9 @@ concurrency:
 jobs:
   build:
     name: Desktop (macOS ${{ matrix.arch }})
-    # An Apple silicon runner. The Intel build is cross-compiled there.
-    runs-on: macos-latest
+    # An Apple silicon runner. The Intel build is cross-compiled there. macOS 26 for Xcode 26's
+    # actool, which compiles src-tauri/icons/AppIcon.icon (the light and dark icon) into Assets.car.
+    runs-on: macos-26
     timeout-minutes: 45
     permissions:
       contents: write
@@ -124,6 +125,17 @@ jobs:
           else
             bun run desktop:build -- --target ${{ matrix.target }}
           fi
+
+      # The bundler only logs an error when actool cannot compile the Icon Composer icon, and the app
+      # would quietly ship without its dark icon. Stop instead.
+      - name: Check the dark mode icon
+        run: |
+          app="src-tauri/target/${{ matrix.target }}/release/bundle/macos/Living Plan.app"
+          test -f "$app/Contents/Resources/Assets.car" || { echo "::error::Assets.car is missing from the app"; exit 1; }
+          name=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconName' "$app/Contents/Info.plist") || { echo "::error::Info.plist has no CFBundleIconName"; exit 1; }
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$app/Contents/Info.plist"
+          echo "CFBundleIconName=$name"
+          xcrun assetutil --info "$app/Contents/Resources/Assets.car" | grep -i '"Appearance"' | sort -u || true
 
       - name: Rust tests
         if: matrix.arch == 'arm64'
