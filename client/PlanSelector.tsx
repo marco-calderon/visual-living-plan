@@ -173,10 +173,12 @@ function trayMessages(
 
 export function PlanSelector() {
   const [mode, setMode] = useState<SessionMode>(readMode)
-  const [commentsOn, setCommentsOn] = useState(() => readMode() !== 'watch')
+  // A plan opens with comments off. Review keeps them off until the Comment button turns them on, so
+  // a first click on the page reaches the plan instead of opening a comment.
+  const [commentsOn, setCommentsOn] = useState(() => readMode() === 'comment')
   const modeRef = useRef(mode)
   modeRef.current = mode
-  const enabled = mode === 'review' ? commentsOn : mode !== 'watch'
+  const enabled = mode === 'review' ? commentsOn : mode === 'comment'
 
   useEffect(() => {
     document.documentElement.dataset.comments = enabled ? 'on' : 'off'
@@ -246,7 +248,7 @@ export function PlanSelector() {
     if (next === modeRef.current) return
     modeRef.current = next
     setMode(next)
-    setCommentsOn(next !== 'watch')
+    setCommentsOn(next === 'comment')
   }
 
   useEffect(() => {
@@ -375,7 +377,7 @@ export function PlanSelector() {
       return
     }
     setMode(next)
-    setCommentsOn(next !== 'watch')
+    setCommentsOn(next === 'comment')
   }
 
   useEffect(() => {
@@ -622,7 +624,7 @@ export function PlanSelector() {
         const stored = plan?.mode
         if (!navigator.onLine && (stored === 'watch' || stored === 'comment' || stored === 'review') && stored !== modeRef.current) {
           setMode(stored)
-          setCommentsOn(stored !== 'watch')
+          setCommentsOn(stored === 'comment')
         }
         const saved = engine.comments(context.id)
         if (saved.length === 0 && !plan) return

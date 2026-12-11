@@ -1,13 +1,15 @@
 import { expect, test } from '@playwright/test'
 import { useOwnPlanServer } from './fixtures/ownServer.ts'
 
-// Review turns comments on, and comments grab clicks on the plan. A click on an answer control used
+// Review opens with comments off. Once the Comment button turns them on, comments grab clicks on the plan. A click on an answer control used
 // to open a comment instead, so Approve sent nothing and the agent never heard it.
 
 useOwnPlanServer(9487, 'review')
 
 test('an approve gate answers while comments are on', async ({ page }) => {
   await page.goto('/')
+  await expect(page.locator('html')).toHaveAttribute('data-comments', 'off')
+  await page.locator('.plan-grab-toggle').click()
   await expect(page.locator('html')).toHaveAttribute('data-comments', 'on')
   const gate = page.locator('[data-entry="approve"][data-entry-id="proceed-implement"]')
   const popover = page.locator('.plan-comment-popover')
@@ -33,6 +35,8 @@ test('an approve gate answers while comments are on', async ({ page }) => {
 
 test('a choice option answers while comments are on, and the card still takes a comment', async ({ page }) => {
   await page.goto('/')
+  await expect(page.locator('html')).toHaveAttribute('data-comments', 'off')
+  await page.locator('.plan-grab-toggle').click()
   await expect(page.locator('html')).toHaveAttribute('data-comments', 'on')
   const choice = page.locator('[data-entry="choice"][data-entry-id="fail-mode"]')
   const popover = page.locator('.plan-comment-popover')
