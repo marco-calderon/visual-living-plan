@@ -8,9 +8,14 @@
  *
  * Writes `scripts/desktop-icon/icon.svg`, renders it at 1024px with Playwright's Chromium, and
  * runs `tauri icon` to produce the `.icns` and the PNGs in `src-tauri/icons/`.
+ *
+ * It also writes `src-tauri/icons/AppIcon.icon`, an Icon Composer bundle with a light and a dark
+ * appearance. The desktop workflow compiles it into `Assets.car` with Xcode 26's actool and adds
+ * that to `bundle.icon`. On macOS 26 and later the Dock and Finder show the dark icon when the
+ * system's icon style is Dark. Older macOS, and local builds, use the `.icns`.
  */
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -28,6 +33,15 @@ const CORNER_EXPONENT = 5
 const MARK_SHARE = 0.56
 /** The logo's 36px strokes, a little heavier so the mark holds up at 16 and 32px. */
 const MARK_STROKE = 46
+
+/** Icon Composer's canvas: the whole 1024pt square is the icon body, and macOS masks the corners. */
+const COMPOSER_CANVAS = 1024
+/** Light appearance: the white body and near-black mark of the `.icns`. */
+const LIGHT_FILL = '#ffffff'
+const LIGHT_MARK = '#171717'
+/** Dark appearance: a near-black body and a near-white mark, the app's dark canvas and ink. */
+const DARK_FILL = '#1c1c1c'
+const DARK_MARK = '#f5f5f5'
 
 /** The outline of the icon body, centered on the canvas. */
 export function squirclePath(size = BODY, canvas = CANVAS, exponent = CORNER_EXPONENT, steps = 360): string {
@@ -53,6 +67,75 @@ function markShapes(): string {
   return inner.replaceAll('#000', '#171717').replace('stroke-width="36"', `stroke-width="${MARK_STROKE}"`)
 }
 
+/** `#rrggbb` as Icon Composer writes a color. */
+export function composerColor(hex: string): string {
+  const value = hex.replace('#', '')
+  const channels = [0, 2, 4].map((at) => (parseInt(value.slice(at, at + 2), 16) / 255).toFixed(5))
+  return `srgb:${channels.join(',')},1.00000`
+}
+
+/** The Icon Composer manifest: one layer, the mark, with a fill per appearance. */
+export function composerManifest(): Record<string, unknown> {
+  return {
+    'fill-specializations': [
+      { value: { solid: composerColor(LIGHT_FILL) } },
+      { appearance: 'dark', value: { solid: composerColor(DARK_FILL) } },
+    ],
+    groups: [
+      {
+        layers: [
+          {
+            'image-name': 'mark.svg',
+            name: 'mark',
+            glass: false,
+            'fill-specializations': [
+              { value: { solid: composerColor(LIGHT_MARK) } },
+              { appearance: 'dark', value: { solid: composerColor(DARK_MARK) } },
+            ],
+          },
+        ],
+        shadow: { kind: 'neutral', opacity: 0.5 },
+        translucency: { enabled: false, value: 0.5 },
+      },
+    ],
+    'supported-platforms': { squares: 'shared' },
+  }
+}
+
+/** The mark alone on Icon Composer's canvas. Its color comes from the layer fill. */
+function composerMarkSvg(markTransform: string): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${COMPOSER_CANVAS}" height="${COMPOSER_CANVAS}" viewBox="0 0 ${COMPOSER_CANVAS} ${COMPOSER_CANVAS}">
+  <g id="mark" transform="${markTransform}">${markShapes()}</g>
+</svg>
+`
+}
+
+/** Write `src-tauri/icons/AppIcon.icon` with the mark centered at MARK_SHARE of the canvas. */
+async function writeComposerIcon(page: import('@playwright/test').Page): Promise<void> {
+  await page.setContent(`<body style="margin:0">${composerMarkSvg('')}</body>`)
+  const transform = await centeredMark(page, COMPOSER_CANVAS, COMPOSER_CANVAS * MARK_SHARE)
+  const bundle = join(iconsDir, 'AppIcon.icon')
+  rmSync(bundle, { recursive: true, force: true })
+  mkdirSync(join(bundle, 'Assets'), { recursive: true })
+  writeFileSync(join(bundle, 'Assets/mark.svg'), composerMarkSvg(transform))
+  writeFileSync(join(bundle, 'icon.json'), `${JSON.stringify(composerManifest(), null, 2)}\n`)
+}
+
+/** Center the `#mark` group on its drawn bounds, `width` wide, on a `canvas` square. */
+function centeredMark(page: import('@playwright/test').Page, canvas: number, width: number): Promise<string> {
+  return page.evaluate(
+    ({ canvas, width }) => {
+      const mark = document.getElementById('mark') as unknown as SVGGraphicsElement
+      const box = mark.getBBox()
+      const scale = width / box.width
+      const x = canvas / 2 - (box.x + box.width / 2) * scale
+      const y = canvas / 2 - (box.y + box.height / 2) * scale
+      return `translate(${x.toFixed(2)} ${y.toFixed(2)}) scale(${scale.toFixed(4)})`
+    },
+    { canvas, width },
+  )
+}
+
 function iconSvg(markTransform: string): string {
   const body = squirclePath()
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${CANVAS}" height="${CANVAS}" viewBox="0 0 ${CANVAS} ${CANVAS}">
@@ -73,23 +156,13 @@ function iconSvg(markTransform: string): string {
 }
 
 async function main(): Promise<void> {
-  const browser = await chromium.launch()
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
   const work = mkdtempSync(join(tmpdir(), 'living-plan-icon-'))
   try {
     const page = await browser.newPage({ viewport: { width: CANVAS, height: CANVAS } })
     await page.setContent(`<body style="margin:0;background:transparent">${iconSvg('')}</body>`)
     // Center the mark on its drawn bounds, at MARK_SHARE of the body width.
-    const transform = await page.evaluate(
-      ({ canvas, width }) => {
-        const mark = document.getElementById('mark') as unknown as SVGGraphicsElement
-        const box = mark.getBBox()
-        const scale = width / box.width
-        const x = canvas / 2 - (box.x + box.width / 2) * scale
-        const y = canvas / 2 - (box.y + box.height / 2) * scale
-        return `translate(${x.toFixed(2)} ${y.toFixed(2)}) scale(${scale.toFixed(4)})`
-      },
-      { canvas: CANVAS, width: BODY * MARK_SHARE },
-    )
+    const transform = await centeredMark(page, CANVAS, BODY * MARK_SHARE)
     const svg = iconSvg(transform)
     writeFileSync(join(here, 'icon.svg'), svg)
     await page.setContent(`<body style="margin:0;background:transparent">${svg}</body>`)
@@ -106,11 +179,24 @@ async function main(): Promise<void> {
     for (const name of spawnSync('ls', [iconsDir], { encoding: 'utf8' }).stdout.split('\n')) {
       if (/^(Square\d+x\d+Logo|StoreLogo)\.png$/.test(name)) rmSync(join(iconsDir, name))
     }
-    console.log('desktop:icons: wrote scripts/desktop-icon/icon.svg and src-tauri/icons/')
+    await writeComposerIcon(page)
+    console.log('desktop:icons: wrote scripts/desktop-icon/icon.svg, src-tauri/icons/ and src-tauri/icons/AppIcon.icon')
   } finally {
     await browser.close()
     rmSync(work, { recursive: true, force: true })
   }
 }
 
-if (import.meta.main) await main()
+if (import.meta.main) {
+  if (process.argv.includes('--icon-composer-only')) {
+    const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+    try {
+      await writeComposerIcon(await browser.newPage({ viewport: { width: COMPOSER_CANVAS, height: COMPOSER_CANVAS } }))
+      console.log('desktop:icons: wrote src-tauri/icons/AppIcon.icon')
+    } finally {
+      await browser.close()
+    }
+  } else {
+    await main()
+  }
+}
