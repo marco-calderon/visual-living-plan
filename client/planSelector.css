@@ -600,7 +600,8 @@ button.plan-agent-toggle {
   gap: 0.5rem;
 }
 
-.plan-comment-input {
+.plan-textarea {
+  display: block;
   width: 100%;
   box-sizing: border-box;
   resize: vertical;
@@ -611,6 +612,15 @@ button.plan-agent-toggle {
   color: var(--ink);
   padding: 0.5rem 0.65rem;
   font: 400 0.875rem/1.45 var(--font-body);
+}
+
+.plan-textarea::placeholder {
+  color: var(--muted);
+}
+
+.plan-textarea:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 
 .plan-comment-actions {

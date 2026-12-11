@@ -41,7 +41,10 @@ export type OfflineHandle = {
   rememberVersions: (planId: string, listed: ReadonlyArray<{ seq: number; title?: string; createdAt?: number }>) => void
   /** One opened version, with its source. */
   rememberVersion: (row: Omit<VersionRow, 'id'>) => void
-  markWarmed: (id: string, versionKey: string, warmedAt: number) => void
+  /** The plan's snapshot and page were saved into `cacheName`. */
+  markWarmed: (id: string, versionKey: string, warmedAt: number, cacheName: string) => void
+  /** The host answered with an error. Nothing new was saved. */
+  markWarmFailed: (id: string, failedAt: number) => void
   pendingCount: () => number
   noteNetwork: (online: boolean) => void
   clearDevice: (options?: { force?: boolean }) => Promise<boolean>
