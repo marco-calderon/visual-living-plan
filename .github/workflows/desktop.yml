@@ -49,11 +49,6 @@ jobs:
     # actool, which compiles src-tauri/icons/AppIcon.icon (the light and dark icon) into Assets.car.
     runs-on: macos-26
     timeout-minutes: 45
-    env:
-      # actool in Xcode 26.5 and 26.6 (the runner's default) crashes on any Icon Composer icon
-      # (selectCatalogIconComposerItemsFromCollection: attempt to insert nil object). 26.4.1 compiles it.
-      # Move to a newer Xcode once Apple fixes that.
-      DEVELOPER_DIR: /Applications/Xcode_26.4.1.app/Contents/Developer
     permissions:
       contents: write
     outputs:
@@ -117,6 +112,20 @@ jobs:
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           fi
 
+      # The dark mode icon: src-tauri/icons/AppIcon.icon, compiled here with Xcode 26's actool into an
+      # Assets.car that the build adds to bundle.icon. The bundler can compile a .icon itself, but its
+      # actool run crashes (attempt to insert nil object) where the same command run here works.
+      - name: Compile the dark mode icon
+        run: |
+          out="$RUNNER_TEMP/app-icon"
+          mkdir -p "$out"
+          xcrun actool src-tauri/icons/AppIcon.icon --compile "$out" --output-format human-readable-text \
+            --notices --warnings --output-partial-info-plist "$out/partial.plist" --app-icon AppIcon \
+            --include-all-app-icons --enable-on-demand-resources NO --development-region en \
+            --target-device mac --minimum-deployment-target 26.0 --platform macosx
+          test -f "$out/Assets.car"
+          echo "APP_ICON_CAR=$out/Assets.car" >> "$GITHUB_ENV"
+
       # Stages the bundled service and Bun (bun run desktop:stage), then builds the .app and .dmg,
       # and on a signed release the update package (bundle/macos/Living Plan.app.tar.gz and .sig).
       - name: Build the app
@@ -125,14 +134,12 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ steps.updater.outputs.enabled == 'true' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ steps.updater.outputs.enabled == 'true' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
         run: |
-          if [ "$UPDATER" = true ]; then
-            bun run desktop:build -- --target ${{ matrix.target }} --config '{"bundle":{"createUpdaterArtifacts":true}}'
-          else
-            bun run desktop:build -- --target ${{ matrix.target }}
-          fi
+          config=$(jq -c --arg car "$APP_ICON_CAR" --arg updater "$UPDATER" \
+            '{bundle: ({icon: (.bundle.icon + [$car])} + (if $updater == "true" then {createUpdaterArtifacts: true} else {} end))}' \
+            src-tauri/tauri.conf.json)
+          bun run desktop:build -- --target ${{ matrix.target }} --config "$config"
 
-      # The bundler only logs an error when actool cannot compile the Icon Composer icon, and the app
-      # would quietly ship without its dark icon. Stop instead.
+      # The app would otherwise quietly ship without its dark icon.
       - name: Check the dark mode icon
         run: |
           app="src-tauri/target/${{ matrix.target }}/release/bundle/macos/Living Plan.app"

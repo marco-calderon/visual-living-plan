@@ -7,11 +7,11 @@ import { composerColor, composerManifest } from '../scripts/desktop-icon/generat
 const root = resolve(import.meta.dir, '..')
 const bundle = join(root, 'src-tauri/icons/AppIcon.icon')
 
-test('tauri.conf.json bundles the Icon Composer icon after the .icns fallback', () => {
-  const config = JSON.parse(readFileSync(join(root, 'src-tauri/tauri.conf.json'), 'utf8'))
-  const icons: string[] = config.bundle.icon
-  assert.ok(icons.includes('icons/AppIcon.icon'))
-  assert.ok(icons.indexOf('icons/icon.icns') < icons.indexOf('icons/AppIcon.icon'))
+test('the desktop build compiles the Icon Composer icon and adds it to bundle.icon', () => {
+  const workflow = readFileSync(join(root, '.github/workflows/desktop.yml'), 'utf8')
+  assert.match(workflow, /xcrun actool src-tauri\/icons\/AppIcon\.icon /)
+  assert.match(workflow, /--app-icon AppIcon /)
+  assert.match(workflow, /\.bundle\.icon \+ \[\$car\]/)
 })
 
 test('the committed AppIcon.icon matches the generator and has a dark appearance', () => {

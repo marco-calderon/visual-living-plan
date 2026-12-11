@@ -12,11 +12,11 @@ The Mac app has a dark mode icon. On macOS 26 and later, with the icon style set
 
 ### New features
 
-- A dark appearance for the Mac app icon: a near-black body with a near-white Cycle mark. It ships as an Icon Composer icon (`src-tauri/icons/AppIcon.icon`), compiled into the app's `Assets.car`. macOS 26 also derives the tinted and clear styles from it.
+- A dark appearance for the Mac app icon: a near-black body with a near-white Cycle mark. It ships as an Icon Composer icon (`src-tauri/icons/AppIcon.icon`), compiled into the app's `Assets.car` by the release build. macOS 26 also derives the tinted and clear styles from it.
 
 ### Notes
 
-macOS 13 to 15 keep the current light icon from the `.icns`. The desktop build now runs on GitHub's macOS 26 runner with Xcode 26.4.1 (actool in 26.5 and 26.6 crashes on Icon Composer icons), and stops if the app comes out without the compiled icon. `bun run desktop:icons` writes the new icon with the others. The shell cache name is 2.38.0.
+macOS 13 to 15 keep the current light icon from the `.icns`. The desktop build now runs on GitHub's macOS 26 runner, compiles the icon with Xcode 26's actool itself (the bundler's own actool run crashes), and stops if the app comes out without it. Apps built locally with `desktop:build` keep the light icon only. `bun run desktop:icons` writes the new icon with the others. The shell cache name is 2.38.0.
 
 ## 2.37.2
 

@@ -10,9 +10,9 @@
  * runs `tauri icon` to produce the `.icns` and the PNGs in `src-tauri/icons/`.
  *
  * It also writes `src-tauri/icons/AppIcon.icon`, an Icon Composer bundle with a light and a dark
- * appearance. On macOS 26 and later the bundler compiles it into `Assets.car` (Xcode 26's actool),
- * and the Dock and Finder show the dark icon when the system's icon style is Dark. Older macOS
- * keeps using the `.icns`.
+ * appearance. The desktop workflow compiles it into `Assets.car` with Xcode 26's actool and adds
+ * that to `bundle.icon`. On macOS 26 and later the Dock and Finder show the dark icon when the
+ * system's icon style is Dark. Older macOS, and local builds, use the `.icns`.
  */
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
