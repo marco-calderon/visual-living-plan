@@ -428,8 +428,11 @@ export async function openBrowserStore(): Promise<OfflineHandle> {
       const previous = [...catalog.toArray].map((row) => row.id)
       const nextIds = new Set(rows.map((row) => row.id))
       const released = previous.filter((id) => !nextIds.has(id))
-      // warmedAt is left out so this merge keeps the time markWarmed wrote, even one still being saved.
-      writers.catalog?.({ put: rows.map(({ warmedAt: _warmedAt, ...row }) => row as CatalogRow), drop: released })
+      // Warm fields are left out so this merge keeps what markWarmed and markWarmFailed wrote, even mid-save.
+      writers.catalog?.({
+        put: rows.map(({ warmedAt: _warmedAt, failedAt: _failedAt, cacheName: _cacheName, ...row }) => row as CatalogRow),
+        drop: released,
+      })
       const drop = new Set(plansToEvict([...plans.toArray], openPlanId(), 4, rows.map((row) => row.id), released))
       // Versions are kept for owned plans only.
       const releasedSet = new Set(released)
@@ -466,10 +469,14 @@ export async function openBrowserStore(): Promise<OfflineHandle> {
       writers.versions?.({ put: [{ ...row, id: versionRowId(row.planId, row.seq) }] })
       notify()
     },
-    markWarmed: (id, versionKey, warmedAt) => {
-      // Catalog puts merge, so this changes only these two fields of a row that is still listed.
+    markWarmed: (id, versionKey, warmedAt, cacheName) => {
+      // Catalog puts merge, so this changes only these fields of a row that is still listed.
       if (!catalog.get(id)) return
-      writers.catalog?.({ put: [{ id, versionKey, warmedAt } as CatalogRow] })
+      writers.catalog?.({ put: [{ id, versionKey, warmedAt, cacheName } as CatalogRow] })
+    },
+    markWarmFailed: (id, failedAt) => {
+      if (!catalog.get(id)) return
+      writers.catalog?.({ put: [{ id, failedAt } as CatalogRow] })
     },
     pendingCount: () => executor.getPendingCount(),
     noteNetwork: (online) => {

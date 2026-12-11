@@ -67,6 +67,10 @@ export type CatalogRow = {
   /** `heartbeatAt/storedPath` from the last dashboard row. Absent on older device rows. */
   versionKey?: string
   warmedAt?: number
+  /** Last failed warm. Not a saved copy; retried after `WARM_INTERVAL_MS`. */
+  failedAt?: number
+  /** Shell cache the page was saved into. A new shell cache makes the plan due again. */
+  cacheName?: string
   recency?: number
 }
 
@@ -435,12 +439,18 @@ export function planPageCacheReady(input: { serviceWorker: boolean; controller: 
   return input.controller
 }
 
-/** Most recent owned plans that are new, changed, or last warmed longer ago than the interval. */
+type WarmRecord = { id: string; versionKey?: string; warmedAt?: number; failedAt?: number; cacheName?: string }
+
+/**
+ * Most recent owned plans that are new, changed, saved into a different shell cache,
+ * or last tried longer ago than the interval. An empty `shellCacheName` skips the cache check.
+ */
 export function plansToWarm(
   owned: readonly WarmPlan[],
-  warmed: readonly { id: string; versionKey?: string; warmedAt?: number }[],
+  warmed: readonly WarmRecord[],
   now: number,
   cap = OWNED_PLAN_CAP,
+  shellCacheName = '',
 ): string[] {
   const ranked = owned
     .filter((plan) => plan.id)
@@ -452,6 +462,12 @@ export function plansToWarm(
   for (const plan of ranked) {
     const last = previous.get(plan.id)
     if (!last || (last.versionKey ?? '') !== plan.versionKey) {
+      due.push(plan.id)
+      continue
+    }
+    const failedFresh = last.failedAt != null && now - last.failedAt < WARM_INTERVAL_MS
+    if (failedFresh && (last.warmedAt == null || last.failedAt! >= last.warmedAt)) continue
+    if (shellCacheName && last.warmedAt != null && (last.cacheName ?? '') !== shellCacheName) {
       due.push(plan.id)
       continue
     }
@@ -509,6 +525,8 @@ export function catalogFromOwned(
       versionLabel: outcome || old?.versionLabel || '',
       versionKey,
       warmedAt: old?.warmedAt,
+      failedAt: old?.failedAt,
+      cacheName: old?.cacheName,
       recency,
     }
   })

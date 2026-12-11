@@ -7,6 +7,7 @@ import {
   type PlanSnapshot,
   type WarmPlan,
 } from '../../src/offlineSync.ts'
+import { SHELL_CACHE_NAME } from '../../src/shellCache.ts'
 import type { OfflineHandle } from './engine.ts'
 
 const PERIODS = ['day', 'week', 'month'] as const
@@ -78,7 +79,7 @@ export async function warmOwnedPlans(engine: OfflineHandle): Promise<void> {
     warmAgain = true
     return
   }
-  const due = plansToWarm(warmPlans(engine.catalog()), engine.catalog(), Date.now())
+  const due = plansToWarm(warmPlans(engine.catalog()), engine.catalog(), Date.now(), undefined, SHELL_CACHE_NAME)
   if (due.length === 0) return
   warming = true
   try {
@@ -181,14 +182,20 @@ async function warmOne(engine: OfflineHandle, id: string): Promise<void> {
   const basePath = `/plans/${id}`
   try {
     const snapshotResponse = await fetch(`${basePath}/api/snapshot`, { cache: 'no-store', credentials: 'include' })
-    if (snapshotResponse.ok) {
-      engine.storePlanSnapshot(id, basePath, (await snapshotResponse.json()) as PlanSnapshot)
-      const page = await fetch(basePath, { credentials: 'include', headers: { accept: 'text/html' } })
-      await page.text()
+    if (!snapshotResponse.ok) {
+      // A failing plan waits WARM_INTERVAL_MS instead of being fetched on every dashboard poll,
+      // but it is not recorded as saved.
+      engine.markWarmFailed(id, Date.now())
+      return
     }
-    // Any answer from the host counts as an attempt, so a failing plan waits WARM_INTERVAL_MS
-    // instead of being fetched again on every 4 s dashboard poll.
-    engine.markWarmed(id, row?.versionKey ?? '', Date.now())
+    engine.storePlanSnapshot(id, basePath, (await snapshotResponse.json()) as PlanSnapshot)
+    const page = await fetch(basePath, { credentials: 'include', headers: { accept: 'text/html' } })
+    await page.text()
+    if (!page.ok || page.redirected) {
+      engine.markWarmFailed(id, Date.now())
+      return
+    }
+    engine.markWarmed(id, row?.versionKey ?? '', Date.now(), SHELL_CACHE_NAME)
   } catch {
     // Network failure: the next online refresh tries this plan again.
   }

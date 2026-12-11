@@ -256,6 +256,26 @@ test('live plan data and catalog rows stay free of the source body', () => {
     ],
     now,
   ), ['new', 'stale', 'old'])
+  const cache = 'shell-2'
+  assert.deepEqual(plansToWarm(
+    [
+      { id: 'saved', versionKey: '1/', recency: 5 },
+      { id: 'oldCache', versionKey: '1/', recency: 4 },
+      { id: 'failed', versionKey: '1/', recency: 3 },
+      { id: 'failedLongAgo', versionKey: '1/', recency: 2 },
+      { id: 'failedThenSaved', versionKey: '1/', recency: 1 },
+    ],
+    [
+      { id: 'saved', versionKey: '1/', warmedAt: now - 1000, cacheName: cache },
+      { id: 'oldCache', versionKey: '1/', warmedAt: now - 1000, cacheName: 'shell-1' },
+      { id: 'failed', versionKey: '1/', failedAt: now - 1000 },
+      { id: 'failedLongAgo', versionKey: '1/', failedAt: now - WARM_INTERVAL_MS - 1 },
+      { id: 'failedThenSaved', versionKey: '1/', failedAt: now - 2000, warmedAt: now - 1000, cacheName: cache },
+    ],
+    now,
+    undefined,
+    cache,
+  ), ['oldCache', 'failedLongAgo'])
   const many = Array.from({ length: OWNED_PLAN_CAP + 1 }, (_, index) => ({
     id: `w${String(index).padStart(2, '0')}`,
     versionKey: '1/',

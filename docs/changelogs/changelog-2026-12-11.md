@@ -1,5 +1,29 @@
 # Changelog — 2026-12-11
 
+## 2.37.1
+
+**PR:** not opened yet
+
+**Bump:** patch
+
+### Summary
+
+Plans that could not be saved for offline reading are no longer counted as saved, and the comment popup shows each comment's state with an icon.
+
+### Bugs fixed
+
+- A plan whose snapshot or page failed to load while saving for offline reading is no longer recorded as saved. It is tried again after the usual 10 minutes, without being fetched on every dashboard poll.
+- After an app update replaces the shell cache, owned plans are saved into the new cache on the next sync instead of waiting up to 10 minutes.
+
+### Improvements
+
+- Pending and Addressed comments show a circle and a check icon beside their state, and a pending agent message in the tray shows a circle like the other states.
+- The comment field uses a shared `Textarea` component.
+
+### Notes
+
+Carries over the remaining parts of #86 and #131, which were written against 1.x and are closed in favour of this release. No registry restart needed beyond the usual version check. The shell cache name is 2.37.1.
+
 ## 2.37.0
 
 **PR:** [#212](https://github.com/marco-calderon/visual-living-plan/pull/212)
