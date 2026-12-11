@@ -8,7 +8,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        xcode: ['26.4.1', '26.6']
+        xcode: ['26.6']
     env:
       DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
     steps:
@@ -38,12 +38,11 @@ jobs:
           make("F-default", f)
           g = copy.deepcopy(base); del g["groups"][0]["layers"][0]["glass"]; make("G-no-glass", g)
           PY
-          actool --version
-          for d in /tmp/v/*; do
-            echo "=== $(basename $d)"; ls "$d/Icon.icon/Assets"
-            mkdir -p "$d/out"
-            actool "$d/Icon.icon" --compile "$d/out" --output-format human-readable-text --notices --warnings \
+          d=/tmp/v/A-current
+          run() { rm -rf "$d/out"; mkdir -p "$d/out"; echo "=== $1"; shift; env "$@" actool "$d/Icon.icon" --compile "$d/out" --output-format human-readable-text --notices --warnings \
               --output-partial-info-plist "$d/out/p.plist" --app-icon Icon --include-all-app-icons --accent-color AccentColor \
-              --enable-on-demand-resources NO --development-region en --target-device mac --minimum-deployment-target 26.0 --platform macosx 2>&1 | head -5
-            ls "$d/out"
-          done
+              --enable-on-demand-resources NO --development-region en --target-device mac --minimum-deployment-target 26.0 --platform macosx 2>&1 | grep -v "(in " | head -4; ls "$d/out"; }
+          run plain
+          run deploy13 MACOSX_DEPLOYMENT_TARGET=13.0
+          run deploy13-sdk MACOSX_DEPLOYMENT_TARGET=13.0 SDKROOT=$(xcrun --show-sdk-path)
+          run cross MACOSX_DEPLOYMENT_TARGET=13.0 CARGO_BUILD_TARGET=x86_64-apple-darwin
