@@ -15,6 +15,8 @@ import { requestOrigin } from './requestOrigin'
 import { readIteration } from '../reviewRound'
 import { handleHostedMcp, isHostedMcpPath } from './mcpHost'
 import { hostedOAuthStore } from './mcpOAuthStore'
+import { deletePushSubscription, hasPushSubscription, hostVapidKeys, pushToAccount, savePushSubscription } from './pushStore'
+import { parseSubscription } from '../webPush'
 
 type PlanStub = {
   fetch(request: Request): Promise<Response>
@@ -70,6 +72,10 @@ export function createHostApp(env: HostEnv, options: { auth?: (request: Request)
       accountDashboardApi(request, env, authFor(request), originFor(request, env)),
     )
     .get('/api/account/agents', ({ request }) => accountAgents(request, env, authFor(request)))
+    .get('/api/account/push', ({ request }) => accountPushRead(request, env, authFor(request)))
+    .put('/api/account/push', ({ request }) => accountPushSave(request, env, authFor(request)))
+    .delete('/api/account/push', ({ request }) => accountPushDelete(request, env, authFor(request)))
+    .post('/api/account/push/test', ({ request }) => accountPushTest(request, env, authFor(request)))
     .delete('/api/account/agents', ({ request }) => revokeAccountAgents(request, env, authFor(request)))
     .delete('/api/account/agents/:clientId', ({ request, params }) =>
       revokeAccountAgents(request, env, authFor(request), params.clientId),
@@ -108,6 +114,54 @@ export async function handleHostRequest(request: Request, env: HostEnv): Promise
     if (answered) return answered
   }
   return createHostApp(env).fetch(request)
+}
+
+/**
+ * Web Push for this account ([ADR 0046](../../docs/architecture/decisions/0046-web-push.md)).
+ * GET returns the host's VAPID key, made on first use, and whether `endpoint` is subscribed.
+ */
+async function accountPushRead(request: Request, env: HostEnv, auth: ReturnType<typeof createAuth>): Promise<Response> {
+  const session = await readSession(auth, request, env.DB)
+  if (!session) return text(401, 'Sign in required')
+  try {
+    const keys = await hostVapidKeys(env.DB, originFor(request, env))
+    const endpoint = new URL(request.url).searchParams.get('endpoint')
+    const subscribed = endpoint ? await hasPushSubscription(env.DB, session.user.id, endpoint) : false
+    return Response.json({ publicKey: keys?.publicKey ?? null, subscribed })
+  } catch {
+    return text(500, 'Could not read notifications.')
+  }
+}
+
+async function accountPushSave(request: Request, env: HostEnv, auth: ReturnType<typeof createAuth>): Promise<Response> {
+  const session = await readSession(auth, request, env.DB)
+  if (!session) return text(401, 'Sign in required')
+  const subscription = parseSubscription(await request.json().catch(() => null))
+  if (!subscription) return text(400, 'Invalid push subscription.')
+  await savePushSubscription(env.DB, session.user.id, subscription)
+  return Response.json({ ok: true })
+}
+
+async function accountPushDelete(request: Request, env: HostEnv, auth: ReturnType<typeof createAuth>): Promise<Response> {
+  const session = await readSession(auth, request, env.DB)
+  if (!session) return text(401, 'Sign in required')
+  const body = (await request.json().catch(() => null)) as { endpoint?: unknown } | null
+  if (typeof body?.endpoint !== 'string') return text(400, 'endpoint is required.')
+  await deletePushSubscription(env.DB, session.user.id, body.endpoint)
+  return Response.json({ ok: true })
+}
+
+/** Sends a test notice to every browser on this account. */
+async function accountPushTest(request: Request, env: HostEnv, auth: ReturnType<typeof createAuth>): Promise<Response> {
+  const session = await readSession(auth, request, env.DB)
+  if (!session) return text(401, 'Sign in required')
+  const result = await pushToAccount(env.DB, session.user.id, {
+    title: 'Living Plan',
+    body: 'Notifications are on. You will hear when an agent needs you.',
+    tag: 'test',
+    url: '/dashboard',
+  })
+  return Response.json(result)
 }
 
 /** MCP agents signed in to this account, for the account page. */

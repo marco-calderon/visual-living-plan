@@ -9,12 +9,14 @@ import {
   SHELL_CACHE_VERSION,
   type ShellCacheStorage,
 } from './shellCache.ts'
+import { noticeFromPush, openNoticeTarget } from './pushWorker.ts'
 
 export { activateShellCaches, classifyShellRequest, handleShellFetch, SHELL_CACHE_NAME, SHELL_CACHE_VERSION }
 
 type WorkerEvent = {
   request?: Request
   data?: unknown
+  notification?: { data?: { url?: string }; close(): void }
   waitUntil(promise: Promise<unknown>): void
   respondWith?(response: Promise<Response>): void
 }
@@ -22,7 +24,12 @@ type WorkerEvent = {
 type BrowserScope = {
   addEventListener(type: string, listener: (event: WorkerEvent) => void): void
   skipWaiting(): Promise<void>
-  clients: { claim(): Promise<void> }
+  clients: {
+    claim(): Promise<void>
+    matchAll(options: { type: 'window'; includeUncontrolled: boolean }): Promise<ReadonlyArray<{ url: string; focus(): Promise<unknown>; navigate?(url: string): Promise<unknown> }>>
+    openWindow(url: string): Promise<unknown>
+  }
+  registration: { showNotification(title: string, options: object): Promise<void> }
   caches: ShellCacheStorage
   fetch(request: Request): Promise<Response>
   location: { origin: string }
@@ -75,5 +82,14 @@ if (inServiceWorker(globalThis)) {
       const cache = await scope.caches.open(SHELL_CACHE_NAME)
       await forgetShellDocuments(cache, message)
     })())
+  })
+  // Web Push from the host: the agent needs the person while the app is closed (ADR 0046).
+  scope.addEventListener('push', (event) => {
+    const notice = noticeFromPush(event.data as { json(): unknown; text(): string } | null)
+    event.waitUntil(scope.registration.showNotification(notice.title, notice.options))
+  })
+  scope.addEventListener('notificationclick', (event) => {
+    event.notification?.close()
+    event.waitUntil(openNoticeTarget(event.notification?.data?.url ?? '/dashboard', scope.location.origin, scope.clients))
   })
 }

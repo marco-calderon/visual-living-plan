@@ -12,6 +12,12 @@ export const SETTINGS_SECTIONS = [
     keywords: 'mcp server connector connect agent claude code codex cursor vs code gemini windsurf oauth sign out signed in command line cli terminal skills',
   },
   {
+    id: 'notifications',
+    group: 'Preferences',
+    label: 'Notifications',
+    keywords: 'push notify alert alerts web app pwa install home screen review reply phone iphone android',
+  },
+  {
     id: 'account',
     group: 'Preferences',
     label: 'Account',

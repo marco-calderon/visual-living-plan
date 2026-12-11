@@ -8,6 +8,7 @@ import {
   ackEvents,
   actorAllows,
   agentHello,
+  bearerMatches,
   agentSeenAt,
   closePlan,
   markAgentSeen,
@@ -47,6 +48,8 @@ import {
   type PlanSql,
 } from './planRoom'
 import type { UserMutationKind } from '../offlineSync'
+import { pushNoticesFor, type PushTrigger } from './pushNotices'
+import { pushToAccount } from './pushStore'
 import type { ExecutionAction } from '../execution'
 
 /** Socket tags. An agent socket is a CLI command waiting on the plan. A page socket reads it. */
@@ -140,6 +143,35 @@ export class PlanObject extends DurableObject {
     this.publishPages([{ event: 'agent', data: presence }])
     await this.savePresence(presence)
     await this.armAlarm(except)
+  }
+
+  /**
+   * Tells the plan's owner, through Web Push, that the agent needs them or answered them
+   * ([ADR 0046](../../docs/architecture/decisions/0046-web-push.md)). Skipped while a page has the
+   * plan open: that page already shows the change. Runs after the response, and never fails a write.
+   */
+  private notifyOwner(trigger: PushTrigger, outbound: Outbound[]): void {
+    const sql = this.sql()
+    const planId = planIdOf(sql)
+    const db = (this.env as unknown as { DB?: D1Database }).DB
+    if (!planId || !db) return
+    const pageOpen = this.ctx
+      .getWebSockets()
+      .some((socket) => !this.ctx.getTags(socket).includes(AGENT_TAG) && socket.readyState === OPEN)
+    if (pageOpen) return
+    const notices = pushNoticesFor({ planId, title: planView(sql).title, trigger, outbound })
+    if (!notices.length) return
+    this.ctx.waitUntil(
+      (async () => {
+        try {
+          const owner = await db.prepare('SELECT user_id FROM plans WHERE id = ?').bind(planId).first<{ user_id: string | null }>()
+          if (!owner?.user_id) return
+          for (const notice of notices) await pushToAccount(db, owner.user_id, notice)
+        } catch {
+          // Best effort. The page shows the change when it opens.
+        }
+      })(),
+    )
   }
 
   async webSocketClose(socket: WebSocket, code: number, reason: string): Promise<void> {
@@ -237,6 +269,8 @@ export class PlanObject extends DurableObject {
         const result = initPlan(sql, body)
         // A tab already open on the plan follows a new review round.
         this.publish(result.outbound)
+        // `review --cloud` from the agent: the owner hears the plan is ready while no page is open.
+        this.notifyOwner('review', result.outbound)
         await this.armAlarm()
         return Response.json({ revision: result.revision })
       })
@@ -324,7 +358,7 @@ export class PlanObject extends DurableObject {
         if (!actorAllows(actorOf(request), authorizationOf(request), sql, 'upload') && !actorAllows(actorOf(request), authorizationOf(request), sql, 'submit')) {
           return text(401, 'Sign in required')
         }
-        return this.userWrite(request, sql, 'mode', (body) => updateMode(sql, body))
+        return this.userWrite(request, sql, 'mode', (body) => updateMode(sql, body), 'review')
       })
       .put('/api/execution', async ({ request }) => {
         if (!actorAllows(actorOf(request), authorizationOf(request), sql, 'upload')) return text(401, 'Sign in required')
@@ -403,10 +437,13 @@ export class PlanObject extends DurableObject {
     sql: PlanSql,
     kind: UserMutationKind,
     apply: (body: unknown) => { outbound: Outbound[]; body: unknown },
+    push?: PushTrigger,
   ): Promise<Response> {
     const body = await readJson(request)
     const result = commitUserMutation(sql, { kind, key: idempotencyKey(request), body }, apply)
     this.publish(result.outbound)
+    // Only the agent, with the plan bearer, notifies. The person knows what they did.
+    if (push && result.status < 300 && bearerMatches(sql, request.headers.get('authorization'))) this.notifyOwner(push, result.outbound)
     return Response.json(result.body, { status: result.status })
   }
 
@@ -418,12 +455,17 @@ export class PlanObject extends DurableObject {
       return text(401, 'Sign in required')
     }
     const kind: UserMutationKind = action === 'reply' ? 'reply' : action === 'address' ? 'address' : 'addressing'
-    return this.userWrite(request, sql, kind, (body) =>
-      action === 'reply'
-        ? replyToComment(sql, commentId, body)
-        : action === 'address'
-          ? addressComment(sql, commentId, body)
-          : markCommentAddressing(sql, commentId),
+    return this.userWrite(
+      request,
+      sql,
+      kind,
+      (body) =>
+        action === 'reply'
+          ? replyToComment(sql, commentId, body)
+          : action === 'address'
+            ? addressComment(sql, commentId, body)
+            : markCommentAddressing(sql, commentId),
+      action === 'reply' ? 'reply' : action === 'address' ? 'addressed' : undefined,
     )
   }
 }
