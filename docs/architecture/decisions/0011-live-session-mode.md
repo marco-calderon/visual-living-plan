@@ -15,7 +15,7 @@ The session mode is `watch`, `comment`, or `review`. Changing it broadcasts a `m
 
 - `watch` is the status page. The selector is off and the review bar is hidden.
 - `comment` arms the selector. Sending a comment does not leave this mode.
-- `review` shows the verdict bar and arms the selector. A decision stores the verdict and sets the session back to `watch`. [ADR 0013](0013-iterate-keeps-review.md) keeps Iterate in review.
+- `review` shows the verdict bar. The selector starts off, and the Comment button arms it for that page. A decision stores the verdict and sets the session back to `watch`. [ADR 0013](0013-iterate-keeps-review.md) keeps Iterate in review.
 
 `serve` on an existing session does not overwrite comment or review. `live-plan mode` and `review` are what change it. `review` still exits 0, 1, or 2, and it does not close the hosted plan. `close` still drops the plan. `--no-registry` is still one process. Approve and deny exit with the page. Iterate leaves that process running ([ADR 0013](0013-iterate-keeps-review.md)).
 
