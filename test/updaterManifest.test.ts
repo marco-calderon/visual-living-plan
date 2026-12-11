@@ -29,7 +29,7 @@ test('the app reads latest.json from the newest GitHub release and binds the sig
 
 test('only the release workflow makes update packages, so a build without the key still works', () => {
   assert.notEqual(tauriConfig.bundle.createUpdaterArtifacts, true)
-  assert.match(workflow, /createUpdaterArtifacts":true/)
+  assert.match(workflow, /createUpdaterArtifacts"?: ?true/)
 })
 
 test('every Mac build the workflow makes has an update target', () => {
