@@ -1,3 +1,4 @@
+import { Circle, CircleCheck } from 'lucide-react'
 import { useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
 import type { PlanComment } from '../src/types.ts'
@@ -9,6 +10,7 @@ import { Button } from './ui/button.tsx'
 import { isSendShortcut, SendShortcut } from './ui/Kbd.tsx'
 import { Message, MessageContent, MessageFooter } from './ui/Message.tsx'
 import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle } from './ui/Popover.tsx'
+import { Textarea } from './ui/Textarea.tsx'
 
 export type CommentPopoverProps = {
   open: boolean
@@ -32,7 +34,12 @@ type CommentStatusProps = {
 
 function CommentStatus({ comment, onAddress }: CommentStatusProps) {
   if (comment.addressedAt) {
-    return <span className="plan-comment-status is-addressed">Addressed</span>
+    return (
+      <span className="plan-comment-status is-addressed">
+        <CircleCheck size={14} strokeWidth={2.25} aria-hidden="true" />
+        Addressed
+      </span>
+    )
   }
   if (comment.addressingAt) {
     return (
@@ -44,6 +51,7 @@ function CommentStatus({ comment, onAddress }: CommentStatusProps) {
   }
   return (
     <span className="plan-comment-status is-pending">
+      <Circle size={14} strokeWidth={2.25} aria-hidden="true" />
       Pending
       <button type="button" className="plan-comment-address" onClick={onAddress}>
         Mark addressed
@@ -136,8 +144,7 @@ export function CommentPopover({
           </div>
         ) : null}
         <form className="plan-comment-form" onSubmit={(event) => void submit(event)}>
-          <textarea
-            className="plan-comment-input"
+          <Textarea
             value={draft}
             rows={3}
             placeholder="Message for the agent"
