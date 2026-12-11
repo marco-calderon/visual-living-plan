@@ -1,5 +1,25 @@
 # Changelog — 2026-12-11
 
+## 2.37.2
+
+**PR:** pending
+
+**Bump:** patch
+
+### Summary
+
+Pushing to the `releases` branch now publishes a release by itself: the GitHub release, the npm package, and the Mac app.
+
+### Improvements
+
+- A push to `releases` (for example `git push origin main:releases`, or a merged pull request into `releases`) runs the tests, then publishes GitHub release `vX.Y.Z` for package.json's version at that commit, titled "Living Plan X.Y.Z", with this changelog's section for the version as its text.
+- The same run publishes to npm and builds, signs, and attaches the Mac app and its update files, as a release published by hand does.
+- A commit that already has its tag is not released again. A version already released from another commit stops the run with a message to bump the version.
+
+### Notes
+
+Modelled on Decision Deck's Auto release workflow. The npm publish stays in `publish.yml`, so the trusted publisher on npm needs no change. Publishing a release by hand on GitHub still works. The shell cache name is 2.37.2.
+
 ## 2.37.1
 
 **PR:** [#213](https://github.com/marco-calderon/visual-living-plan/pull/213)
