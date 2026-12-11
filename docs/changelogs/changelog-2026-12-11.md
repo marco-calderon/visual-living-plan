@@ -1,5 +1,23 @@
 # Changelog — 2026-12-11
 
+## 2.38.1
+
+**PR:** (link once known)
+
+**Bump:** patch
+
+### Summary
+
+The browser tab icon now has a dark version too: with the system in dark mode, tabs show the Cycle mark in light gray on a near-black circle.
+
+### Improvements
+
+- A new `favicon.svg` tab icon switches between the white tile and a `#1c1c1c` tile with a `#f5f5f5` mark through `prefers-color-scheme`. Pages list it last, sized `any`, so Chrome, Edge, and Firefox use it. Browsers that don't read SVG icons keep the PNG and ICO icons.
+
+### Notes
+
+Installed web app icons stay light: the web app manifest has no dark variant, and iOS does not take a dark home screen icon from web apps. `bun run icons` writes the SVG with the other icons. The shell cache name is 2.38.1.
+
 ## 2.38.0
 
 **PR:** [#215](https://github.com/marco-calderon/visual-living-plan/pull/215)

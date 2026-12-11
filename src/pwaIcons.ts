@@ -26,8 +26,10 @@ export const APPLE_TOUCH_ICON = '/icons/apple-touch-icon-180x180.png'
 export const FAVICON_ICO = '/icons/favicon.ico'
 export const FAVICON_32 = '/icons/pwa-32x32.png'
 export const FAVICON_16 = '/icons/pwa-16x16.png'
+/** Tab icon with a dark version: the SVG switches colors with prefers-color-scheme. */
+export const FAVICON_SVG = '/icons/favicon.svg'
 
-const ICON_FILE = /^[a-z0-9-]+\.(png|ico)$/
+const ICON_FILE = /^[a-z0-9-]+\.(png|ico|svg)$/
 
 /** The file name under `/icons/`, or undefined for any other path. */
 export function pwaIconName(pathname: string): string | undefined {
@@ -49,5 +51,7 @@ export const pwaIconHead = [
   `<link rel="icon" href="${FAVICON_ICO}" sizes="48x48" />`,
   `<link rel="icon" type="image/png" href="${FAVICON_32}" sizes="32x32" />`,
   `<link rel="icon" type="image/png" href="${FAVICON_16}" sizes="16x16" />`,
+  // Last, and sized `any`, so browsers that read SVG icons pick it and follow the system theme.
+  `<link rel="icon" type="image/svg+xml" href="${FAVICON_SVG}" sizes="any" />`,
   `<link rel="apple-touch-icon" href="${APPLE_TOUCH_ICON}" />`,
 ].join('\n  ')
