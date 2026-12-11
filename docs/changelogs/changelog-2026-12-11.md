@@ -16,7 +16,7 @@ The Mac app has a dark mode icon. On macOS 26 and later, with the icon style set
 
 ### Notes
 
-macOS 13 to 15 keep the current light icon from the `.icns`. The desktop build now runs on GitHub's macOS 26 runner for Xcode 26, and stops if the app comes out without the compiled icon. `bun run desktop:icons` writes the new icon with the others. The shell cache name is 2.38.0.
+macOS 13 to 15 keep the current light icon from the `.icns`. The desktop build now runs on GitHub's macOS 26 runner with Xcode 26.4.1 (actool in 26.5 and 26.6 crashes on Icon Composer icons), and stops if the app comes out without the compiled icon. `bun run desktop:icons` writes the new icon with the others. The shell cache name is 2.38.0.
 
 ## 2.37.2
 

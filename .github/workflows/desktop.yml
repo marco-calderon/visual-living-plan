@@ -49,6 +49,11 @@ jobs:
     # actool, which compiles src-tauri/icons/AppIcon.icon (the light and dark icon) into Assets.car.
     runs-on: macos-26
     timeout-minutes: 45
+    env:
+      # actool in Xcode 26.5 and 26.6 (the runner's default) crashes on any Icon Composer icon
+      # (selectCatalogIconComposerItemsFromCollection: attempt to insert nil object). 26.4.1 compiles it.
+      # Move to a newer Xcode once Apple fixes that.
+      DEVELOPER_DIR: /Applications/Xcode_26.4.1.app/Contents/Developer
     permissions:
       contents: write
     outputs:
