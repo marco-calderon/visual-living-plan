@@ -56,6 +56,8 @@ live-plan check "$(npm root -g)/visual-living-plan/examples/rate-limit.plan.md"
 
 The name is not on the registry until it is published. From a checkout, `npm publish --access public` packs the built CLI and uploads it. A GitHub release runs the same publish through `.github/workflows/publish.yml`, after a trusted publisher for `visual-living-plan` is configured on npm.
 
+To release, bump the version (with its changelog in `docs/changelogs/`), merge to `main`, then push `main` to the `releases` branch: `git push origin main:releases`, or merge a pull request into `releases`. After the tests pass, `publish.yml` publishes GitHub release `vX.Y.Z` for package.json's version, with that version's changelog section as its text, then publishes to npm and builds the Mac app for it. A commit that already has its tag is not released again, and a version already released from another commit stops the run. Publishing a release by hand on GitHub still works the same way.
+
 ### Desktop app
 
 Living Plan also runs as a Mac app, built with [Tauri](https://tauri.app) in `src-tauri/`. It opens the dashboard in its own window, and plans open from there. It needs no Bun, npm, or CLI install: the app ships the CLI and the Bun runtime, and starts the plan service when none is running. When agents already started one, the app uses it, whatever its version. The service keeps running after the app quits, as it does after `live-plan dashboard`. Pages on the service stay in the app, a plan opened from the **Plans** menu gets its own window, and other links open in your browser. It runs on macOS 13 or later, on Apple silicon and Intel. Linux and Windows builds come later.

@@ -2,7 +2,8 @@ name: Desktop
 
 # Builds the Living Plan desktop app (src-tauri) for macOS, Apple silicon and Intel.
 # Runs on pull requests that touch the app, by hand, and on a published release, where the
-# .dmg files are attached to that release. Builds are signed ad hoc, not notarized. See ADR 0036.
+# .dmg files are attached to that release. publish.yml calls it (workflow_call, input `tag`) for a
+# release it made from a push to the `releases` branch, which does not start this workflow itself. Builds are signed ad hoc, not notarized. See ADR 0036.
 #
 # On a release, when the TAURI_SIGNING_PRIVATE_KEY secret is set, each build also makes a signed
 # update package, and the update-manifest job attaches latest.json, which installed apps read to
@@ -23,9 +24,19 @@ on:
   workflow_dispatch:
   release:
     types: [published]
+  workflow_call:
+    inputs:
+      tag:
+        description: Tag of a published release in this repository, such as v1.2.3
+        required: true
+        type: string
 
 permissions:
   contents: read
+
+env:
+  # The release to attach the app to. Empty on pull requests and by hand.
+  RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name }}
 
 concurrency:
   group: desktop-${{ github.workflow }}-${{ github.ref }}
@@ -82,7 +93,7 @@ jobs:
       - name: Updater signing
         id: updater
         env:
-          RELEASE: ${{ github.event_name == 'release' }}
+          RELEASE: ${{ env.RELEASE_TAG != '' }}
           HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
         run: |
           pubkey=$(jq -r '.plugins.updater.pubkey // ""' src-tauri/tauri.conf.json)
@@ -126,10 +137,10 @@ jobs:
           retention-days: 14
 
       - name: Attach the .dmg to the release
-        if: github.event_name == 'release'
+        if: env.RELEASE_TAG != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.event.release.tag_name }}" src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg --clobber
+        run: gh release upload "$RELEASE_TAG" src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg --clobber
 
       # Living.Plan_<version>_<arch>.app.tar.gz and its .sig, named so both builds fit on the release.
       - name: Name the update package
@@ -148,13 +159,13 @@ jobs:
         if: steps.updater.outputs.enabled == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.event.release.tag_name }}" "$RUNNER_TEMP"/updater/* --clobber
+        run: gh release upload "$RELEASE_TAG" "$RUNNER_TEMP"/updater/* --clobber
 
   # Written once both builds have attached their packages, so latest.json never names a missing one.
   update-manifest:
     name: Update manifest
     needs: build
-    if: github.event_name == 'release' && needs.build.outputs.updater == 'true'
+    if: (inputs.tag != '' || github.event_name == 'release') && needs.build.outputs.updater == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -174,11 +185,14 @@ jobs:
 
       - name: Write latest.json
         env:
-          RELEASE_NOTES: ${{ github.event.release.body }}
-          BASE_URL: https://github.com/${{ github.repository }}/releases/download/${{ github.event.release.tag_name }}
-        run: bun scripts/updater-manifest.ts manifest --dir updater --base-url "$BASE_URL" --out latest.json
+          GH_TOKEN: ${{ github.token }}
+          BASE_URL: https://github.com/${{ github.repository }}/releases/download/${{ env.RELEASE_TAG }}
+        run: |
+          RELEASE_NOTES="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body)"
+          export RELEASE_NOTES
+          bun scripts/updater-manifest.ts manifest --dir updater --base-url "$BASE_URL" --out latest.json
 
       - name: Attach latest.json to the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.event.release.tag_name }}" latest.json --clobber
+        run: gh release upload "$RELEASE_TAG" latest.json --clobber
