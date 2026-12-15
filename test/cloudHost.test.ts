@@ -785,3 +785,42 @@ test('account login --token without a value or with --headless is a usage error'
   assert.match(both.stderr, /--headless/)
   await rm(home, { recursive: true, force: true })
 })
+
+test('the dashboard query reads only this account’s versions, through the index', async () => {
+  const db = new Database(':memory:')
+  db.exec(`CREATE TABLE plans (
+    id TEXT PRIMARY KEY, user_id TEXT, token TEXT, title TEXT NOT NULL, mode TEXT NOT NULL, status TEXT NOT NULL,
+    plan_path TEXT, started_at INTEGER NOT NULL, ended_at INTEGER, heartbeat_at INTEGER NOT NULL, meta TEXT NOT NULL
+  )`)
+  db.exec('CREATE INDEX plans_user_idx ON plans (user_id)')
+  const store = d1Of(db)
+  await ensurePlanVersions(store)
+  const now = Date.UTC(2026, 11, 15, 12, 0, 0)
+  const insert = db.query(
+    `INSERT INTO plans (id, user_id, token, title, mode, status, plan_path, started_at, ended_at, heartbeat_at, meta)
+     VALUES (?, ?, 'token', ?, 'watch', 'running', NULL, ?, NULL, ?, '{}')`,
+  )
+  insert.run('mine-old', 'user-1', 'Old', now, now)
+  insert.run('mine-new', 'user-1', 'New', now + 1, now + 1)
+  insert.run('mine-empty', 'user-1', 'Empty', now + 2, now + 2)
+  insert.run('theirs', 'user-2', 'Theirs', now, now)
+  for (const [planId, userId, count] of [['mine-old', 'user-1', 3], ['mine-new', 'user-1', 1], ['theirs', 'user-2', 5]] as const) {
+    for (let index = 1; index <= count; index += 1) {
+      await publishPlanVersion(store, { planId, userId, title: `${planId} v${index}`, source: `# ${planId} ${index}\n`, now: now + index })
+    }
+  }
+
+  const listed = await store.prepare(LATEST_PLAN_VERSION_SQL).bind('user-1').all<HostedPlanRow>()
+  assert.deepEqual(
+    (listed.results ?? []).map((row) => [row.id, row.version_seq ?? null, row.version_title ?? null]),
+    [
+      ['mine-empty', null, null],
+      ['mine-new', 1, 'mine-new v1'],
+      ['mine-old', 3, 'mine-old v3'],
+    ],
+  )
+
+  // D1 bills every scanned row. This query polls every few seconds, so it must never scan plan_versions.
+  const plan = db.query(`EXPLAIN QUERY PLAN ${LATEST_PLAN_VERSION_SQL}`).all('user-1') as { detail: string }[]
+  assert.ok(plan.every((step) => !/^SCAN plan_versions\b/.test(step.detail)), plan.map((step) => step.detail).join('\n'))
+})
