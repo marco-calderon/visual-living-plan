@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { agentSlotsFull, allows } from '../src/host/access.ts'
 import { sessionFromToken } from '../src/host/auth.ts'
 import { mergeAccountSettings, readAccountSettings, saveAccountSettings } from '../src/host/accountSettings.ts'
-import { NO_PROGRESS, hostedDashboard, hostedProgress, saveHostedProgress } from '../src/host/hostedDashboard.ts'
+import { BACKFILL_RETRY_MS, NO_PROGRESS, backfillDue, hostedDashboard, hostedProgress, saveBackfillFailure, saveHostedProgress } from '../src/host/hostedDashboard.ts'
 import { LATEST_PLAN_VERSION_SQL, PLAN_VERSION_LIMIT, ensurePlanVersions, publishPlanVersion, readPlanVersion } from '../src/host/planVersions.ts'
 import type { HostedPlanRow } from '../src/host/hostedDashboard.ts'
 import {
@@ -823,4 +823,23 @@ test('the dashboard query reads only this account’s versions, through the inde
   // D1 bills every scanned row. This query polls every few seconds, so it must never scan plan_versions.
   const plan = db.query(`EXPLAIN QUERY PLAN ${LATEST_PLAN_VERSION_SQL}`).all('user-1') as { detail: string }[]
   assert.ok(plan.every((step) => !/^SCAN plan_versions\b/.test(step.detail)), plan.map((step) => step.detail).join('\n'))
+})
+
+test('a failed dashboard backfill is saved on the row and skipped for an hour', async () => {
+  const db = new Database(':memory:')
+  db.exec(`CREATE TABLE plans (id TEXT PRIMARY KEY, user_id TEXT, meta TEXT NOT NULL DEFAULT '{}')`)
+  db.query(`INSERT INTO plans (id, user_id, meta) VALUES ('gone', 'user-1', ?)`).run(JSON.stringify({ tier: 'pro' }))
+  const store = d1Of(db)
+  const now = Date.UTC(2026, 11, 16, 0, 0, 0)
+
+  assert.equal(backfillDue('{}', 'versionBackfillFailedAt', now), true)
+  const meta = await saveBackfillFailure(store, 'gone', 'versionBackfillFailedAt', now)
+  const saved = JSON.parse(String(meta)) as Record<string, unknown>
+  assert.equal(saved.tier, 'pro')
+  assert.equal(saved.versionBackfillFailedAt, now)
+
+  assert.equal(backfillDue(meta, 'versionBackfillFailedAt', now + 1000), false)
+  // Each kind of backfill keeps its own failure.
+  assert.equal(backfillDue(meta, 'progressBackfillFailedAt', now + 1000), true)
+  assert.equal(backfillDue(meta, 'versionBackfillFailedAt', now + BACKFILL_RETRY_MS), true)
 })

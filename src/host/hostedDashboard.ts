@@ -142,3 +142,33 @@ function originHost(origin: string): string {
     return ''
   }
 }
+
+/** A dashboard backfill that failed is tried again after this long, not on every refresh. */
+export const BACKFILL_RETRY_MS = 60 * 60_000
+
+export type BackfillKey = 'versionBackfillFailedAt' | 'progressBackfillFailedAt'
+
+/** False while a failed backfill of this kind is newer than `BACKFILL_RETRY_MS`. */
+export function backfillDue(meta: string | null | undefined, key: BackfillKey, now = Date.now()): boolean {
+  let failedAt = Number.NaN
+  try {
+    const value = JSON.parse(meta || '{}') as Record<string, unknown> | null
+    failedAt = Number(value?.[key])
+  } catch {
+    // No failure saved.
+  }
+  return !Number.isFinite(failedAt) || now - failedAt >= BACKFILL_RETRY_MS
+}
+
+/** Save a failed backfill on the plan row, so the next refreshes skip it. Best effort. */
+export async function saveBackfillFailure(db: D1Database, planId: string, key: BackfillKey, now = Date.now()): Promise<string | null> {
+  try {
+    const row = await db
+      .prepare(`UPDATE plans SET meta = json_set(COALESCE(meta, '{}'), '$.${key}', ?) WHERE id = ? RETURNING meta`)
+      .bind(now, planId)
+      .first<{ meta: string }>()
+    return row?.meta ?? null
+  } catch {
+    return null
+  }
+}
