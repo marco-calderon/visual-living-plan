@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, isRedirect, redirect, useNavigate } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { dashboardPollInterval } from "../dashboardPoll";
 import { openQuestions, planActivity, type DashboardPeriod, type DashboardSummary } from "../dashboard.ts";
 import {
   agentLine,
@@ -62,7 +63,6 @@ type DashboardBody = {
 /** enter: the first rows rise in. swap: the table's header and rows fade in place. quiet: polls repaint without motion. */
 type Shift = "enter" | "swap" | "quiet";
 
-const DASHBOARD_POLL_MS = 4000;
 
 type DashboardResult = { body: DashboardBody; savedAt: number; offline: boolean };
 
@@ -128,12 +128,18 @@ function DashboardPage() {
   );
   const queryClient = useQueryClient();
 
-  // Polls every 4 s while the tab is visible and online. React Query pauses the interval while the
-  // tab is hidden and refreshes once when it is shown again. A failed refresh keeps the last rows.
+  // Refreshes every 30 s, and only while this window has focus and is online: each refresh reads
+  // D1, which bills every row. Focus coming back refreshes once. A failed refresh keeps the last rows.
+  const [focused, setFocused] = useState(() =>
+    typeof document === "undefined" ? true : document.hasFocus(),
+  );
   const dashboard = useQuery({
     queryKey: dashboardKey(period),
     queryFn: () => readDashboard(period),
-    refetchInterval: () => (navigator.onLine ? DASHBOARD_POLL_MS : false),
+    refetchInterval: () => dashboardPollInterval({ online: navigator.onLine, focused }),
+    // The focus listener below refreshes when this window comes back, so a tab switch does not
+    // refresh a second time.
+    refetchOnWindowFocus: false,
     // The query reads this device's copy itself when the network is down.
     networkMode: "always",
     // A new period keeps the last numbers on screen, dimmed, until its own arrive.
@@ -161,6 +167,22 @@ function DashboardPage() {
       cancelled = true;
     };
   }, [period, queryClient]);
+
+  useEffect(() => {
+    function onFocus() {
+      setFocused(true);
+      void queryClient.refetchQueries({ queryKey: ["account-dashboard"], type: "active" });
+    }
+    function onBlur() {
+      setFocused(false);
+    }
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [queryClient]);
 
   useEffect(() => {
     function onOnline() {
