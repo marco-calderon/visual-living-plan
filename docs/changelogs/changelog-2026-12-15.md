@@ -13,7 +13,6 @@ The hosted dashboard no longer burns through the D1 free tier. Each refresh now 
 ### Bugs fixed
 
 - The hosted dashboard refreshes every 4 seconds, and each refresh scanned the whole `plan_versions` table to find each plan's latest version. D1 bills every scanned row, so one open dashboard tab could pass the free plan's 5 million rows read per day. The latest version is now looked up per plan through the `(plan_id, seq)` index.
-
 - A plan whose dashboard backfill fails (its saved version or progress could not be read) is retried after an hour instead of on every refresh.
 
 ### Improvements
