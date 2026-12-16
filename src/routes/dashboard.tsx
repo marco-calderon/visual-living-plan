@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, isRedirect, redirect, useNavigate } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { DASHBOARD_IDLE_MS, dashboardActive, dashboardPollInterval, refreshOnReturn } from "../dashboardPoll";
 import { openQuestions, planActivity, type DashboardPeriod, type DashboardSummary } from "../dashboard.ts";
 import {
   agentLine,
@@ -62,7 +63,6 @@ type DashboardBody = {
 /** enter: the first rows rise in. swap: the table's header and rows fade in place. quiet: polls repaint without motion. */
 type Shift = "enter" | "swap" | "quiet";
 
-const DASHBOARD_POLL_MS = 4000;
 
 type DashboardResult = { body: DashboardBody; savedAt: number; offline: boolean };
 
@@ -128,12 +128,20 @@ function DashboardPage() {
   );
   const queryClient = useQueryClient();
 
-  // Polls every 4 s while the tab is visible and online. React Query pauses the interval while the
-  // tab is hidden and refreshes once when it is shown again. A failed refresh keeps the last rows.
+  // Refreshes once a minute, and only while this window has focus, was used in the last few
+  // minutes and is online: each refresh reads D1, which bills every row. Coming back refreshes once
+  // when the rows are a minute old. Nothing reads in the background. A failed refresh keeps the last rows.
+  const [active, setActive] = useState(() =>
+    typeof document === "undefined" ? true : document.hasFocus(),
+  );
   const dashboard = useQuery({
     queryKey: dashboardKey(period),
     queryFn: () => readDashboard(period),
-    refetchInterval: () => (navigator.onLine ? DASHBOARD_POLL_MS : false),
+    refetchInterval: () => dashboardPollInterval({ online: navigator.onLine, active }),
+    // The activity listener below refreshes when someone comes back. A tab switch or a reconnect
+    // in an unattended window reads nothing.
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     // The query reads this device's copy itself when the network is down.
     networkMode: "always",
     // A new period keeps the last numbers on screen, dimmed, until its own arrive.
@@ -161,6 +169,39 @@ function DashboardPage() {
       cancelled = true;
     };
   }, [period, queryClient]);
+
+  // Read in the handlers without re-adding the listeners on every refresh.
+  const activity = useRef({ active, lastActivityAt: Date.now(), dataUpdatedAt: 0 });
+  activity.current.active = active;
+  activity.current.dataUpdatedAt = dashboard.dataUpdatedAt;
+  useEffect(() => {
+    function used() {
+      if (!document.hasFocus()) return;
+      const now = Date.now();
+      activity.current.lastActivityAt = now;
+      if (activity.current.active) return;
+      setActive(true);
+      if (navigator.onLine && refreshOnReturn(activity.current.dataUpdatedAt, now)) {
+        void queryClient.refetchQueries({ queryKey: ["account-dashboard"], type: "active" });
+      }
+    }
+    function away() {
+      setActive(false);
+    }
+    function checkIdle() {
+      const now = Date.now();
+      if (!dashboardActive({ focused: document.hasFocus(), lastActivityAt: activity.current.lastActivityAt, now })) away();
+    }
+    const events = ["focus", "pointerdown", "pointermove", "keydown", "wheel"] as const;
+    for (const name of events) window.addEventListener(name, used, { passive: true });
+    window.addEventListener("blur", away);
+    const idleTimer = window.setInterval(checkIdle, DASHBOARD_IDLE_MS / 5);
+    return () => {
+      for (const name of events) window.removeEventListener(name, used);
+      window.removeEventListener("blur", away);
+      window.clearInterval(idleTimer);
+    };
+  }, [queryClient]);
 
   useEffect(() => {
     function onOnline() {

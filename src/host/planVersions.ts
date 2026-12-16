@@ -2,15 +2,14 @@
 export const PLAN_VERSION_LIMIT = 10
 
 /** Latest saved document for each plan. A missing table is created before this runs. */
+// The latest version is looked up per plan through (plan_id, seq), so D1 reads about two index
+// rows per plan of this account. A GROUP BY over plan_versions would scan every account's versions
+// on each dashboard poll, and D1 bills each scanned row.
 export const LATEST_PLAN_VERSION_SQL = `SELECT p.id, p.title, p.mode, p.ended_at, p.started_at, p.meta,
        v.seq AS version_seq, v.title AS version_title, v.created_at AS version_at
 FROM plans p
-LEFT JOIN (
-  SELECT plan_id, MAX(seq) AS seq
-  FROM plan_versions
-  GROUP BY plan_id
-) latest ON latest.plan_id = p.id
-LEFT JOIN plan_versions v ON v.plan_id = latest.plan_id AND v.seq = latest.seq
+LEFT JOIN plan_versions v ON v.plan_id = p.id
+  AND v.seq = (SELECT MAX(seq) FROM plan_versions WHERE plan_id = p.id)
 WHERE p.user_id = ?
 ORDER BY p.started_at DESC`
 

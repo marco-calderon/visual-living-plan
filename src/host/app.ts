@@ -7,7 +7,7 @@ import { readAccountUsage } from './accountUsage'
 import { accountSearch } from './accountSearch'
 import { createAuth, createCliSession, sessionFromToken, type AuthSession } from './auth'
 import { listLinkedAccounts } from './linkedAccounts'
-import { NO_PROGRESS, hostedAgentPresence, hostedDashboard, hostedProgress, saveHostedProgress, type HostedPlanRow } from './hostedDashboard'
+import { NO_PROGRESS, backfillDue, saveBackfillFailure, hostedAgentPresence, hostedDashboard, hostedProgress, saveHostedProgress, type HostedPlanRow } from './hostedDashboard'
 import { LATEST_PLAN_VERSION_SQL, ensurePlanVersions, listPlanVersions, publishPlanVersion, readPlanVersion, storageAfterPublish } from './planVersions'
 import { formatBytes } from '../formatBytes'
 import { rehydrateRequest } from './rehydrateRequest'
@@ -271,14 +271,18 @@ async function backfillHostedPlans(env: HostEnv, userId: string, rows: HostedPla
   const filled: HostedPlanRow[] = []
   for (const source of rows) {
     let row = source
-    if (row.version_seq == null) {
+    // A backfill that fails is saved on the row and skipped for an hour, so a plan whose object
+    // cannot answer does not cost a Durable Object request and a D1 write on every refresh.
+    if (row.version_seq == null && backfillDue(row.meta, 'versionBackfillFailedAt')) {
       const version = await rememberPlanVersion(env, userId, row.id, row.title).catch(() => null)
       if (version) row = { ...row, version_seq: version.seq, version_title: version.title, version_at: version.createdAt }
+      else row = { ...row, meta: (await saveBackfillFailure(env.DB, row.id, 'versionBackfillFailedAt')) ?? row.meta }
     }
     // A plan last written before progress was saved is measured once here, then kept on its row.
-    if (!hostedProgress(row.meta)) {
+    if (!hostedProgress(row.meta) && backfillDue(row.meta, 'progressBackfillFailedAt')) {
       const progress = await syncPlanProgress(env, row.id)
       if (progress) row = { ...row, meta: JSON.stringify({ ...parseMeta(row.meta), ...progress }) }
+      else row = { ...row, meta: (await saveBackfillFailure(env.DB, row.id, 'progressBackfillFailedAt')) ?? row.meta }
     }
     filled.push(row)
   }
