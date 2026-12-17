@@ -203,6 +203,9 @@ html {
   min-height: 100%;
   max-width: 100%;
   overflow-x: clip;
+  /* iOS Safari enlarges text in boxes wider than the screen, such as a table that scrolls sideways. Keep every size as written. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 body {
   margin: 0;
