@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { readFile } from 'node:fs/promises'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import test from 'node:test'
@@ -23,7 +24,6 @@ function control(source: string, label: string): string {
 
 test('a row shows one More actions button and no Open button', () => {
   const source = html({
-    fileUrl: '/archive/abc',
     planId: 'abc',
     title: 'Rate limiting rollout',
     showVersions: true,
@@ -35,11 +35,17 @@ test('a row shows one More actions button and no Open button', () => {
   assert.match(more, /aria-haspopup="menu"/)
   assert.match(more, /lucide-ellipsis|lucide-more-horizontal/)
 
-  // The title opens the plan. Plan file, Versions, and Delete live in the menu.
+  // The title opens the plan. Versions and Delete live in the menu.
   assert.doesNotMatch(source, /aria-label="Open"/)
-  assert.doesNotMatch(source, /aria-label="Plan file"/)
   assert.doesNotMatch(source, /aria-label="Versions"/)
   assert.equal(source.match(/class="[^"]*\bplan-action\b[^"]*"/g)?.length, 1)
+})
+
+test('neither dashboard offers the plan file in a row menu', async () => {
+  for (const path of ['../src/routes/PlanRowActions.tsx', '../src/dashboardClientScript.ts']) {
+    const source = await readFile(new URL(path, import.meta.url), 'utf8')
+    assert.doesNotMatch(source, /Plan file|\/archive\//, path)
+  }
 })
 
 test('a row with no actions renders nothing', () => {
