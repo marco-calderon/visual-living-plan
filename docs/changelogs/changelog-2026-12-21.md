@@ -1,6 +1,6 @@
 # Changelog — 2026-12-21
 
-## 2.38.5
+## 2.38.6
 
 **PR:** [#221](https://github.com/marco-calderon/visual-living-plan/pull/221)
 
