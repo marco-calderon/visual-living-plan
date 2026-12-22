@@ -16,10 +16,10 @@ A plan is one .plan.md file: YAML frontmatter, then markdown with MDX components
 
 - Start with frontmatter: \`title\` and a one-sentence \`summary\`.
 - Lay the work out as \`<phase>\` components. Mark one \`status="active"\` at a time, and each \`done\` or \`failed\` as it finishes.
-- Include exactly one \`<workflow>\` component. It is the execution path; check_plan fails without it.
+- Include exactly one \`<workflow>\` component. It is the execution path; serve_plan refuses a plan without it.
 - Add an interaction (\`<choice>\`, \`<form>\`, \`<questions>\`, \`<approve>\`) only when you need the answer before you continue. Give each a stable \`id\`.
 - Entries are MDX components, never \`{% tags %}\` and never a fence named after an entry type.
-- Call check_plan before serve_plan, and fix what it reports.
+- serve_plan checks the plan first. When it refuses one, fix what it reports and call it again.
 
 The reference follows, then a complete example plan.
 `
