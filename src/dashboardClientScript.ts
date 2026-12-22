@@ -5,6 +5,7 @@ import {
   emptyPlansText,
   filesText,
   outcomeLabel,
+  planGroups,
   planPlace,
   progressDetail,
   questionsText,
@@ -51,6 +52,7 @@ export function dashboardClientScript(apiPath: string): string {
       const startedText = (${startedText.toString()});
       const statusSegments = (${statusSegments.toString()});
       const outcomeLabel = (${outcomeLabel.toString()});
+      const planGroups = (${planGroups.toString()});
       const planPlace = (${planPlace.toString()});
       const progressDetail = (${progressDetail.toString()});
       const questionsText = (${questionsText.toString()});
@@ -640,10 +642,12 @@ export function dashboardClientScript(apiPath: string): string {
         const plans = Array.isArray(payload.plans) ? payload.plans : [];
         paintSummary(summary, reveal);
         const shown = visiblePlans(plans);
+        // The caption counts the period's plans, like the Plans card. The earlier group has its own count.
+        const inPeriod = (rows) => rows.filter((plan) => !plan.earlier).length;
         // Same text as dashboardStatusLine and plansCountText in src/dashboardFormat.ts.
         const range = summary.from ? rangeText(summary.from, summary.to) : '';
         status.textContent = (summary.label || 'Period') + (range ? ' · ' + range : '');
-        plansCount.textContent = filter === 'all' ? String(plans.length) : shown.length + ' of ' + plans.length;
+        plansCount.textContent = filter === 'all' ? String(inPeriod(plans)) : inPeriod(shown) + ' of ' + inPeriod(plans);
         // The columns resize to fit the new rows, so the header fades with them rather than jump.
         if (fade) {
           for (const animation of headRow.getAnimations()) animation.cancel();
@@ -658,14 +662,10 @@ export function dashboardClientScript(apiPath: string): string {
           setBodies([bodyOf([row])]);
           return;
         }
-        // Open plans first, then finished runs, each under its heading when both are shown.
-        const open = shown.filter((plan) => plan.status === 'running');
-        const finished = shown.filter((plan) => plan.status !== 'running');
-        const groups = open.length && finished.length ? [['Open', open], ['Finished', finished]] : [['', shown]];
         let index = 0;
-        setBodies(groups.map((group) => {
-          const rowList = group[0] ? [groupRow(group[0], group[1].length)] : [];
-          for (const record of group[1]) {
+        setBodies(planGroups(shown).map((group) => {
+          const rowList = group.label ? [groupRow(group.label, group.plans.length)] : [];
+          for (const record of group.plans) {
             const row = renderRow(record);
             if (reveal || fade) row.classList.add('enter');
             if (reveal) row.style.animationDelay = Math.min(index, 8) * 30 + 'ms';

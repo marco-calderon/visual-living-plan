@@ -2,7 +2,7 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 import { createFileRoute, isRedirect, redirect, useNavigate } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { DASHBOARD_IDLE_MS, dashboardActive, dashboardPollInterval, refreshOnReturn } from "../dashboardPoll";
-import { openQuestions, planActivity, type DashboardPeriod, type DashboardSummary } from "../dashboard.ts";
+import { openQuestions, planActivity, type DashboardPeriod, type DashboardRow, type DashboardSummary } from "../dashboard.ts";
 import {
   agentLine,
   completionLabel,
@@ -13,6 +13,7 @@ import {
   formatDuration,
   formatWhen,
   outcomeLabel,
+  planGroups,
   plansCountText,
   progressDetail,
   questionsText,
@@ -28,7 +29,6 @@ import { ACTIVITY_GLYPH_SVG, dashboardOverviewCss, OVERVIEW_CARDS, progressTone 
 import { Button } from "../../client/ui/button.tsx";
 import { HostBar } from "../HostBar.tsx";
 import { loadAccount, type AccountPayload } from "../planFns.ts";
-import type { PlanRecord } from "../processRecord.ts";
 import { PlanRowActions } from "./PlanRowActions.tsx";
 import { DashboardSearch } from "./DashboardSearch.tsx";
 import { dashboardLoadingCss, ROW_SKELETON_WIDTHS } from "../dashboardLoading.ts";
@@ -53,7 +53,7 @@ const PERIOD_PHRASE: Record<DashboardPeriod, string> = { day: "today", week: "th
 
 type DashboardSearch = { period?: DashboardPeriod };
 
-type DashboardPlan = PlanRecord & { historyUrl?: string };
+type DashboardPlan = DashboardRow & { historyUrl?: string };
 
 type DashboardBody = {
   summary: DashboardSummary;
@@ -303,16 +303,9 @@ function DashboardPage() {
     : offlineAt
       ? `Offline · updated ${formatWhen(offlineAt)}`
       : error || (payload ? dashboardStatusLine(payload.summary) : "Loading plans…");
-  // Open plans first, then finished runs, each under its heading when both are shown.
-  const openPlans = shown.filter((plan) => plan.status === "running");
-  const finishedPlans = shown.filter((plan) => plan.status !== "running");
-  const groups: Array<{ label: string; plans: DashboardPlan[] }> =
-    openPlans.length && finishedPlans.length
-      ? [
-          { label: "Open", plans: openPlans },
-          { label: "Finished", plans: finishedPlans },
-        ]
-      : [{ label: "", plans: shown }];
+  const groups = planGroups(shown);
+  // The caption counts the period's plans, like the Plans card. The earlier group has its own count.
+  const inPeriod = (rows: DashboardPlan[]) => rows.filter((plan) => !plan.earlier).length;
 
   return (
     <>
@@ -386,7 +379,7 @@ function DashboardPage() {
               <table>
                 <caption>
                   Plans
-                  {payload ? <span className="caption-count">{plansCountText(shown.length, plans.length, filter)}</span> : null}
+                  {payload ? <span className="caption-count">{plansCountText(inPeriod(shown), inPeriod(plans), filter)}</span> : null}
                 </caption>
                 {/* Keyed by filter so each filter in a quick run fades its own rows in. */}
                 <thead key={`head-${filter}`}>
