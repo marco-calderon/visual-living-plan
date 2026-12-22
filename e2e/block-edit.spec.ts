@@ -6,8 +6,8 @@ import { useOwnPlanServer } from './fixtures/ownServer.ts'
 // Edits and applies the plan, and keeps drafts. Its own server keeps them off the shared plan.
 useOwnPlanServer(9486)
 
-/** The plan's first block sits right under the fixed toolbar: 60px bar and 16px of room. */
-const PLAN_TOP = 76
+/** The plan's first block sits right under the fixed bars: the 60px toolbar, 52px for the Plan and Workflow bar, and 16px of room. */
+const PLAN_TOP = 128
 
 const intro = (page: Page) => page.locator('[data-plan-rendered] > p[data-plan-block]').first()
 const choice = (page: Page) => page.locator('[data-plan-rendered] [data-entry="choice"]').first()

@@ -16,6 +16,8 @@ type JumpState = {
 }
 
 let scrollGeneration = 0
+/** Where the reader left the Plan tab. */
+let planScrollY = 0
 
 function decodeToken(value: string): string {
   const raw = value.replace(/^#/, '')
@@ -42,7 +44,13 @@ function findPlanTarget(token: string): HTMLElement | null {
   return null
 }
 
+/**
+ * The tabs share the window's scroll. Workflow opens at its top, and Plan opens where the reader left it.
+ * A jump or Back sets its own position after this.
+ */
 function activateTab(target: string): void {
+  const previous = currentTab()
+  if (previous === 'plan' && target !== 'plan') planScrollY = window.scrollY
   window.dispatchEvent(new CustomEvent('living-plan-activate-tab', { detail: { tab: target } }))
   document.querySelectorAll('[data-tab-target]').forEach((node) => {
     node.setAttribute('aria-selected', node.getAttribute('data-tab-target') === target ? 'true' : 'false')
@@ -50,6 +58,10 @@ function activateTab(target: string): void {
   document.querySelectorAll('[data-tab-panel]').forEach((panel) => {
     if (panel instanceof HTMLElement) panel.hidden = panel.getAttribute('data-tab-panel') !== target
   })
+  if (previous !== target) {
+    scrollGeneration += 1
+    window.scrollTo({ left: 0, top: target === 'plan' ? planScrollY : 0, behavior: 'instant' })
+  }
   const win = window as PlanWindow
   if (target !== 'workflow') win.livingPlanPendingWorkflowFocus = null
   if (target === 'workflow') requestAnimationFrame(() => window.dispatchEvent(new Event('resize')))
@@ -72,7 +84,7 @@ function updateTocCurrent(): void {
       links.find((link) => link.getAttribute('data-toc') === 'workflow') ||
       null
   } else if (tab === 'plan') {
-    const line = window.scrollY + 96
+    const line = window.scrollY + 148
     for (const link of links) {
       if (link.getAttribute('data-toc') !== 'section') continue
       const section = findPlanTarget(link.getAttribute('data-toc-target') || '')

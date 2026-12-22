@@ -8,8 +8,8 @@
 
 .plan-editor-bar {
   position: sticky;
-  /* Below the app's title bar, which is sticky too. */
-  top: calc(var(--titlebar-offset, 3.75rem) + var(--space-xs));
+  /* Below the app's title bar and the Plan and Workflow bar. */
+  top: calc(var(--titlebar-offset, 3.75rem) + var(--view-bar-space, 0px) + var(--space-xs));
   /* Above the block handles, below the app's title bar. */
   z-index: 7;
   display: flex;

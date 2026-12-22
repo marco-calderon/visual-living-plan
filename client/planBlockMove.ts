@@ -362,7 +362,7 @@ export function bindBlockMove(options: BlockMoveActions): BlockMoveBinding {
     // Level with the block's first line: a phase's padding puts its title below the hairline.
     const lineHeight = Number.parseFloat(style.lineHeight)
     const centre = Number.isFinite(lineHeight) ? Math.max(0, (lineHeight - height) / 2) : 0
-    const titleBar = document.querySelector('header.titlebar')?.getBoundingClientRect().bottom ?? 0
+    const titleBar = (document.querySelector('.view-bar') ?? document.querySelector('header.titlebar'))?.getBoundingClientRect().bottom ?? 0
     // In the gutter left of the block when there is room, over its top-left corner when there is not.
     // The docked contents list ends 20px left of the plan column, so the grip keeps 2px from each.
     const roomLeft = rect.left >= width + 2 * GRIP_GAP
@@ -550,7 +550,7 @@ export function bindBlockMove(options: BlockMoveActions): BlockMoveBinding {
   }
   const edgeScroll = () => {
     if (!drag?.moved) return
-    const titleBar = document.querySelector('header.titlebar')?.getBoundingClientRect().bottom ?? 0
+    const titleBar = (document.querySelector('.view-bar') ?? document.querySelector('header.titlebar'))?.getBoundingClientRect().bottom ?? 0
     const by = drag.y < titleBar + SCROLL_EDGE ? -SCROLL_STEP : drag.y > window.innerHeight - SCROLL_EDGE ? SCROLL_STEP : 0
     if (by !== 0) {
       window.scrollBy(0, by)

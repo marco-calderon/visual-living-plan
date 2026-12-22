@@ -57,7 +57,7 @@ test('the status chip opens a card; the title sits on the solid bar', () => {
   const cardAt = bar.indexOf('data-plan-card')
 
   assert.match(html, /--titlebar-offset:\s*3\.75rem;/)
-  assert.match(html, /\.shell\s*\{[^}]*padding-top:\s*calc\(var\(--titlebar-offset\) \+ var\(--space-md\)\);/)
+  assert.match(html, /\.shell\s*\{[^}]*padding-top:\s*calc\(var\(--titlebar-offset\) \+ var\(--view-bar-space\) \+ var\(--space-md\)\);/)
   assert.match(html, /\.titlebar\s*\{[^}]*height:\s*var\(--titlebar-offset\);/)
   assert.match(html, /\.titlebar\s*\{[^}]*background:\s*var\(--surface\);/)
   assert.match(html, /\.titlebar\s*\{[^}]*border-bottom:\s*1px solid var\(--hairline\);/)
@@ -94,8 +94,12 @@ test('the status chip opens a card; the title sits on the solid bar', () => {
   assert.match(html, /\.brand\s*\{[^}]*text-overflow:\s*ellipsis;/)
   assert.match(html, /@media \(max-width: 640px\)\s*\{[^}]*\.plan-status-chip \{[^}]*\}\s*\.plan-status-chip-label \{ display: none; \}/)
   assert.match(bar, /<p class="lede">POS-30 in review\.<\/p>/)
-  assert.match(bar, /aria-label="Plan"/)
-  assert.match(bar, /aria-label="Workflow"/)
+  // Plan and Workflow are in their own bar under the title bar.
+  assert.doesNotMatch(bar, /data-tab-target="(?:plan|workflow)"/)
+  const views = html.slice(html.indexOf('<div class="view-bar"'), html.indexOf('<div class="shell">'))
+  assert.match(views, /role="tab" data-tab-target="plan" aria-selected="true">.*Plan<\/button>/)
+  assert.match(views, /role="tab" data-tab-target="workflow" aria-selected="false">.*Workflow<\/button>/)
+  assert.match(html, /\.view-bar\s*\{[^}]*-webkit-backdrop-filter:\s*blur/)
   assert.match(bar, /aria-label="Settings"/)
   assert.match(bar, /data-processes-toggle/)
   assert.doesNotMatch(bar, />Plan</)
@@ -272,7 +276,7 @@ test('a hosted plan page keeps its fixed bar, so the column starts right below i
   assert.doesNotMatch(shell, /\{hostToolbarCss\}/)
   const planCss = readFileSync(new URL('../src/planPage.css', import.meta.url), 'utf8')
   assert.match(planCss, /\.titlebar\s*\{\s*position:\s*fixed;/)
-  assert.match(planCss, /\.shell\s*\{[^}]*padding-top:\s*calc\(var\(--titlebar-offset\) \+ var\(--space-md\)\);/)
+  assert.match(planCss, /\.shell\s*\{[^}]*padding-top:\s*calc\(var\(--titlebar-offset\) \+ var\(--view-bar-space\) \+ var\(--space-md\)\);/)
 })
 
 test('menu entries keep the icon and text on one centered line', () => {

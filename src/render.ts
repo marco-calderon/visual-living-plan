@@ -440,13 +440,25 @@ function clientScript(
     }
   });
 
+  let scrollGeneration = 0;
+  // Where the reader left the Plan tab.
+  let planScrollY = 0;
+
+  // The tabs share the window's scroll. Workflow and Settings open at their top, and Plan opens where the
+  // reader left it. A jump or Back sets its own position after this.
   function activateTab(target) {
+    const previous = document.querySelector('[data-tab-target][aria-selected="true"]')?.getAttribute('data-tab-target') || 'plan';
+    if (previous === 'plan' && target !== 'plan') planScrollY = window.scrollY;
     document.querySelectorAll('[data-tab-target]').forEach((node) => {
       node.setAttribute('aria-selected', node.getAttribute('data-tab-target') === target ? 'true' : 'false');
     });
     document.querySelectorAll('[data-tab-panel]').forEach((panel) => {
       panel.hidden = panel.getAttribute('data-tab-panel') !== target;
     });
+    if (previous !== target) {
+      scrollGeneration += 1;
+      window.scrollTo({ left: 0, top: target === 'plan' ? planScrollY : 0, behavior: 'instant' });
+    }
     try { localStorage.setItem('living-plan-tab', target || 'plan'); } catch {}
     if (target !== 'workflow') window.livingPlanPendingWorkflowFocus = null;
     if (target === 'workflow') {
@@ -475,7 +487,6 @@ function clientScript(
 
   try { history.scrollRestoration = 'manual'; } catch {}
 
-  let scrollGeneration = 0;
   let jumpDepth = 0;
 
   function decodeToken(value) {
@@ -687,7 +698,7 @@ function clientScript(
         || links.find((link) => link.getAttribute('data-toc') === 'workflow')
         || null;
     } else if (tab === 'plan') {
-      const line = window.scrollY + 96;
+      const line = window.scrollY + 148;
       for (const link of links) {
         if (link.getAttribute('data-toc') !== 'section') continue;
         const section = findPlanTarget(link.getAttribute('data-toc-target') || '');
@@ -1348,8 +1359,8 @@ const TAB_ICONS = {
   settings: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg>',
 } as const
 
-function tabButton(target: keyof typeof TAB_ICONS, label: string, selected: boolean): string {
-  return `<button type="button" class="tab-btn" role="tab" data-tab-target="${target}" aria-selected="${selected ? 'true' : 'false'}" aria-label="${label}">${TAB_ICONS[target]}</button>`
+function viewTab(target: 'plan' | 'workflow', label: string, selected: boolean): string {
+  return `<button type="button" class="view-tab" role="tab" data-tab-target="${target}" aria-selected="${selected ? 'true' : 'false'}">${TAB_ICONS[target]}${label}</button>`
 }
 
 export function renderPlanPage(options: {
@@ -1515,14 +1526,16 @@ export function renderPlanPage(options: {
     <div class="chrome-tools">
       <p class="offline-state" data-offline-state hidden></p>
       ${desktopModeSwitchHtml('local')}
-      <div class="tabs" role="tablist" aria-label="Living Plan views">
-        ${tabButton('plan', 'Plan', true)}
-        ${tabButton('workflow', 'Workflow', false)}
-        ${tabButton('settings', 'Settings', false)}
+      <div class="tabs" role="tablist" aria-label="Plan settings">
+        <button type="button" class="tab-btn" role="tab" data-tab-target="settings" aria-selected="false" aria-label="Settings">${TAB_ICONS.settings}</button>
       </div>
       ${processesPanelMarkup(selfId)}
     </div>
   </header>
+  <div class="view-bar" role="tablist" aria-label="Living Plan views">
+    ${viewTab('plan', 'Plan', true)}
+    ${viewTab('workflow', 'Workflow', false)}
+  </div>
   ${tocHtml}
   <div class="shell">
     <section class="tab-panel${locked ? ' plan-locked' : ''}" data-tab-panel="plan" role="tabpanel">

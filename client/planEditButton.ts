@@ -329,7 +329,7 @@ function selecting(): boolean {
 }
 
 /** The line, from the top of the window, that the contents list marks the current section by (src/bindPlanChrome.ts). */
-const READING_LINE = 96
+const READING_LINE = 148
 
 /** The first top-level block that reaches below the reading line, for E with nothing focused. */
 function blockAtReadingLine(): HTMLElement | null {
@@ -614,7 +614,7 @@ export function bindBlockEditButton(options: BlockEditActions): BlockEditBinding
     // Beside the block's first line (a phase's padding puts its title below the hairline), in the
     // gutter right of the column when there is room, over the block's corner when there is not.
     const padTop = Number.parseFloat(getComputedStyle(block).paddingTop) || 0
-    const titleBar = document.querySelector('header.titlebar')?.getBoundingClientRect().bottom ?? 0
+    const titleBar = (document.querySelector('.view-bar') ?? document.querySelector('header.titlebar'))?.getBoundingClientRect().bottom ?? 0
     const roomRight = window.innerWidth - rect.right >= width + 24
     const left = roomRight ? rect.right + 12 : Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8))
     const firstLine = roomRight ? rect.top + padTop : rect.top + padTop - height - 4

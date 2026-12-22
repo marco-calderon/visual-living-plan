@@ -81,3 +81,22 @@ test('a bare section link stays on the page, and the canvas can ask the plan to 
   assert.equal(await page.evaluate(() => document.querySelector('.plan-ref-focus')?.id), 'plan-design')
   await page.close()
 })
+
+test('the Workflow tab opens at its top, and the Plan tab opens where the reader left it', async () => {
+  await open()
+  const scrollY = () => page.evaluate(() => window.scrollY)
+  // Taller than the window, so a kept scroll position would show.
+  await page.evaluate(() => {
+    const panel = document.querySelector<HTMLElement>('[data-tab-panel="workflow"]')
+    if (panel) panel.style.height = '2000px'
+    window.scrollTo(0, 700)
+  })
+  await page.evaluate(() => document.querySelector<HTMLElement>('[data-tab-target="workflow"]')?.click())
+  assert.equal(await tab(), 'workflow')
+  assert.equal(await scrollY(), 0)
+  await page.evaluate(() => window.scrollTo(0, 300))
+  await page.evaluate(() => document.querySelector<HTMLElement>('[data-tab-target="plan"]')?.click())
+  assert.equal(await tab(), 'plan')
+  assert.equal(await scrollY(), 700)
+  await page.close()
+})
