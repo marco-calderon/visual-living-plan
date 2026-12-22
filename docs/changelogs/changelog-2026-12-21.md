@@ -19,6 +19,25 @@ Agents have less to manage when they ask for a review: the MCP tool `set_mode` h
 
 An agent with an older live-plan skill keeps working: a round number it sends is ignored. A `set_mode` call with `comment` is refused with the two valid modes. Run `bun run skills:install` to refresh a local copy of the skill. Restart the plan service to get the new tool on this computer.
 
+## 2.38.6
+
+**PR:** [#221](https://github.com/marco-calderon/visual-living-plan/pull/221)
+
+**Bump:** patch
+
+### Summary
+
+The top bar shows your account as your initials in a colored circle instead of your name or email.
+
+### Improvements
+
+- The account button on the dashboard, account, and plan pages is now a circle with your initials, at every screen width. Its color is generated from your name, so it is the same on every page and device. Before, only plan pages on a phone showed initials.
+- The account menu starts with your name, or your email when the account has no name.
+
+### Notes
+
+No migration or registry restart needed.
+
 ## 2.38.5
 
 **PR:** [#220](https://github.com/marco-calderon/visual-living-plan/pull/220)

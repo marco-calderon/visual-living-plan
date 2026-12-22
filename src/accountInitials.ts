@@ -1,5 +1,5 @@
 /**
- * One or two letters for an account, shown in place of its name where the toolbar is narrow.
+ * One or two letters for an account, shown in the toolbar in place of its name.
  * "Ada Lovelace" is "AL", "ada@example.com" is "A", and an empty label is "?".
  */
 export function accountInitials(label: string): string {
@@ -15,4 +15,16 @@ export function accountInitials(label: string): string {
 function firstLetter(word: string): string {
   const letter = [...word].find((char) => /\p{L}|\p{N}/u.test(char))
   return letter ? letter.toLocaleUpperCase() : '?'
+}
+
+/**
+ * The avatar's fill, generated from the account's name: the same name gets the same hue on every page
+ * and device. Lightness and chroma are fixed, so white initials stay above 4.5:1 on any hue.
+ */
+export function accountColor(label: string): string {
+  let hash = 0x811c9dc5
+  for (const char of label.trim().toLowerCase()) {
+    hash = Math.imul(hash ^ (char.codePointAt(0) ?? 0), 0x01000193)
+  }
+  return `oklch(0.52 0.13 ${(hash >>> 0) % 360})`
 }
