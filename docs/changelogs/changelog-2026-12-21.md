@@ -2,7 +2,7 @@
 
 ## 2.38.5
 
-**PR:** #TBD
+**PR:** [#221](https://github.com/marco-calderon/visual-living-plan/pull/221)
 
 **Bump:** patch
 
