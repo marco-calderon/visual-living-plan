@@ -189,7 +189,8 @@ Flat by default. Hairline border, no shadow, on documentation cards. Level 2 sha
 - **add-block**: full-width dashed hairline button, muted *+ Add a block*, after the plan's last block, with 32px under it.
 - **text-input**: canvas fill, hairline border, 8px radius, 36px height. Focus ring is 2px `#0094fc` and appears on `:focus-visible` with no delay.
 - **badge-success**, **badge-new**, **badge-beta** as specified, pill shaped.
-- Tabs: underline segmented tabs or black pill tabs. Plan/Workflow/Settings can be pill tabs.
+- **view-bar**: Plan and Workflow, in a 44px full pill that floats 8px under the title bar, centered. Canvas at 65% with a 16px background blur, hairline border, level 2 shadow. Each tab is a 36px pill with a 16px icon and its label; the selected one is the black pill. Page content starts below it and scrolls under it. Solid canvas under reduced transparency; hidden in print and behind a maximized diagram.
+- Tabs: underline segmented tabs or black pill tabs. Settings on the local page is an icon pill in the title bar.
 
 ## Do
 

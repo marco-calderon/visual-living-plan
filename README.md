@@ -118,7 +118,7 @@ npm run wait -- fail-mode --url <printed-plan-url>
 
 ### Workflow canvas
 
-The page has **Plan** and **Workflow** tabs. The Workflow tab draws the required `workflow` block, which is the execution path, before the agent starts the run. Select a step to jump to the matching section in the plan. A plan with no workflow block yet shows the sample retry loop from `examples/execution-graph.json` until that block is present.
+The page has **Plan** and **Workflow** tabs, in a floating bar under the title bar. The Workflow tab draws the required `workflow` block, which is the execution path, before the agent starts the run. Select a step to jump to the matching section in the plan. A plan with no workflow block yet shows the sample retry loop from `examples/execution-graph.json` until that block is present.
 
 While execution is active, Plan forms/gates are disabled. The same Workflow tab then overlays the live [React Flow](https://reactflow.dev) graph the agent pushes. Node ids that match the plan keep their plan reference.
 

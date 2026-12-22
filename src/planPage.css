@@ -103,6 +103,8 @@
   --handle-border: #ffffff;
   --minimap-idle: #a1a1aa;
   --titlebar-offset: 3.75rem;
+  /* The Plan and Workflow bar under the title bar: an 8px gap and its 44px height. */
+  --view-bar-space: 52px;
   --page-column: 720px;
   --chip-badge-ink: #14201b;
   --swatch-edge: rgba(0, 0, 0, 0.12);
@@ -237,7 +239,7 @@ body.layout-full { --page-column: 100%; }
   position: relative;
   z-index: 1;
   overflow-x: clip;
-  padding-top: calc(var(--titlebar-offset) + var(--space-md));
+  padding-top: calc(var(--titlebar-offset) + var(--view-bar-space) + var(--space-md));
 }
 body.has-review-bar .shell {
   padding-bottom: 14rem;
@@ -1375,6 +1377,68 @@ html.js .plan-card[data-closed] {
   outline-offset: 2px;
 }
 .tab-panel[hidden] { display: none !important; }
+/* Plan and Workflow, floating over the page under the title bar. Below the contents drawer (z-index 7). */
+.view-bar {
+  position: fixed;
+  z-index: 5;
+  top: calc(var(--titlebar-offset) + var(--space-xs));
+  left: 50%;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 44px;
+  padding: 3px;
+  border: 1px solid var(--hairline);
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--canvas) 65%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  backdrop-filter: blur(16px) saturate(180%);
+  box-shadow: var(--shadow);
+}
+.view-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  height: 36px;
+  padding: 0 var(--space-md);
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--slate);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.view-tab svg { display: block; flex: none; width: 16px; height: 16px; }
+.view-tab[aria-selected="true"] {
+  background: var(--tab-active-bg);
+  color: var(--tab-active-fg);
+}
+@media (hover: hover) {
+  .view-tab[aria-selected="false"]:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+}
+.view-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-transparency: reduce) {
+  .view-bar {
+    background: var(--canvas);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+/* A maximized diagram fills the page and has its own controls at the top. */
+body.mermaid-maximized .view-bar { display: none; }
+@media print {
+  .view-bar { display: none; }
+}
 /* On a phone the live plan's versions menu shrinks to its 36px history icon, beside the account's
    avatar. A saved version keeps "Version N", since nothing else on that page says which version it is. */
 .titlebar .titlebar-action-icon { display: none; }
@@ -1403,7 +1467,7 @@ html.js .plan-card[data-closed] {
 
 .block {
   scroll-margin: 1.25rem;
-  scroll-margin-top: calc(var(--titlebar-offset) + var(--space-md));
+  scroll-margin-top: calc(var(--titlebar-offset) + var(--view-bar-space) + var(--space-md));
   background: var(--surface);
   border: 1px solid var(--hairline);
   border-radius: 16px;
@@ -2046,10 +2110,10 @@ textarea { min-height: 88px; resize: vertical; }
   0%, 100% { opacity: 0.55; }
   50% { opacity: 1; }
 }
-:is(.btn, .plan-btn, .logo-btn, .plan-status-chip, .tab-btn, .choice-option, .workflow-step, .theme-swatch, .settings-accordion-trigger, .mermaid-control, .processes-toggle) {
+:is(.btn, .plan-btn, .logo-btn, .plan-status-chip, .tab-btn, .view-tab, .choice-option, .workflow-step, .theme-swatch, .settings-accordion-trigger, .mermaid-control, .processes-toggle) {
   transition: transform 160ms var(--ease-out), background-color 150ms ease, border-color 150ms ease, color 150ms ease;
 }
-:is(.btn, .plan-btn, .logo-btn, .plan-status-chip, .tab-btn, .choice-option, .workflow-step, .theme-swatch, .settings-accordion-trigger, .mermaid-control, .processes-toggle):active:not(:disabled) {
+:is(.btn, .plan-btn, .logo-btn, .plan-status-chip, .tab-btn, .view-tab, .choice-option, .workflow-step, .theme-swatch, .settings-accordion-trigger, .mermaid-control, .processes-toggle):active:not(:disabled) {
   transform: scale(0.97);
 }
 
@@ -2071,10 +2135,10 @@ textarea { min-height: 88px; resize: vertical; }
     transition: opacity 150ms var(--ease-out);
   }
   .plan-toc { transition: none; }
-  :is(.btn, .plan-btn, .logo-btn, .plan-status-chip, .tab-btn, .choice-option, .workflow-step, .theme-swatch, .diffs-theme-option, .settings-accordion-trigger, .mermaid-control, .processes-toggle) {
+  :is(.btn, .plan-btn, .logo-btn, .plan-status-chip, .tab-btn, .view-tab, .choice-option, .workflow-step, .theme-swatch, .diffs-theme-option, .settings-accordion-trigger, .mermaid-control, .processes-toggle) {
     transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
   }
-  :is(.btn, .plan-btn, .logo-btn, .plan-status-chip, .tab-btn, .choice-option, .workflow-step, .theme-swatch, .diffs-theme-option, .settings-accordion-trigger, .mermaid-control, .processes-toggle):active {
+  :is(.btn, .plan-btn, .logo-btn, .plan-status-chip, .tab-btn, .view-tab, .choice-option, .workflow-step, .theme-swatch, .diffs-theme-option, .settings-accordion-trigger, .mermaid-control, .processes-toggle):active {
     transform: none;
   }
   .plan-switch,

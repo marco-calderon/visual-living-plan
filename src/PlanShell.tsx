@@ -65,6 +65,7 @@ export function PlanShell({
   const tocHtml = renderPlanTocHtml(buildPlanToc(source))
   const versionsLabel = version ? `Version ${version}` : 'Live'
 
+  // Tab clicks arrive here too: bindPlanChrome handles them, and reads the scroll before the panels change.
   useEffect(() => {
     const onTab = (event: Event) => {
       const next = (event as CustomEvent<{ tab?: string }>).detail?.tab
@@ -178,30 +179,6 @@ export function PlanShell({
           <p className="offline-state" data-offline-state="" hidden />
           {/* With an account menu, the menu carries the Local and Cloud switch. */}
           {accountLabel ? null : <DesktopModeSwitch host={host} />}
-          <div className="tabs" role="tablist" aria-label="Living Plan views">
-            <button
-              type="button"
-              className="tab-btn"
-              role="tab"
-              data-tab-target="plan"
-              aria-selected={tab === 'plan'}
-              aria-label="Plan"
-              onClick={() => setTab('plan')}
-            >
-              <FileText size={16} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className="tab-btn"
-              role="tab"
-              data-tab-target="workflow"
-              aria-selected={tab === 'workflow'}
-              aria-label="Workflow"
-              onClick={() => setTab('workflow')}
-            >
-              <Workflow size={16} aria-hidden="true" />
-            </button>
-          </div>
           {cloudPlanId ? (
             <div
               className="plan-versions-menu"
@@ -238,6 +215,16 @@ export function PlanShell({
           )}
         </div>
       </header>
+      <div className="view-bar" role="tablist" aria-label="Living Plan views">
+        <button type="button" className="view-tab" role="tab" data-tab-target="plan" aria-selected={tab === 'plan'}>
+          <FileText size={16} aria-hidden="true" />
+          Plan
+        </button>
+        <button type="button" className="view-tab" role="tab" data-tab-target="workflow" aria-selected={tab === 'workflow'}>
+          <Workflow size={16} aria-hidden="true" />
+          Workflow
+        </button>
+      </div>
       <div dangerouslySetInnerHTML={{ __html: tocHtml }} />
       <div className="shell">
         <section className={executionActive ? 'tab-panel plan-locked' : 'tab-panel'} data-tab-panel="plan" role="tabpanel">
