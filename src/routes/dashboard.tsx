@@ -53,7 +53,7 @@ const PERIOD_PHRASE: Record<DashboardPeriod, string> = { day: "today", week: "th
 
 type DashboardSearch = { period?: DashboardPeriod };
 
-type DashboardPlan = PlanRecord & { fileUrl?: string; historyUrl?: string };
+type DashboardPlan = PlanRecord & { historyUrl?: string };
 
 type DashboardBody = {
   summary: DashboardSummary;
@@ -642,8 +642,6 @@ function PlanRow({ plan, offline, onDelete }: { plan: DashboardPlan; offline: bo
   const running = plan.status === "running";
   const ratio = Math.max(0, Math.min(100, Number(plan.completionRatio) || 0));
   const openUrl = running ? safeHttpUrl(plan.url) : "";
-  const fileUrl =
-    plan.storedPath && plan.id ? plan.fileUrl || `/archive/${encodeURIComponent(plan.id)}` : "";
   const asking = openQuestions(plan);
   const seen = agentSeenAgo(plan.agentSeenAt);
   const verdict = outcomeLabel(plan.outcome);
@@ -700,7 +698,6 @@ function PlanRow({ plan, offline, onDelete }: { plan: DashboardPlan; offline: bo
       </td>
       <td className="plan-actions-cell">
         <PlanRowActions
-          fileUrl={fileUrl}
           title={plan.title || "Untitled plan"}
           offline={offline}
           planId={plan.id}

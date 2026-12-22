@@ -1,4 +1,4 @@
-import { FileText, MoreHorizontal, Trash2 } from 'lucide-react'
+import { MoreHorizontal, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { PlanVersionsSubmenu } from '../../client/chrome/PlanVersionsMenu.tsx'
 import {
@@ -16,14 +16,12 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLinkItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../../client/ui/dropdown-menu.tsx'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../../client/ui/tooltip.tsx'
 
 type PlanRowActionsProps = {
-  fileUrl?: string
   offline?: boolean
   planId?: string
   /** Named in the delete confirmation. */
@@ -88,7 +86,7 @@ function DeleteDialog({
   )
 }
 
-function MoreMenu({ fileUrl, offline, planId, title, showVersions, onDelete }: PlanRowActionsProps) {
+function MoreMenu({ offline, planId, title, showVersions, onDelete }: PlanRowActionsProps) {
   const [open, setOpen] = useState(false)
   const [confirming, setConfirming] = useState(false)
   return (
@@ -103,27 +101,10 @@ function MoreMenu({ fileUrl, offline, planId, title, showVersions, onDelete }: P
           <TooltipContent>{MORE_LABEL}</TooltipContent>
         </Tooltip>
         <DropdownMenuContent>
-          {fileUrl ? (
-            offline ? (
-              <DropdownMenuItem disabled title="Needs a connection">
-                <span className="plan-menu-label">
-                  <FileText size={16} aria-hidden="true" />
-                  Plan file
-                </span>
-              </DropdownMenuItem>
-            ) : (
-              <DropdownMenuLinkItem href={fileUrl}>
-                <span className="plan-menu-label">
-                  <FileText size={16} aria-hidden="true" />
-                  Plan file
-                </span>
-              </DropdownMenuLinkItem>
-            )
-          ) : null}
           {showVersions && planId ? <PlanVersionsSubmenu planId={planId} /> : null}
           {onDelete ? (
             <>
-              {fileUrl || (showVersions && planId) ? <DropdownMenuSeparator /> : null}
+              {showVersions && planId ? <DropdownMenuSeparator /> : null}
               <DropdownMenuItem className="plan-menu-danger" disabled={offline} onClick={() => setConfirming(true)}>
                 <span className="plan-menu-label">
                   <Trash2 size={16} aria-hidden="true" />
@@ -155,10 +136,10 @@ function MoreMenuMount(props: PlanRowActionsProps) {
   )
 }
 
-/** One dashboard row's actions: a menu with the plan file, versions, and Delete. The plan title opens the plan. */
+/** One dashboard row's actions: a menu with versions and Delete. The plan title opens the plan. */
 export function PlanRowActions(props: PlanRowActionsProps) {
-  const { fileUrl, planId, showVersions = false, onDelete } = props
-  if (!fileUrl && !(showVersions && planId) && !onDelete) return null
+  const { planId, showVersions = false, onDelete } = props
+  if (!(showVersions && planId) && !onDelete) return null
   return (
     <TooltipProvider>
       <div className="plan-actions">

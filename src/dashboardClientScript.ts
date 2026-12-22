@@ -391,7 +391,6 @@ export function dashboardClientScript(apiPath: string): string {
 
       // Lucide paths: file-text, trash-2. "more" adds three dots.
       const iconPaths = {
-        file: ['M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z', 'M14 2v4a2 2 0 0 0 2 2h4', 'M10 9H8', 'M16 13H8', 'M16 17H8'],
         trash: ['M3 6h18', 'M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6', 'M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2', 'M10 11v6', 'M14 11v6'],
         more: [],
       };
@@ -423,17 +422,6 @@ export function dashboardClientScript(apiPath: string): string {
       function showMenu(trigger, record) {
         const popup = text('div', 'plan-menu-popup plan-row-menu');
         popup.setAttribute('role', 'menu');
-        if (record.storedPath && record.id) {
-          const item = document.createElement('a');
-          item.className = 'plan-menu-item';
-          item.setAttribute('role', 'menuitem');
-          item.href = record.fileUrl || ('/archive/' + encodeURIComponent(record.id));
-          item.append(menuLabel('Plan file', 'file'));
-          popup.append(item);
-          const line = text('div', 'plan-menu-separator');
-          line.setAttribute('role', 'separator');
-          popup.append(line);
-        }
         const remove = text('button', 'plan-menu-item plan-menu-danger');
         remove.type = 'button';
         remove.setAttribute('role', 'menuitem');
