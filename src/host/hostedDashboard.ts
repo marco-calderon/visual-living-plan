@@ -8,6 +8,8 @@ export type HostedPlanRow = {
   mode: string
   ended_at: number | null
   started_at: number
+  /** When the plan was last registered, published, answered, or moved forward by its run. */
+  heartbeat_at?: number | null
   version_seq: number | null
   version_title: string | null
   version_at: number | null
@@ -40,12 +42,15 @@ export function hostedProgress(meta: string | null | undefined): ProgressFields 
   return { ...NO_PROGRESS, ...progress }
 }
 
-/** Save progress into `plans.meta` beside the other keys, the same fields the local store keeps. */
-export async function saveHostedProgress(db: D1Database, planId: string, progress: ProgressFields): Promise<void> {
+/**
+ * Save progress into `plans.meta` beside the other keys, the same fields the local store keeps.
+ * `usedAt` is set when a write to the plan caused this, so the dashboard counts the plan as used then.
+ */
+export async function saveHostedProgress(db: D1Database, planId: string, progress: ProgressFields, usedAt?: number): Promise<void> {
   const paths = PROGRESS_KEYS.map((key) => `'$.${key}', ?`).join(', ')
   await db
-    .prepare(`UPDATE plans SET meta = json_set(COALESCE(meta, '{}'), ${paths}) WHERE id = ?`)
-    .bind(...PROGRESS_KEYS.map((key) => progress[key]), planId)
+    .prepare(`UPDATE plans SET meta = json_set(COALESCE(meta, '{}'), ${paths})${usedAt == null ? '' : ', heartbeat_at = ?'} WHERE id = ?`)
+    .bind(...PROGRESS_KEYS.map((key) => progress[key]), ...(usedAt == null ? [] : [usedAt]), planId)
     .run()
 }
 
@@ -92,6 +97,7 @@ export function hostedDashboard(
   period: DashboardPeriod,
   origin: string,
   now = Date.now(),
+  timeZone?: string,
 ): DashboardPayload {
   const plans: HostedDashboardPlan[] = rows.filter((row) => !hostedDeleted(row.meta)).map((row) => {
     const running = row.ended_at == null
@@ -113,6 +119,7 @@ export function hostedDashboard(
       port: 0,
       startedAt,
       heartbeatAt: row.version_at ?? startedAt,
+      lastActiveAt: row.heartbeat_at ?? null,
       pendingCount: 0,
       executionActive: false,
       executionStep: version == null ? null : `version ${version}`,
@@ -132,7 +139,7 @@ export function hostedDashboard(
     }
     return record
   })
-  return buildDashboard(plans, period, now)
+  return buildDashboard(plans, period, now, timeZone)
 }
 
 function originHost(origin: string): string {

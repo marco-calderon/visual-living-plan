@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { buildDashboard, openQuestions, periodRange } from '../src/dashboard.ts'
+import { buildDashboard, openQuestions, parseTimeZone, periodRange } from '../src/dashboard.ts'
 import { readFileSync } from 'node:fs'
 import type { ExecutionState } from '../src/execution.ts'
 import { parsePlan } from '../src/parse.ts'
@@ -238,6 +238,70 @@ test('dashboard groups plans by local day, week, and month', () => {
   assert.equal(month.summary.label, 'This month')
   assert.equal(month.summary.plans, 3)
   assert.equal(month.summary.durationMs, 4_000 + 19_000 + 50_000)
+})
+
+test('an open plan counts only in the periods it was used in, and stays listed as earlier', () => {
+  // Wednesday afternoon.
+  const now = new Date(2026, 9, 14, 15, 0, 0).getTime()
+  const day = 24 * 60 * 60_000
+  const open = (id: string, daysAgo: number, extra = {}) =>
+    plan({
+      id,
+      status: 'running',
+      endedAt: null,
+      startedAt: now - daysAgo * day,
+      heartbeatAt: now - daysAgo * day,
+      pendingCount: 0,
+      phaseDone: 1,
+      phaseTotal: 2,
+      interactionDone: 0,
+      interactionTotal: 1,
+      ...extra,
+    })
+  const plans = [
+    open('today', 0),
+    open('this-week', 2),
+    open('this-month', 10),
+    open('long-ago', 40),
+    open('agent-back-today', 40, { agentSeenAt: now - 60_000 }),
+    open('agent-connected', 40, { agentConnected: true }),
+    open('answered-today', 40, { lastActiveAt: now - 60_000 }),
+  ]
+  const counts = (period: 'day' | 'week' | 'month') => {
+    const { summary, plans: rows } = buildDashboard(plans, period, now)
+    // The status split adds up to the hero count, and every open plan stays listed.
+    assert.equal(summary.active + summary.idle + summary.executed + summary.interrupted, summary.plans)
+    assert.equal(rows.length, plans.length)
+    assert.equal(rows.filter((row) => !row.earlier).length, summary.plans)
+    // What is open now does not depend on the period.
+    assert.equal(summary.running, 7)
+    assert.equal(summary.questions, 7)
+    assert.equal(summary.waiting, 7)
+    assert.equal(summary.phaseTotal, summary.plans * 2)
+    return summary.plans
+  }
+  assert.deepEqual([counts('day'), counts('week'), counts('month')], [4, 5, 6])
+  const rows = buildDashboard(plans, 'day', now).plans
+  assert.deepEqual(rows.filter((row) => row.earlier).map((row) => row.id), ['this-week', 'this-month', 'long-ago'])
+})
+
+test('periods follow the time zone the page sends', () => {
+  const zone = 'America/Los_Angeles'
+  // 10:45 PM on Monday, December 21 in Los Angeles is already Tuesday in UTC.
+  const now = Date.parse('2026-12-22T06:45:00Z')
+  assert.equal(new Date(periodRange('day', now, zone).from).toISOString(), '2026-12-21T08:00:00.000Z')
+  assert.equal(new Date(periodRange('week', now, zone).from).toISOString(), '2026-12-21T08:00:00.000Z')
+  assert.equal(new Date(periodRange('month', now, zone).from).toISOString(), '2026-12-01T08:00:00.000Z')
+  // Sunday belongs to the week that began the Monday before. East of UTC works the same way.
+  assert.equal(new Date(periodRange('week', Date.parse('2026-12-20T20:00:00Z'), zone).from).toISOString(), '2026-12-14T08:00:00.000Z')
+  assert.equal(new Date(periodRange('day', now, 'Asia/Kolkata').from).toISOString(), '2026-12-21T18:30:00.000Z')
+  // The clocks changed on November 1, after that day and month began.
+  const afterChange = Date.parse('2026-11-01T20:00:00Z')
+  assert.equal(new Date(periodRange('day', afterChange, zone).from).toISOString(), '2026-11-01T07:00:00.000Z')
+  assert.equal(new Date(periodRange('month', afterChange, zone).from).toISOString(), '2026-11-01T07:00:00.000Z')
+  assert.equal(parseTimeZone(zone), zone)
+  assert.equal(parseTimeZone('Not/AZone'), undefined)
+  assert.equal(parseTimeZone(null), undefined)
 })
 
 test('an open plan waits on its unanswered questions, a finished run waits on nobody', () => {

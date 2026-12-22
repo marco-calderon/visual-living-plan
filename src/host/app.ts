@@ -1,6 +1,7 @@
 import { preparePlanSource } from '../planMdx/frontmatter'
 import { Elysia } from 'elysia'
 import type { ProgressFields } from '../processRecord'
+import { parseTimeZone } from '../dashboard'
 import { STORAGE_CAPS, agentSlotsFull, agentSlotsMessage, allows, normalizeTier, type Tier } from './access'
 import { defaultAccountSettings, readAccountSettings, saveAccountSettings } from './accountSettings'
 import { readAccountUsage } from './accountUsage'
@@ -202,7 +203,9 @@ async function accountDashboardApi(
 ): Promise<Response> {
   const session = await readSession(auth, request, env.DB)
   if (!session) return text(401, 'Sign in required')
-  const period = new URL(request.url).searchParams.get('period')
+  const params = new URL(request.url).searchParams
+  const period = params.get('period')
+  const timeZone = parseTimeZone(params.get('tz'))
   const selected = period === 'week' || period === 'month' ? period : 'day'
   let rows: HostedPlanRow[]
   try {
@@ -210,7 +213,7 @@ async function accountDashboardApi(
   } catch {
     return text(500, 'Could not read the dashboard.')
   }
-  return Response.json(hostedDashboard(await backfillHostedPlans(env, session.user.id, rows), selected, origin))
+  return Response.json(hostedDashboard(await backfillHostedPlans(env, session.user.id, rows), selected, origin, Date.now(), timeZone))
 }
 
 async function accountSearchApi(request: Request, env: HostEnv, auth: ReturnType<typeof createAuth>): Promise<Response> {
@@ -253,7 +256,7 @@ async function listHostedPlanRows(env: HostEnv, userId: string): Promise<HostedP
     return listed.results ?? []
   } catch {
     const listed = await env.DB.prepare(
-      'SELECT id, title, mode, ended_at, started_at, meta FROM plans WHERE user_id = ? ORDER BY started_at DESC',
+      'SELECT id, title, mode, ended_at, started_at, heartbeat_at, meta FROM plans WHERE user_id = ? ORDER BY started_at DESC',
     )
       .bind(userId)
       .all<Omit<HostedPlanRow, 'version_seq' | 'version_title' | 'version_at'>>()
@@ -300,9 +303,10 @@ function parseMeta(meta: string | null | undefined): Record<string, unknown> {
 
 /**
  * Measure the plan on its object and save the result on the D1 row the dashboard reads.
+ * A write to the plan passes `usedAt`; a backfill does not, because nobody used the plan.
  * Best effort: a failure leaves the last saved progress and never fails the write that called it.
  */
-export async function syncPlanProgress(env: HostEnv, planId: string): Promise<ProgressFields | null> {
+export async function syncPlanProgress(env: HostEnv, planId: string, usedAt?: number): Promise<ProgressFields | null> {
   try {
     const stub = env.PLANS.get(env.PLANS.idFromName(planId))
     const response = await stub.fetch(new Request('https://plan.internal/internal/progress'))
@@ -310,7 +314,7 @@ export async function syncPlanProgress(env: HostEnv, planId: string): Promise<Pr
     const body = (await response.json()) as { progress?: ProgressFields | null }
     // A source that does not parse is saved as no progress, so the dashboard does not measure it again on every load.
     const progress = body.progress ?? NO_PROGRESS
-    await saveHostedProgress(env.DB, planId, progress)
+    await saveHostedProgress(env.DB, planId, progress, usedAt)
     return progress
   } catch {
     return null
@@ -487,7 +491,7 @@ export async function registerPlanFor(
   )
   if (!init.ok) return text(init.status, await init.text())
   const payload = (await init.json()) as { revision?: number }
-  await syncPlanProgress(env, cloudId)
+  await syncPlanProgress(env, cloudId, Date.now())
   await publishPlanVersion(env.DB, {
     planId: cloudId,
     userId: user.id,
@@ -552,7 +556,7 @@ async function forwardPlan(
     if (refused) return refused
   }
   const response = await planFetch(env, planId, request, rest || '/', actor)
-  if (response.ok && changesProgress(request.method, rest)) await syncPlanProgress(env, planId)
+  if (response.ok && changesProgress(request.method, rest)) await syncPlanProgress(env, planId, Date.now())
   return response
 }
 
@@ -649,7 +653,7 @@ export async function publishSource(request: Request, env: HostEnv, planId: stri
     actor,
   )
   if (!forwarded.ok || typeof body.markdown !== 'string') return forwarded
-  await syncPlanProgress(env, planId)
+  await syncPlanProgress(env, planId, Date.now())
   if (!row) return forwarded
   await publishPlanVersion(env.DB, { planId, userId: row.user_id, title, source: body.markdown }).catch(() => undefined)
   if (typeof body.title === 'string' && body.title.trim()) {
@@ -687,7 +691,7 @@ async function publishPageEdit(request: Request, env: HostEnv, planId: string, a
     actor,
   )
   if (!forwarded.ok) return forwarded
-  await syncPlanProgress(env, planId)
+  await syncPlanProgress(env, planId, Date.now())
   await publishPlanVersion(env.DB, { planId, userId: row.user_id, title, source: body.source }).catch(() => undefined)
   if (title !== row.title) await env.DB.prepare('UPDATE plans SET title = ? WHERE id = ?').bind(title, planId).run()
   return forwarded

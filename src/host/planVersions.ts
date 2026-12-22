@@ -5,7 +5,7 @@ export const PLAN_VERSION_LIMIT = 10
 // The latest version is looked up per plan through (plan_id, seq), so D1 reads about two index
 // rows per plan of this account. A GROUP BY over plan_versions would scan every account's versions
 // on each dashboard poll, and D1 bills each scanned row.
-export const LATEST_PLAN_VERSION_SQL = `SELECT p.id, p.title, p.mode, p.ended_at, p.started_at, p.meta,
+export const LATEST_PLAN_VERSION_SQL = `SELECT p.id, p.title, p.mode, p.ended_at, p.started_at, p.heartbeat_at, p.meta,
        v.seq AS version_seq, v.title AS version_title, v.created_at AS version_at
 FROM plans p
 LEFT JOIN plan_versions v ON v.plan_id = p.id
