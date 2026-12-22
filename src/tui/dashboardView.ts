@@ -166,7 +166,7 @@ export function livePlanUrl(plan: PlanRecord): string | null {
   return safeHttpUrl(plan.url)
 }
 
-/** Archived plan file. Same `/archive/<id>` read the dashboard table links to. */
+/** Archived plan file. Read from `/archive/<id>` on the plan service. */
 export function archiveUrl(registryUrl: string, plan: PlanRecord): string | null {
   if (!plan.storedPath || !plan.id) return null
   return new URL(`/archive/${encodeURIComponent(plan.id)}`, registryUrl).href
