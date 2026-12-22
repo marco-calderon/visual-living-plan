@@ -126,6 +126,21 @@ export function dashboardStatusLine(summary: Pick<DashboardSummary, 'label' | 'f
   return range ? `${label} · ${range}` : label
 }
 
+/**
+ * The table's groups in order: open plans, finished runs, then plans still open from before the
+ * period, which the period's counts leave out. A lone group of the period's own plans needs no
+ * heading. Self-contained: the local dashboard script inlines it with `toString()`.
+ */
+export function planGroups<T extends { status: string; earlier?: boolean }>(plans: T[]): Array<{ label: string; plans: T[] }> {
+  const current = plans.filter((plan) => !plan.earlier)
+  const groups = [
+    { label: 'Open', plans: current.filter((plan) => plan.status === 'running') },
+    { label: 'Finished', plans: current.filter((plan) => plan.status !== 'running') },
+    { label: 'Open from earlier', plans: plans.filter((plan) => plan.earlier) },
+  ].filter((group) => group.plans.length > 0)
+  return groups.length === 1 && current.length > 0 ? [{ label: '', plans }] : groups
+}
+
 /** The count beside the table caption: "5", or "2 of 5" while a status filter hides some. */
 export function plansCountText(shown: number, total: number, filter: DashboardFilter): string {
   return filter === 'all' ? String(total) : `${shown} of ${total}`

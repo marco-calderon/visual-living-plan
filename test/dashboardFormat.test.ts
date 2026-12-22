@@ -9,6 +9,7 @@ import {
   formatDuration,
   outcomeLabel,
   planPlace,
+  planGroups,
   plansCountText,
   progressDetail,
   questionsText,
@@ -54,6 +55,21 @@ test('the status line names the period and its window, and the caption counts th
   ]
   assert.deepEqual(visiblePlans(plans, 'active'), [{ status: 'running', agentConnected: true }])
   assert.deepEqual(visiblePlans(plans, 'idle'), [{ status: 'running', agentConnected: false }, { status: 'running' }])
+})
+
+test('the table groups open plans, finished runs, and plans open from earlier', () => {
+  const open = { status: 'running' }
+  const done = { status: 'executed' }
+  const earlier = { status: 'running', earlier: true }
+  assert.deepEqual(planGroups([open, earlier, done]).map((group) => [group.label, group.plans]), [
+    ['Open', [open]],
+    ['Finished', [done]],
+    ['Open from earlier', [earlier]],
+  ])
+  assert.deepEqual(planGroups([open]).map((group) => group.label), [''])
+  // Earlier plans always say so, even alone.
+  assert.deepEqual(planGroups([earlier]).map((group) => group.label), ['Open from earlier'])
+  assert.deepEqual(planGroups([]), [])
 })
 
 test('an open plan reads Active only while an agent is connected', () => {
@@ -108,7 +124,7 @@ test('a plan row names its folder, file, progress, verdict, and time', () => {
 
 test('the local dashboard inlines the shared row helpers and groups its summary in three cards', () => {
   const html = renderDashboardPage()
-  for (const name of ['openQuestions', 'statusSegments', 'planPlace', 'progressDetail', 'outcomeLabel', 'rangeText', 'progressTone']) {
+  for (const name of ['openQuestions', 'statusSegments', 'planGroups', 'planPlace', 'progressDetail', 'outcomeLabel', 'rangeText', 'progressTone']) {
     assert.match(html, new RegExp(`const ${name} = \\(function`), name)
   }
   assert.match(html, /<section class="dash-overview" id="stats"/)

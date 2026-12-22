@@ -43,6 +43,8 @@ export type ProcessRecord = {
   agentConnected?: boolean
   /** When an agent stream last opened or closed. */
   agentSeenAt?: number | null
+  /** When the plan was last used, where the host knows more than `heartbeatAt` and `agentSeenAt`. */
+  lastActiveAt?: number | null
 }
 
 export type ProcessRegistration = {

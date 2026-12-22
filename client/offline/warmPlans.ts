@@ -31,6 +31,12 @@ export function warmingAllowed(): boolean {
   return true
 }
 
+/** The Worker runs in UTC, so the page says which time zone its days are in. */
+function dashboardUrl(period: string): string {
+  const { timeZone } = new Intl.DateTimeFormat().resolvedOptions()
+  return `/api/account/dashboard?${new URLSearchParams({ period, ...(timeZone ? { tz: timeZone } : {}) })}`
+}
+
 export async function refreshDeviceDashboards(
   engine: OfflineHandle | null,
   options: { period: string; force?: boolean },
@@ -116,7 +122,7 @@ async function refreshAccount(engine: OfflineHandle, force: boolean): Promise<vo
 async function fetchPeriod(engine: OfflineHandle, period: string, force: boolean): Promise<unknown> {
   const saved = engine.dashboard(period)
   if (!force && saved && !dashboardFetchDue(saved.savedAt, Date.now())) return saved.payload
-  const response = await fetch(`/api/account/dashboard?period=${encodeURIComponent(period)}`, {
+  const response = await fetch(dashboardUrl(period), {
     cache: 'no-store',
     credentials: 'include',
   })
@@ -152,7 +158,7 @@ function syncOwnedCatalog(engine: OfflineHandle): void {
 
 async function fetchWithoutDevice(period: string): Promise<RefreshResult> {
   try {
-    const response = await fetch(`/api/account/dashboard?period=${encodeURIComponent(period)}`, {
+    const response = await fetch(dashboardUrl(period), {
       cache: 'no-store',
       credentials: 'include',
     })

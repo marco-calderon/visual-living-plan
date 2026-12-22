@@ -7,20 +7,21 @@ export type DashboardSummary = {
   label: string
   from: number
   to: number
+  /** Plans used in the period: active, idle, executed, and interrupted add up to it. */
   plans: number
   started: number
-  /** Open plans: the session is still hosted. Active plus idle. */
+  /** Every plan open now, including the ones last used before the period. */
   running: number
   /** Open plans with an agent connected. */
   active: number
-  /** Open plans with no agent connected. */
+  /** Open plans used in the period with no agent connected. */
   idle: number
   executed: number
   interrupted: number
   filesModified: number
   durationMs: number
   folders: number
-  /** Questions open plans still wait on the person to answer. */
+  /** Questions every open plan still waits on the person to answer. */
   questions: number
   /** Open plans with at least one question waiting. */
   waiting: number
@@ -34,8 +35,12 @@ export type DashboardSummary = {
 
 export type DashboardPayload = {
   summary: DashboardSummary
-  plans: PlanRecord[]
+  /** The period's plans, then the open plans last used before it, marked `earlier`. */
+  plans: DashboardRow[]
 }
+
+/** `earlier`: still open, but last used before the period, so the period's counts leave it out. */
+export type DashboardRow = PlanRecord & { earlier?: boolean }
 
 /**
  * What a dashboard row shows for a plan:
@@ -78,12 +83,57 @@ export function parsePeriod(value: unknown): DashboardPeriod | null {
   return null
 }
 
-/** Local calendar window ending at `now`. Week starts Monday. */
-export function periodRange(period: DashboardPeriod, now: number): { from: number; to: number; label: string } {
+/** The IANA time zone when this runtime knows it, else undefined. */
+export function parseTimeZone(value: unknown): string | undefined {
+  if (typeof value !== 'string' || !value) return undefined
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: value })
+    return value
+  } catch {
+    return undefined
+  }
+}
+
+/** The zone's wall clock at `ms`, written as if it were UTC. */
+function wallClock(ms: number, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: 'numeric',
+    second: 'numeric',
+  }).formatToParts(new Date(ms))
+  const read = (type: string) => Number(parts.find((part) => part.type === type)?.value)
+  return Date.UTC(read('year'), read('month') - 1, read('day'), read('hour'), read('minute'), read('second'))
+}
+
+/** When the period containing `now` began in this time zone. */
+function zonedStart(period: DashboardPeriod, now: number, timeZone: string): number {
+  const start = new Date(wallClock(now, timeZone))
+  start.setUTCHours(0, 0, 0, 0)
+  if (period === 'week') start.setUTCDate(start.getUTCDate() - ((start.getUTCDay() + 6) % 7))
+  if (period === 'month') start.setUTCDate(1)
+  const midnight = start.getTime()
+  // The offset can differ between now and then, so read it again at the first estimate.
+  const estimate = midnight - (wallClock(midnight, timeZone) - midnight)
+  return midnight - (wallClock(estimate, timeZone) - estimate)
+}
+
+const PERIOD_LABEL: Record<DashboardPeriod, string> = { day: 'Today', week: 'This week', month: 'This month' }
+
+/**
+ * Calendar window ending at `now`. Week starts Monday. Days are the runtime's own unless a time zone
+ * is given: the hosted Worker runs in UTC, so the page sends the person's zone.
+ */
+export function periodRange(period: DashboardPeriod, now: number, timeZone?: string): { from: number; to: number; label: string } {
+  if (timeZone) return { from: zonedStart(period, now, timeZone), to: now, label: PERIOD_LABEL[period] }
   if (period === 'day') {
     const start = new Date(now)
     start.setHours(0, 0, 0, 0)
-    return { from: start.getTime(), to: now, label: 'Today' }
+    return { from: start.getTime(), to: now, label: PERIOD_LABEL[period] }
   }
   if (period === 'week') {
     const start = new Date(now)
@@ -91,26 +141,33 @@ export function periodRange(period: DashboardPeriod, now: number): { from: numbe
     const sinceMonday = day === 0 ? 6 : day - 1
     start.setHours(0, 0, 0, 0)
     start.setDate(start.getDate() - sinceMonday)
-    return { from: start.getTime(), to: now, label: 'This week' }
+    return { from: start.getTime(), to: now, label: PERIOD_LABEL[period] }
   }
   const start = new Date(now)
   start.setDate(1)
   start.setHours(0, 0, 0, 0)
-  return { from: start.getTime(), to: now, label: 'This month' }
+  return { from: start.getTime(), to: now, label: PERIOD_LABEL[period] }
+}
+
+/** When an open plan was last used: started, published, answered, or held by an agent. */
+function lastUsedAt(plan: PlanRecord): number {
+  return Math.max(plan.startedAt, plan.heartbeatAt || 0, plan.agentSeenAt ?? 0, plan.lastActiveAt ?? 0)
 }
 
 function overlaps(plan: PlanRecord, from: number, to: number): boolean {
   if (plan.startedAt > to) return false
-  if (plan.status === 'running') return true
+  // A plan nobody closed stays open for weeks. It counts only in the periods it was used in.
+  if (plan.status === 'running') return Boolean(plan.agentConnected || plan.executionActive) || lastUsedAt(plan) >= from
   const ended = plan.endedAt ?? plan.heartbeatAt
   return ended >= from
 }
 
-export function buildDashboard(records: PlanRecord[], period: DashboardPeriod, now = Date.now()): DashboardPayload {
-  const range = periodRange(period, now)
-  const inRange = records
-    .filter((plan) => overlaps(plan, range.from, range.to))
-    .sort((left, right) => right.startedAt - left.startedAt)
+export function buildDashboard(records: PlanRecord[], period: DashboardPeriod, now = Date.now(), timeZone?: string): DashboardPayload {
+  const range = periodRange(period, now, timeZone)
+  const newest = [...records].sort((left, right) => right.startedAt - left.startedAt)
+  const inRange = newest.filter((plan) => overlaps(plan, range.from, range.to))
+  const open = newest.filter((plan) => plan.status === 'running' && plan.startedAt <= range.to)
+  const earlier = open.filter((plan) => !overlaps(plan, range.from, range.to)).map((plan) => ({ ...plan, earlier: true }))
   const folders = new Set(inRange.map((plan) => plan.directory).filter((directory) => directory.length > 0))
   return {
     summary: {
@@ -120,7 +177,7 @@ export function buildDashboard(records: PlanRecord[], period: DashboardPeriod, n
       to: range.to,
       plans: inRange.length,
       started: inRange.filter((plan) => plan.startedAt >= range.from).length,
-      running: inRange.filter((plan) => plan.status === 'running').length,
+      running: open.length,
       active: inRange.filter((plan) => planActivity(plan) === 'active').length,
       idle: inRange.filter((plan) => planActivity(plan) === 'idle').length,
       executed: inRange.filter((plan) => plan.status === 'executed').length,
@@ -128,13 +185,13 @@ export function buildDashboard(records: PlanRecord[], period: DashboardPeriod, n
       filesModified: sum(inRange, (plan) => plan.filesModified),
       durationMs: sum(inRange, (plan) => plan.durationMs),
       folders: folders.size,
-      questions: sum(inRange, openQuestions),
-      waiting: inRange.filter((plan) => openQuestions(plan) > 0).length,
+      questions: sum(open, openQuestions),
+      waiting: open.filter((plan) => openQuestions(plan) > 0).length,
       phaseDone: sum(inRange, (plan) => plan.phaseDone),
       phaseTotal: sum(inRange, (plan) => plan.phaseTotal),
       interactionDone: sum(inRange, (plan) => plan.interactionDone),
       interactionTotal: sum(inRange, (plan) => plan.interactionTotal),
     },
-    plans: inRange,
+    plans: [...inRange, ...earlier],
   }
 }

@@ -425,6 +425,20 @@ test('the hosted dashboard shows the progress saved on the plan row', async () =
   assert.equal(row?.phaseDone, 1)
   assert.equal(row?.interactionTotal, 4)
 
+  // A write to the plan makes it used today. A backfill, which passes no time, does not.
+  const later = now + 3 * 24 * 60 * 60_000
+  const read = async () => {
+    const rows = await store.prepare(LATEST_PLAN_VERSION_SQL).bind('user-1').all<HostedPlanRow>()
+    return hostedDashboard(rows.results ?? [], 'day', 'https://plan.example', later, 'America/Los_Angeles')
+  }
+  const progress = hostedProgress(after.results?.[0]?.meta) ?? NO_PROGRESS
+  await saveHostedProgress(store, 'rate-limit-rollout', progress)
+  assert.equal((await read()).summary.plans, 0)
+  assert.equal((await read()).plans[0]?.earlier, true)
+  await saveHostedProgress(store, 'rate-limit-rollout', progress, later - 60_000)
+  assert.equal((await read()).summary.plans, 1)
+  assert.equal((await read()).summary.started, 0)
+
   // Saved "no progress" counts as measured, so the dashboard does not measure it again.
   await saveHostedProgress(store, 'rate-limit-rollout', NO_PROGRESS)
   const zero = await store.prepare(LATEST_PLAN_VERSION_SQL).bind('user-1').all<HostedPlanRow>()

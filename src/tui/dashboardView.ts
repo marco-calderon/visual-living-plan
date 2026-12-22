@@ -1,4 +1,4 @@
-import { planActivity, type DashboardPayload, type DashboardPeriod, type DashboardSummary, type PlanActivity } from '../dashboard'
+import { planActivity, type DashboardPayload, type DashboardPeriod, type DashboardRow, type DashboardSummary, type PlanActivity } from '../dashboard'
 import type { CompletionState, PlanRecord } from '../processRecord'
 
 /** Status chips on the dashboard. `all` keeps every plan in the period. */
@@ -42,7 +42,7 @@ export const COMPLETION_LABEL: Record<CompletionState, string> = {
   complete: 'Complete',
 }
 
-/** Open plans come first: a live execution step, then a plan with an agent connected, then an idle one. */
+/** Open plans come first: a live execution step, then a plan with an agent connected, then an idle one. Open plans last used before the period come last. */
 export function orderPlans(plans: readonly PlanRecord[]): PlanRecord[] {
   return [...plans].sort((left, right) => {
     const byActivity = activityRank(left) - activityRank(right)
@@ -54,7 +54,8 @@ export function orderPlans(plans: readonly PlanRecord[]): PlanRecord[] {
   })
 }
 
-function activityRank(plan: PlanRecord): number {
+function activityRank(plan: DashboardRow): number {
+  if (plan.earlier) return 4
   if (plan.status === 'running' && plan.executionActive) return 0
   if (plan.status === 'running' && plan.agentConnected) return 1
   if (plan.status === 'running') return 2
@@ -124,8 +125,9 @@ export function dashboardStatusLine(
   return `${summary.label || 'Period'}${range ? ` · ${range}` : ''} · ${plans} ${noun} · ${connected} with an agent connected · ${started} started in this period${filtered}`
 }
 
-export function planSubtitle(plan: PlanRecord): string {
+export function planSubtitle(plan: DashboardRow): string {
   const bits: string[] = [plan.mode || 'watch']
+  if (plan.earlier) bits.push('open from earlier')
   if (plan.executionStep) bits.push(plan.executionStep)
   if (plan.outcome) bits.push(plan.outcome)
   return bits.join(' · ')
@@ -164,7 +166,7 @@ export function livePlanUrl(plan: PlanRecord): string | null {
   return safeHttpUrl(plan.url)
 }
 
-/** Archived plan file. Same `/archive/<id>` read the dashboard table links to. */
+/** Archived plan file. Read from `/archive/<id>` on the plan service. */
 export function archiveUrl(registryUrl: string, plan: PlanRecord): string | null {
   if (!plan.storedPath || !plan.id) return null
   return new URL(`/archive/${encodeURIComponent(plan.id)}`, registryUrl).href
