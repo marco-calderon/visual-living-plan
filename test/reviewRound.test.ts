@@ -87,6 +87,19 @@ test('mode review is refused while the last verdict is unread, then allowed once
   assert.deepEqual(result.outbound[0], { event: 'mode', data: { mode: 'review', iteration: 2, review: null } })
 })
 
+test('review opened after an iterate verdict is the next round, and any other entry keeps the round', () => {
+  const sql = hostedPlan()
+  submitReview(sql, { decision: 'iterate' })
+  deliverAll(sql)
+  // A stop in watch while the agent revises does not lose the count.
+  updateMode(sql, { mode: 'watch' })
+  assert.deepEqual(updateMode(sql, { mode: 'review' }).body, { ok: true, mode: 'review', iteration: 2 })
+  assert.deepEqual(updateMode(sql, { mode: 'review' }).body, { ok: true, mode: 'review', iteration: 2 })
+  submitReview(sql, { decision: 'approve' })
+  deliverAll(sql)
+  assert.deepEqual(updateMode(sql, { mode: 'review' }).body, { ok: true, mode: 'review', iteration: 2 })
+})
+
 test('comment and watch switch freely while a verdict is unread', () => {
   const sql = hostedPlan()
   submitReview(sql, { decision: 'iterate' })

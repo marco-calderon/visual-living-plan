@@ -3,7 +3,7 @@ import { applyExecutionChange, readExecutionPatch, type ExecutionAction, type Ex
 import { approvesRun, nextRunState } from '../runFollow'
 import type { InteractionResponse } from '../types'
 import type { PlanProgress } from '../planProgress'
-import { INVALID_ITERATION, readIteration, UNREAD_VERDICT } from '../reviewRound'
+import { INVALID_ITERATION, nextReviewRound, readIteration, UNREAD_VERDICT } from '../reviewRound'
 import {
   inspectMutation,
   readBaseRevision,
@@ -143,9 +143,10 @@ export function verdictUnread(sql: PlanSql): boolean {
 /** Start a review round and clear the last verdict, unless it is still unread. Returns false when it kept it. */
 function enterReview(sql: PlanSql, iteration?: number): boolean {
   if (verdictUnread(sql)) return false
+  const last = jsonMeta<{ decision?: string } | null>(sql, 'review', null)
   setMeta(sql, 'mode', 'review')
   setMeta(sql, 'review', 'null')
-  if (iteration !== undefined) setMeta(sql, 'iteration', String(iteration))
+  setMeta(sql, 'iteration', String(nextReviewRound(planIteration(sql), last?.decision, iteration)))
   return true
 }
 

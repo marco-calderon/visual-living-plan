@@ -1005,7 +1005,7 @@ async function cmdWatch(args: string[]): Promise<number> {
   }
 }
 
-/** `--iteration N` as a review round. Omitted keeps the round. */
+/** `--iteration N` as a review round. Omitted, the plan counts it: review after an iterate verdict is the next round. */
 function readIterationFlag(args: string[]): number | undefined | 'invalid' {
   if (!hasFlag(args, '--iteration')) return undefined
   return readIteration(getFlag(args, '--iteration') ?? '')

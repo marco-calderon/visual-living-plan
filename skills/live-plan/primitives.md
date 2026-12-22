@@ -614,7 +614,7 @@ A `review` event carries this as its `data`. The `live-plan review` shortcut pri
 }
 ```
 
-`responses` is every interaction answered during that server process, in submission order. `iteration` is the `--iteration` you passed.
+`responses` is every interaction answered during that server process, in submission order. `iteration` is the review round. It starts at 1 and goes up when review opens again after an iterate verdict.
 
 ## comment
 

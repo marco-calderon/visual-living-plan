@@ -271,7 +271,11 @@ test('hosted tools check a plan and refuse a plan on another account', async () 
   const { accessToken } = await signIn(env, alice)
   const client = await mcpClient(env, accessToken)
   try {
-    const tools = (await client.listTools()).tools.map((tool) => tool.name)
+    const listed = (await client.listTools()).tools
+    const setMode = listed.find((tool) => tool.name === 'set_mode')?.inputSchema.properties as Record<string, { enum?: string[] }>
+    assert.deepEqual(Object.keys(setMode).sort(), ['mode', 'plan'])
+    assert.deepEqual(setMode.mode?.enum, ['review', 'watch'])
+    const tools = listed.map((tool) => tool.name)
     assert.deepEqual(tools, ['plan_format', 'check_plan', 'serve_plan', 'wait_for_events', 'set_mode', 'reply_to_comment', 'close_plan'])
     const format = toolText(await client.callTool({ name: 'plan_format', arguments: {} }))
     assert.match(format, /^# Writing a Living Plan/)

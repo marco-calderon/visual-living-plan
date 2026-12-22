@@ -19,3 +19,12 @@ export function readIteration(value: unknown): number | undefined | 'invalid' {
   if (typeof number !== 'number' || !Number.isInteger(number) || number < 1) return 'invalid'
   return number
 }
+
+/**
+ * The round a review starts on. A round the caller named wins. Otherwise reopening review after an
+ * iterate verdict moves to the next round, and any other entry keeps the current one.
+ */
+export function nextReviewRound(current: number, lastDecision: string | undefined, named?: number): number {
+  if (named !== undefined) return named
+  return lastDecision === 'iterate' ? current + 1 : current
+}

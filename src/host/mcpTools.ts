@@ -23,7 +23,7 @@ export const HOSTED_SERVER_INSTRUCTIONS = `Living Plan shows a plan you write as
 2. Call serve_plan with the source. It returns the plan id and the page URL. Give the URL to the person. This server cannot open it on their computer. When you run on that computer and can run commands, open it once after the first serve_plan, and again when the person asks: \`bunx visual-living-plan@latest open <url>\`. It opens in the Living Plan desktop app when installed, else in the installed web app, else in a browser tab. Without the CLI on macOS, run \`open "living-plan://cloud/plans/<id>"\`, and \`open <url>\` for a browser tab when that fails. Do not open it again to show a change: the open page follows each serve_plan.
 3. Call wait_for_events with the plan id, again and again. Each call returns what the person submitted: answers (interaction), comments (comment), verdicts (review), and their own edits to the plan (edit, with the new source). An empty list means nothing came in yet; call it again. A client that speaks the MCP tasks extension gets a task back at once and polls it, so the wait does not hold up the agent.
 4. Answer each comment with reply_to_comment. To show progress, call serve_plan again with the plan id and the new source.
-5. Call set_mode with review when you need the person to approve, deny, or ask for another iteration.
+5. Call set_mode with review when you need the person to approve, deny, or ask for another iteration. After an iterate verdict, update the plan and call it again. The person can comment at any time, without a mode change.
 6. Call close_plan when the work is done.
 
 Every tool but plan_format, check_plan, and the first serve_plan takes the plan id serve_plan returned.`
@@ -370,18 +370,17 @@ export function createHostedPlanTools(options: HostedToolOptions): McpServer {
     {
       title: 'Set the page mode',
       description:
-        'watch shows status, comment invites comments, review asks for a verdict (approve, deny, or iterate). The verdict arrives through wait_for_events.',
+        'review asks the person for a verdict (approve, deny, or iterate), which arrives through wait_for_events. After approve or deny the page goes back to watch by itself. After iterate, set review again to start the next round. Set watch only to withdraw a review. The person can comment in either mode.',
       inputSchema: z.object({
         plan: planId,
-        mode: z.enum(['watch', 'comment', 'review']),
-        iteration: z.number().int().min(1).optional().describe('Review round number, when starting a new round'),
+        mode: z.enum(['review', 'watch']),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    ({ plan, mode, iteration }) =>
+    ({ plan, mode }) =>
       attempt(async () => {
         const owned = openPlan(await ownedPlan(env, user.id, plan))
-        const response = await planFetch(env, owned.id, asAgent(owned, 'POST', iteration === undefined ? { mode } : { mode, iteration }), '/api/mode', '')
+        const response = await planFetch(env, owned.id, asAgent(owned, 'POST', { mode }), '/api/mode', '')
         if (!response.ok) return text(await refusal(response, 'The mode did not change'), true)
         return text(await response.json())
       }),
