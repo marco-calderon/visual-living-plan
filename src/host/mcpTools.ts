@@ -1,6 +1,6 @@
 import { McpServer, type CallToolResult } from '@modelcontextprotocol/server'
 import { z } from 'zod'
-import { registerPlanFormatTool } from '../mcp/planFormatTool'
+import { notServed, registerPlanFormatTool } from '../mcp/planFormatTool'
 import { clientTakesTasks, createdTaskResult, registerTaskMethods } from '../mcp/waitTasks'
 import { pendingFromHello, submissionEvent } from '../submissionEvent'
 import type { PlanSubmissionEvent } from '../types'
@@ -19,14 +19,14 @@ const MAX_SOURCE_CHARS = 1_000_000
 
 export const HOSTED_SERVER_INSTRUCTIONS = `Living Plan shows a plan you write as a page a person reads and answers, on their Living Plan account.
 
-1. Call plan_format once to learn the format, unless you have the live-plan skill. Write the plan in that .plan.md format and call check_plan with its source.
-2. Call serve_plan with the source. It returns the plan id and the page URL. Give the URL to the person. This server cannot open it on their computer. When you run on that computer and can run commands, open it once after the first serve_plan, and again when the person asks: \`bunx visual-living-plan@latest open <url>\`. It opens in the Living Plan desktop app when installed, else in the installed web app, else in a browser tab. Without the CLI on macOS, run \`open "living-plan://cloud/plans/<id>"\`, and \`open <url>\` for a browser tab when that fails. Do not open it again to show a change: the open page follows each serve_plan.
+1. Call plan_format once to learn the format, unless you have the live-plan skill. Write the plan in that .plan.md format.
+2. Call serve_plan with the source. A plan with an error is refused with what to fix; fix it and call again. Otherwise it returns the plan id and the page URL. Give the URL to the person. This server cannot open it on their computer. When you run on that computer and can run commands, open it once after the first serve_plan, and again when the person asks: \`bunx visual-living-plan@latest open <url>\`. It opens in the Living Plan desktop app when installed, else in the installed web app, else in a browser tab. Without the CLI on macOS, run \`open "living-plan://cloud/plans/<id>"\`, and \`open <url>\` for a browser tab when that fails. Do not open it again to show a change: the open page follows each serve_plan.
 3. Call wait_for_events with the plan id, again and again. Each call returns what the person submitted: answers (interaction), comments (comment), verdicts (review), and their own edits to the plan (edit, with the new source). An empty list means nothing came in yet; call it again. A client that speaks the MCP tasks extension gets a task back at once and polls it, so the wait does not hold up the agent.
 4. Answer each comment with reply_to_comment. To show progress, call serve_plan again with the plan id and the new source.
 5. Call set_mode with review when you need the person to approve, deny, or ask for another iteration. After an iterate verdict, update the plan and call it again. The person can comment at any time, without a mode change.
 6. Call close_plan when the work is done.
 
-Every tool but plan_format, check_plan, and the first serve_plan takes the plan id serve_plan returned.`
+Every tool but plan_format and the first serve_plan takes the plan id serve_plan returned.`
 
 export type HostedToolOptions = {
   env: HostEnv
@@ -257,26 +257,12 @@ export function createHostedPlanTools(options: HostedToolOptions): McpServer {
   if (tasks) registerTaskMethods(server, hostedTaskBackend(env.DB, user.id, pollPlan(env, user.id)))
 
   server.registerTool(
-    'check_plan',
-    {
-      title: 'Check a plan',
-      description: 'Validate a plan before serving it. Returns its title, form ids, and workflow, or the error to fix.',
-      inputSchema: z.object({ source }),
-      annotations: { readOnlyHint: true, openWorldHint: false },
-    },
-    ({ source: plan }) =>
-      attempt(async () => {
-        const checked = await checkSource(plan)
-        return text(checked, Boolean(checked?.error))
-      }),
-  )
-
-  server.registerTool(
     'serve_plan',
     {
       title: 'Publish a plan',
       description:
-        'Publish the plan as a page on the Living Plan account and return its id and URL. ' +
+        'Check the plan, publish it as a page on the Living Plan account, and return its id and URL. ' +
+        'A plan with an error is refused with what to fix, and a page already served keeps its last good version. ' +
         'Pass the id to publish a new version of a plan already served; its answers and comments stay.',
       inputSchema: z.object({ source, plan: planId.optional().describe('The id of a plan already served, to update it') }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -284,13 +270,13 @@ export function createHostedPlanTools(options: HostedToolOptions): McpServer {
     ({ source: markdown, plan }) =>
       attempt(async () => {
         const checked = await checkSource(markdown)
+        if (checked?.error) return text(notServed(checked.error), true)
         const title = (checked?.title || 'Living plan').slice(0, 200)
-        const problem = checked?.error ? { error: checked.error } : {}
         if (!plan) {
           const registered = await registerPlanFor(env, user, { markdown, title, mode: 'watch' }, origin)
           if (!registered.ok) return text(await refusal(registered, 'The plan could not be published'), true)
           const body = (await registered.json()) as { plan: { id: string; mode: string } }
-          return text({ id: body.plan.id, url: planUrl(body.plan.id), mode: body.plan.mode, ...problem })
+          return text({ id: body.plan.id, url: planUrl(body.plan.id), mode: body.plan.mode })
         }
         const owned = await ownedPlan(env, user.id, plan)
         if (owned.status !== 'running') {
@@ -319,7 +305,7 @@ export function createHostedPlanTools(options: HostedToolOptions): McpServer {
         }
         if (!published.ok) return text(await refusal(published, 'The plan could not be published'), true)
         const { revision } = (await published.json()) as { revision?: number }
-        return text({ id: owned.id, url: planUrl(owned.id), mode: current.mode ?? 'watch', revision, ...problem })
+        return text({ id: owned.id, url: planUrl(owned.id), mode: current.mode ?? 'watch', revision })
       }),
   )
 
@@ -390,27 +376,26 @@ export function createHostedPlanTools(options: HostedToolOptions): McpServer {
     'reply_to_comment',
     {
       title: 'Reply to a comment',
-      description: 'Reply to a comment from wait_for_events and mark it answered. Set keep_open to reply without closing it.',
-      inputSchema: z.object({
+      description: 'Reply to a comment from wait_for_events and mark it answered. Set outcome to open to reply and leave it open.',
+      // Strict: an older agent's `keep_open` would otherwise be dropped, and the comment closed.
+      inputSchema: z.strictObject({
         plan: planId,
         comment_id: z.string().min(1).max(200).describe('The id in the comment event data'),
         text: z.string().min(1).max(4000),
         outcome: z
-          .enum(['implemented', 'errored', 'issues'])
+          .enum(['implemented', 'errored', 'issues', 'open'])
           .optional()
-          .describe('How it ended. Default implemented. Not used with keep_open.'),
-        keep_open: z.boolean().optional(),
+          .describe('How it ended. Default implemented. open leaves the comment open, for a question back or an update on a long change.'),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
-    ({ plan, comment_id, text: reply, outcome, keep_open }) =>
+    ({ plan, comment_id, text: reply, outcome }) =>
       attempt(async () => {
-        if (keep_open && outcome) return text('outcome closes the comment. Leave it out with keep_open.', true)
         const owned = openPlan(await ownedPlan(env, user.id, plan))
         const path = `/api/comments/${encodeURIComponent(comment_id)}`
         const replied = await planFetch(env, owned.id, asAgent(owned, 'POST', { text: reply }), `${path}/reply`, '')
         if (!replied.ok) return text(await refusal(replied, 'The reply was not saved'), true)
-        if (keep_open) return text({ ok: true, commentId: comment_id, open: true })
+        if (outcome === 'open') return text({ ok: true, commentId: comment_id, outcome })
         const addressed = await planFetch(env, owned.id, asAgent(owned, 'POST', outcome ? { outcome } : {}), `${path}/address`, '')
         if (!addressed.ok) return text(await refusal(addressed, 'The comment was not marked answered'), true)
         return text({ ok: true, commentId: comment_id, outcome: outcome ?? 'implemented' })

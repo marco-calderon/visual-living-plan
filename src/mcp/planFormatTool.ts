@@ -2,6 +2,11 @@ import type { McpServer } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 import { PLAN_FORMAT } from '../planFormat.generated'
 
+/** What `serve_plan` answers for a plan that does not pass the check. Nothing was published. */
+export function notServed(problem: string): string {
+  return `The plan was not served. Fix this, then call serve_plan again: ${problem}`
+}
+
 /**
  * `plan_format`: the plan format reference and an example plan. Both servers have it, so an agent
  * connected only through MCP (a Claude connector, a cloud agent) can write a plan without the

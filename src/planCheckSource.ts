@@ -13,7 +13,7 @@ export type PlanCheck = {
 }
 
 /**
- * What `live-plan check` prints and the MCP `check_plan` tool returns. `error` is set when the plan
+ * What `live-plan check` prints and what the MCP `serve_plan` tool checks before it publishes. `error` is set when the plan
  * has no workflow or would not compile as MDX, the same check the watchers run before a change
  * reaches the page. No file access, so the hosted Worker runs it on the source an agent sends.
  */

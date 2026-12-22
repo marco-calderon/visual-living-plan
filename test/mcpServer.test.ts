@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
-import { copyFile, mkdtemp, rm } from 'node:fs/promises'
+import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { test } from 'node:test'
 import {
   Client,
@@ -224,7 +224,6 @@ test('an agent signs in with OAuth and drives a plan with the plan tools over MC
     assert.equal(client.getNegotiatedProtocolVersion(), '2026-07-28')
     const { tools } = await client.listTools()
     assert.deepEqual(tools.map((tool) => tool.name).sort(), [
-      'check_plan',
       'close_plan',
       'plan_format',
       'reply_to_comment',
@@ -236,9 +235,15 @@ test('an agent signs in with OAuth and drives a plan with the plan tools over MC
     assert.deepEqual(Object.keys(setMode).sort(), ['mode', 'plan'])
     assert.deepEqual(setMode.mode?.enum, ['review', 'watch'])
 
-    const checked = toolJson(await client.callTool({ name: 'check_plan', arguments: { plan: service.plan } }))
-    assert.equal(checked.title, 'Rate limiting rollout')
-    assert.ok(checked.interactionIds.includes('fail-mode'))
+    // A plan with an error is refused: no page opens and the plan is not on the service.
+    const broken = join(dirname(service.plan), 'broken.plan.md')
+    await writeFile(broken, '# No workflow\n\nJust text.\n')
+    const refused = await client.callTool({ name: 'serve_plan', arguments: { plan: broken } })
+    assert.equal(refused.isError, true)
+    assert.match(JSON.stringify(refused.content), /was not served.*requires a workflow block/)
+    assert.deepEqual(service.opened, [])
+    const absent = await client.callTool({ name: 'wait_for_events', arguments: { plan: broken, timeout_seconds: 1 } })
+    assert.match(JSON.stringify(absent.content), /not open/)
 
     const relative = await client.callTool({ name: 'serve_plan', arguments: { plan: 'rate-limit.plan.md' } })
     assert.equal(relative.isError, true)
@@ -288,6 +293,19 @@ test('an agent signs in with OAuth and drives a plan with the plan tools over MC
     assert.equal(comment.events[0].event, 'comment')
     const commentId = comment.events[0].data.id as string
 
+    // An older skill's keep_open is refused, so the comment is not closed by mistake.
+    const legacyReply = await client
+      .callTool({ name: 'reply_to_comment', arguments: { plan: service.plan, comment_id: commentId, text: 'Which one?', keep_open: true } })
+      .catch((error: unknown) => ({ isError: true, content: String(error) }))
+    assert.equal(legacyReply.isError, true)
+    assert.match(JSON.stringify(legacyReply.content), /keep_open/)
+    const asked = toolJson(
+      await client.callTool({ name: 'reply_to_comment', arguments: { plan: service.plan, comment_id: commentId, text: 'Which one?', outcome: 'open' } }),
+    )
+    assert.equal(asked.outcome, 'open')
+    const between = (await (await fetch(new URL('api/plan', served.url))).json()) as { comments: Array<{ id: string; addressedAt: number | null }> }
+    assert.equal(between.comments.find((entry) => entry.id === commentId)?.addressedAt ?? null, null)
+
     const replied = toolJson(
       await client.callTool({ name: 'reply_to_comment', arguments: { plan: service.plan, comment_id: commentId, text: 'Done' } }),
     )
@@ -297,7 +315,7 @@ test('an agent signs in with OAuth and drives a plan with the plan tools over MC
     }
     const stored = state.comments.find((entry) => entry.id === commentId)
     assert.ok(stored?.addressedAt)
-    assert.equal(stored?.replies?.[0]?.text, 'Done')
+    assert.deepEqual(stored?.replies?.map((reply) => reply.text), ['Which one?', 'Done'])
 
     const mode = toolJson(await client.callTool({ name: 'set_mode', arguments: { plan: service.plan, mode: 'review' } }))
     assert.equal(mode.mode, 'review')
@@ -323,7 +341,7 @@ test('an agent signs in with OAuth and drives a plan with the plan tools over MC
     // A 2025-era client uses the same token.
     const legacy = await connected(endpoint, auth, 'legacy')
     assert.notEqual(legacy.getNegotiatedProtocolVersion(), '2026-07-28')
-    assert.equal((await legacy.listTools()).tools.length, 7)
+    assert.equal((await legacy.listTools()).tools.length, 6)
     await legacy.close()
     await client.close()
   } finally {
@@ -459,7 +477,7 @@ test('tokens survive a service restart', async () => {
         requestInit: { headers: { authorization: `Bearer ${tokens.accessToken}` } },
       }),
     )
-    assert.equal((await client.listTools()).tools.length, 7)
+    assert.equal((await client.listTools()).tools.length, 6)
     await client.close()
   } finally {
     await stopService(again)

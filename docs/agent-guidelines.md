@@ -24,7 +24,7 @@ Changing this repository: start with [`docs/context.md`](context.md), [`docs/arc
 
 Living Plan is an MCP server, and that is the first way to connect an agent. The agent drives a plan with tool calls instead of shell commands: no background `events` process to start again, and no output to read after it exits. There are two servers:
 
-- **Account (hosted):** `https://plan.logspace.qzz.io/mcp`. Plans live on the person's account, like `serve --cloud`. `check_plan` and `serve_plan` take the whole plan as `source`; the other tools take the plan id `serve_plan` returned. The hosted dashboard shows the steps for each agent under Settings, then Agents, and lists the agents signed in.
+- **Account (hosted):** `https://plan.logspace.qzz.io/mcp`. Plans live on the person's account, like `serve --cloud`. `serve_plan` takes the whole plan as `source`; the other tools take the plan id `serve_plan` returned. The hosted dashboard shows the steps for each agent under Settings, then Agents, and lists the agents signed in.
 - **This computer:** `http://127.0.0.1:9477/mcp`, on the plan service. The tools take the plan file's absolute path.
 
 Add one once as a streamable HTTP server:
@@ -41,16 +41,15 @@ Other agents take the same URL in their MCP config. The first time, the agent si
 | MCP tool | CLI command | Arguments besides `plan` |
 |---|---|---|
 | `plan_format` | none (the skill's `primitives.md`) | takes no `plan`; returns the format and an example plan |
-| `check_plan` | `check` | `source` on the account server |
-| `serve_plan` | `serve` | `source` on the account server |
+| `serve_plan` | `check`, then `serve` | `source` on the account server |
 | `wait_for_events` | `events` | `timeout_seconds` (default 300, at most 3600) |
 | `set_mode` | `mode` | `mode` (`review` or `watch`) |
-| `reply_to_comment` | `reply` | `comment_id`, `text`, `outcome`, `keep_open` |
+| `reply_to_comment` | `reply` | `comment_id`, `text`, `outcome` (`open` is `--keep-open`) |
 | `close_plan` | `close` | none |
 
 The account server cannot open a page on the person's computer. After the first `serve_plan` of a new plan, and when the person asks to see the page, an agent that runs on that computer runs `live-plan open <url>` (2.36.0 or later) or `bunx visual-living-plan@latest open <url>`. It opens the desktop app, else the installed web app, else a browser tab. Without the CLI on macOS, the agent runs `open "living-plan://cloud/plans/<id>"` (or `living-plan://plans/<id>` for a local plan), and `open <url>` when the app is not installed. The server on this computer opens a new plan's page itself, and `serve_plan` returns `opened` (`app`, `web-app`, or `browser`) when it did. Do not open the page to show a change: the open page follows each publish.
 
-`plan` is the plan id on the account server and the plan file's absolute path on this computer's. The loop is the one below with tools in place of commands: `check_plan`, `serve_plan`, then `wait_for_events` again and again. Each call returns `{ "events": [...], "mode", "timedOut" }`, with every event shaped like an `events` line. An empty list means nothing arrived yet. While a call waits, the page shows the agent connected. If the client cancels a call, what arrived stays queued for the next one.
+`plan` is the plan id on the account server and the plan file's absolute path on this computer's. The loop is the one below with tools in place of commands: `serve_plan`, which refuses a plan with an error, then `wait_for_events` again and again. Each call returns `{ "events": [...], "mode", "timedOut" }`, with every event shaped like an `events` line. An empty list means nothing arrived yet. While a call waits, the page shows the agent connected. If the client cancels a call, what arrived stays queued for the next one.
 
 On the account server, `serve_plan` with the plan id and the new source updates the page. When the person edits the plan on the page, an `edit` event carries the new source; take it into your file first, because `serve_plan` refuses while an edit is waiting.
 

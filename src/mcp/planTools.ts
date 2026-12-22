@@ -5,7 +5,7 @@ import { HttpError } from '../http'
 import type { OpenedIn } from '../openUrl'
 import { checkPlanFile } from '../planCheck'
 import type { LocalWaitTasks } from './localWaitTasks'
-import { registerPlanFormatTool } from './planFormatTool'
+import { notServed, registerPlanFormatTool } from './planFormatTool'
 import { clientTakesTasks, createdTaskResult, registerTaskMethods } from './waitTasks'
 import type { PlanHost } from '../planHost'
 import type { PlanSession } from '../planSession'
@@ -20,10 +20,10 @@ const PROGRESS_EVERY_MS = 15_000
 
 export const SERVER_INSTRUCTIONS = `Living Plan shows a plan file you write as a page a person reads and answers.
 
-1. Call plan_format once to learn the format, unless you have the live-plan skill. Write the plan as a .plan.md file and call check_plan.
-2. Call serve_plan. The first time this computer serves a plan, its page opens for the person: in the Living Plan app when it is installed, else in the browser. "opened" in the result says where; tell the person to look there. When the person asks to see the page again, run \`bunx visual-living-plan@latest open <url>\`. Without the CLI on macOS, run \`open "living-plan://plans/<id>"\`, and \`open <url>\` for a browser tab when that fails.
+1. Call plan_format once to learn the format, unless you have the live-plan skill. Write the plan as a .plan.md file.
+2. Call serve_plan. A plan with an error is refused with what to fix; fix it and call again. The first time this computer serves a plan, its page opens for the person: in the Living Plan app when it is installed, else in the browser. "opened" in the result says where; tell the person to look there. When the person asks to see the page again, run \`bunx visual-living-plan@latest open <url>\`. Without the CLI on macOS, run \`open "living-plan://plans/<id>"\`, and \`open <url>\` for a browser tab when that fails.
 3. Call wait_for_events, again and again. Each call returns what the person submitted: answers (interaction), comments (comment), and verdicts (review). An empty list means nothing came in yet; call it again. A client that speaks the MCP tasks extension gets a task back at once and polls it, so the wait does not hold up the agent.
-4. Answer each comment with reply_to_comment. Edit the plan file to show progress; the page updates by itself.
+4. Answer each comment with reply_to_comment. Edit the plan file to show progress; the page updates by itself. Call serve_plan again after a larger edit to check the file.
 5. Call set_mode with review when you need the person to approve, deny, or ask for another iteration. After an iterate verdict, update the plan and call it again. The person can comment at any time, without a mode change.
 6. Call close_plan when the work is done.
 
@@ -151,26 +151,11 @@ export function createPlanToolServer(options: PlanToolOptions): McpServer {
   if (options.tasks) registerTaskMethods(server, options.tasks.store.backend(options.tasks.owner))
 
   server.registerTool(
-    'check_plan',
-    {
-      title: 'Check a plan file',
-      description: 'Validate a .plan.md file before serving it. Returns its title, form ids, and workflow, or the error to fix.',
-      inputSchema: z.object({ plan: planPath }),
-      annotations: { readOnlyHint: true, openWorldHint: false },
-    },
-    ({ plan }) =>
-      attempt(async () => {
-        const checked = await checkPlanFile(planFile(plan))
-        return text(checked, Boolean(checked.error))
-      }),
-  )
-
-  server.registerTool(
     'serve_plan',
     {
       title: 'Show a plan',
       description:
-        'Open the plan as a page for the person and return its URL. The page opens on this computer only the first time; "opened" says where (app, web-app, or browser). Serving an open plan again keeps its answers and comments.',
+        'Check the plan, open it as a page for the person, and return its URL. A plan with an error is refused with what to fix. The page opens on this computer only the first time; "opened" says where (app, web-app, or browser). Serving an open plan again keeps its answers and comments.',
       inputSchema: z.object({ plan: planPath }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
@@ -178,16 +163,15 @@ export function createPlanToolServer(options: PlanToolOptions): McpServer {
       attempt(async () => {
         const path = planFile(plan)
         const checked = await checkPlanFile(path)
+        if (checked.error) return text(notServed(checked.error), true)
         const hosted = await planHost.register({ planPath: path, mode: 'watch', cwd: dirname(path) })
         const openedIn = await options.openPage(hosted.url).catch(() => null)
-        // The page shows a plan that does not compile as an error. The agent hears it here too.
         return text({
           id: hosted.id,
           url: hosted.url,
           mode: hosted.mode,
           plan: hosted.planPath,
           ...(openedIn ? { opened: openedIn } : {}),
-          ...(checked.error ? { error: checked.error } : {}),
         })
       }),
   )
@@ -263,25 +247,24 @@ export function createPlanToolServer(options: PlanToolOptions): McpServer {
     {
       title: 'Reply to a comment',
       description:
-        'Reply to a comment from wait_for_events and mark it answered. Set keep_open to reply without closing it.',
-      inputSchema: z.object({
+        'Reply to a comment from wait_for_events and mark it answered. Set outcome to open to reply and leave it open.',
+      // Strict: an older agent's `keep_open` would otherwise be dropped, and the comment closed.
+      inputSchema: z.strictObject({
         plan: planPath,
         comment_id: z.string().min(1).describe('The id in the comment event data'),
         text: z.string().min(1).max(4000),
         outcome: z
-          .enum(['implemented', 'errored', 'issues'])
+          .enum(['implemented', 'errored', 'issues', 'open'])
           .optional()
-          .describe('How it ended. Default implemented. Not used with keep_open.'),
-        keep_open: z.boolean().optional(),
+          .describe('How it ended. Default implemented. open leaves the comment open, for a question back or an update on a long change.'),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
-    ({ plan, comment_id, text: reply, outcome, keep_open }) =>
+    ({ plan, comment_id, text: reply, outcome }) =>
       attempt(() => {
-        if (keep_open && outcome) return text('outcome closes the comment. Leave it out with keep_open.', true)
         const session = openSession(planHost, plan)
         session.replyToComment(comment_id, { text: reply })
-        if (keep_open) return text({ ok: true, commentId: comment_id, open: true })
+        if (outcome === 'open') return text({ ok: true, commentId: comment_id, outcome })
         session.addressComment(comment_id, outcome ? { outcome } : {})
         return text({ ok: true, commentId: comment_id, outcome: outcome ?? 'implemented' })
       }),
