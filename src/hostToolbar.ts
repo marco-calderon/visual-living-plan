@@ -62,12 +62,6 @@ export function renderHostToolbar(input: { title: string; logoHref: string; endH
   </header>`
 }
 
-/** User control in the top-right of the cloud toolbar. React replaces it with the menu. */
-export function accountMenuHtml(label: string): string {
-  const safe = escapeHtml(label)
-  return `<div class="account-menu" data-account-menu data-label="${safe}"><button type="button" class="titlebar-user" aria-haspopup="menu" aria-expanded="false">${safe}</button></div>`
-}
-
 /**
  * The bar itself: sticky in the page flow, with the logo, the title, and the tools row. Dashboard,
  * account, and settings pages lay out with it. A plan page does not: planPage.css fixes its bar
@@ -160,8 +154,29 @@ export const hostToolbarControlsCss = `
   cursor: pointer;
 }
 .account-menu { display: flex; }
-/* Initials stand in for the account name only where a plan toolbar is narrow (src/planPage.css). */
-.titlebar-user-initials { display: none; }
+/* The account menu's button is a 36px circle around the avatar, on every page and width. */
+.titlebar .titlebar-avatar {
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  justify-content: center;
+}
+.account-avatar {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.02em;
+}
+.account-menu-name { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plan-menu-positioner { z-index: 30; }
 .plan-menu-popup {
   box-sizing: border-box;

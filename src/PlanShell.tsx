@@ -2,7 +2,7 @@ import { Bot, BotOff, ChevronDown, FileText, History, Workflow } from 'lucide-re
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '../client/ui/button.tsx'
 import { DesktopModeSwitch } from './DesktopModeSwitch.tsx'
-import { accountInitials } from './accountInitials.ts'
+import { AccountAvatar } from './AccountAvatar.tsx'
 import { hostToolbarControlsCss } from './hostToolbar.ts'
 import { planSourceFlags } from './planMdx/source.ts'
 import { buildPlanToc, renderPlanTocHtml } from './planToc.ts'
@@ -227,11 +227,8 @@ export function PlanShell({
           ) : null}
           {accountLabel ? (
             <div className="account-menu" data-account-menu="" data-label={accountLabel} data-host={host}>
-              <Button type="button" variant="secondary" className="titlebar-user" aria-label="Account menu" aria-haspopup="menu" aria-expanded="false">
-                <span className="titlebar-user-label">{accountLabel}</span>
-                <span className="titlebar-user-initials" aria-hidden="true">
-                  {accountInitials(accountLabel)}
-                </span>
+              <Button type="button" variant="secondary" className="titlebar-user titlebar-avatar" aria-label="Account menu" title={accountLabel} aria-haspopup="menu" aria-expanded="false">
+                <AccountAvatar label={accountLabel} />
               </Button>
             </div>
           ) : (
