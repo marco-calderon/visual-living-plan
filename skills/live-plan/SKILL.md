@@ -37,7 +37,7 @@ Look for `serve_plan` and `wait_for_events` among your tools. If you have them, 
 | `check_plan` | Validates a plan before you publish it | `source` (account) or `plan` (this computer) |
 | `serve_plan` | Publishes the plan and returns its page URL | `source`, and `plan` once you have an id (account); `plan` (this computer) |
 | `wait_for_events` | Waits for what the person submits | `plan`, `timeout_seconds` (default 300, at most 3600) |
-| `set_mode` | Switches the page to `watch`, `comment`, or `review` | `plan`, `mode`, `iteration` |
+| `set_mode` | Asks for a verdict (`review`), or withdraws that ask (`watch`) | `plan`, `mode` |
 | `reply_to_comment` | Answers a comment and marks it answered | `plan`, `comment_id`, `text`, `outcome`, `keep_open` |
 | `close_plan` | Takes the plan off the service | `plan` |
 
@@ -84,9 +84,9 @@ Skip when the change is a single obvious step, the user asked for plain prose, o
    - `interaction`: the answer to a choice, form, questions block, or approve gate. An approve gate has `approved` on `data`.
    - `review`: the verdict on the whole plan, with `decision` `approve`, `deny`, or `iterate`. See step 6.
    - `edit`: the person changed the plan in the page editor and applied it. On the account server, `data` carries their new source: write it into your file before anything else, because `serve_plan` refuses while an edit you have not received is waiting. On this computer, the file already has their version; read it again before your next write.
-6. Ask for a verdict with `set_mode` `review` and `iteration` 1, then keep calling `wait_for_events`. The page shows Approve, Deny, and Iterate, and the answer arrives as a `review` event.
+6. Ask for a verdict with `set_mode` `review`, then keep calling `wait_for_events`. The page shows Approve, Deny, and Iterate, and the answer arrives as a `review` event.
    - **approve**: go to step 7. The page is back in watch mode.
-   - **iterate**: change the plan, publish it, reply to the comments that came with it, then `set_mode` `review` with `iteration` 2, and so on.
+   - **iterate**: change the plan, publish it, reply to the comments that came with it, then `set_mode` `review` again. The page counts the rounds.
    - **deny**: stop the work. Call `wait_for_events` once more so a comment that came with the denial is not left pending.
    - `set_mode` `review` is refused while the person's last verdict has not reached you. Call `wait_for_events` to read it, handle it, then switch again.
 7. Do the work. After an approve verdict, or an approve gate answered yes, the run follows the plan. Mark the phase you start `status="active"` and publish: that makes the page show Executing. The approval alone starts nothing, so the person can still answer and comment until your first change after it. Mark each phase `done` or `failed` as it finishes, and publish each time. When every workflow step is done the run ends and the page shows Completed. A failed step ends it and shows Stopped. Setting a phase back to `active` starts it again. Keep listening the whole time. While the run is on, the page refuses new answers, comments, and verdicts; `reply_to_comment` still works. When the plan does not compile, `serve_plan` still returns the URL, with an `error` that says why. Fix the plan and publish again.
@@ -380,9 +380,9 @@ The person opens the plan page once. After that, the tab they have follows the f
    - `review`: the verdict on the whole plan, with `decision` `approve`, `deny`, or `iterate`. See step 6.
    - `edit`: a person changed the plan in the page editor and published it. Read the plan file again before your next write. On a hosted plan, `events` writes their version into your file first, and an upload that missed it is refused until then.
    - `mode` (only with `--follow`): the session moved to another mode. It has no `id` and needs no answer.
-6. Ask for a verdict with `mode review path/to/work.plan.md --iteration 1`, then keep listening. The page shows Approve, Deny, and Iterate, and the answer arrives as a `review` line.
+6. Ask for a verdict with `mode review path/to/work.plan.md`, then keep listening. The page shows Approve, Deny, and Iterate, and the answer arrives as a `review` line.
    - **approve**: go to step 7. The page is back in watch mode.
-   - **iterate**: edit the same file, reply to the comments that came with it, then `mode review path/to/work.plan.md --iteration 2`, and so on.
+   - **iterate**: edit the same file, reply to the comments that came with it, then `mode review path/to/work.plan.md` again. The page counts the rounds.
    - **deny**: stop the work. Keep listening once more so a comment that came with the denial is not left pending.
    - `mode review` exits `1` while the person's last verdict has not reached any agent yet. Run `events` to read it, handle it, then switch again.
 7. Do the work. After an approve verdict, or an approve gate answered yes, the run follows the plan file. Mark the phase you start `status="active"`: your edit makes the page show Executing. The approval alone starts nothing, so the person can still answer and comment until your first edit after it. Mark each phase `done` or `failed` as it finishes. When every workflow step is done the run ends and the page shows Completed. A failed step ends it and shows Stopped. Setting a phase back to `active` starts it again. Keep listening the whole time. While the run is on, the page refuses new answers, comments, and verdicts (HTTP 409); `reply` still works. An edit that leaves the file empty or not compiling (an unclosed tag, for example) is not sent to the page: the page keeps the last good version, and `serve --cloud` prints `Plan not uploaded yet: <reason>`. Run `check <file>` to see the reason, then fix the file.
@@ -398,7 +398,7 @@ bunx visual-living-plan serve path/to/work.plan.md            # local session
 bunx visual-living-plan events path/to/work.plan.md           # start again after it exits
 bunx visual-living-plan events path/to/work.plan.md --follow  # or keep one running
 bunx visual-living-plan reply <comment-id> path/to/work.plan.md --text "..."
-bunx visual-living-plan mode review path/to/work.plan.md --iteration 1
+bunx visual-living-plan mode review path/to/work.plan.md
 bunx visual-living-plan close path/to/work.plan.md
 bunx visual-living-plan search path/to/work.plan.md --query redis --query '"fail open"'
 bunx visual-living-plan search --query "rate limit" --cloud   # every plan on the account
@@ -421,9 +421,9 @@ bunx visual-living-plan events path/to/work.plan.md --follow   # start once, kee
 
 | To | Run | The listener prints |
 |---|---|---|
-| Ask for a verdict | `mode review <file> --iteration N` | a `mode` line, then a `review` line with `decision` when the person answers |
+| Ask for a verdict | `mode review <file>` | a `mode` line, then a `review` line with `decision` when the person answers |
 | Handle approve or deny | nothing | the `review` line, then a `mode` line for `watch` |
-| Handle iterate | edit the file, reply to the comments, then `mode review <file> --iteration N+1` | the `review` line with `decision` `iterate`, later the new round's `mode` line |
+| Handle iterate | edit the file, reply to the comments, then `mode review <file>` again | the `review` line with `decision` `iterate`, later the new round's `mode` line |
 | Open comments without a review | `mode comment <file>` | a `mode` line |
 | Do the work | mark phases `active`, `done`, or `failed` in the file | comments and other submissions as they arrive |
 
@@ -466,7 +466,7 @@ That writes your reply and marks the comment answered. A minibar message shows t
 | `check <file>` | Parse check before showing the plan. Prints title, block types, interaction ids, and workflow nodes. Exits 1 when the workflow block is missing. |
 | `serve <file>` | Register the plan, print its URL, and return. Pass `--cloud` (preferred) to host it on the signed-in service and keep uploading the file. Without it the plan goes to the local service (see Host). The page reloads when the file changes and stays up. `--listen` also waits for the next submissions, as `events` does. |
 | `events <file>` | Print undelivered interactions, review verdicts, comments, and page edits as JSON lines, ack them, then exit. Pending rows are printed immediately. Start it again every time it exits. `--follow` stays running instead and also prints a `mode` line on every mode change. |
-| `mode <watch\|comment\|review> <file>` | Switch the open session and return. The tab follows: comment arms the part selector, review shows the verdict bar, watch is the status page. `--iteration N` sets the review round. `mode review` exits `1` while the last verdict has not reached an agent. |
+| `mode <watch\|comment\|review> <file>` | Switch the open session and return. The tab follows: comment arms the part selector, review shows the verdict bar, watch is the status page. The review round moves on by itself after an iterate verdict; `--iteration N` sets it by hand. `mode review` exits `1` while the last verdict has not reached an agent. |
 | `reply <comment-id> <file> --text "..."` | Answer a comment and mark it answered. `--outcome implemented` (default), `errored`, or `issues`. `--keep-open` leaves it open. |
 | `close <file>` | Drop the plan from the service. |
 | `open <url\|file>` | Open the plan page on this computer now: the Living Plan app, else the installed web app, else a browser tab. Prints where it opened. Takes the URL `serve_plan` returned, or a plan file. |

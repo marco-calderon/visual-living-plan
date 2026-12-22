@@ -232,6 +232,9 @@ test('an agent signs in with OAuth and drives a plan with the plan tools over MC
       'set_mode',
       'wait_for_events',
     ])
+    const setMode = tools.find((tool) => tool.name === 'set_mode')?.inputSchema.properties as Record<string, { enum?: string[] }>
+    assert.deepEqual(Object.keys(setMode).sort(), ['mode', 'plan'])
+    assert.deepEqual(setMode.mode?.enum, ['review', 'watch'])
 
     const checked = toolJson(await client.callTool({ name: 'check_plan', arguments: { plan: service.plan } }))
     assert.equal(checked.title, 'Rate limiting rollout')
@@ -296,9 +299,21 @@ test('an agent signs in with OAuth and drives a plan with the plan tools over MC
     assert.ok(stored?.addressedAt)
     assert.equal(stored?.replies?.[0]?.text, 'Done')
 
-    const mode = toolJson(await client.callTool({ name: 'set_mode', arguments: { plan: service.plan, mode: 'review', iteration: 2 } }))
+    const mode = toolJson(await client.callTool({ name: 'set_mode', arguments: { plan: service.plan, mode: 'review' } }))
     assert.equal(mode.mode, 'review')
-    assert.equal(mode.iteration, 2)
+    assert.equal(mode.iteration, 1)
+    const iterate = await fetch(new URL('api/review', served.url), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ decision: 'iterate' }),
+    })
+    assert.equal(iterate.status, 200)
+    const unread = await client.callTool({ name: 'set_mode', arguments: { plan: service.plan, mode: 'review' } })
+    assert.equal(unread.isError, true)
+    await client.callTool({ name: 'wait_for_events', arguments: { plan: service.plan, timeout_seconds: 5 } })
+    // An agent with an older skill still sends the round. It is ignored: the plan counts.
+    const second = toolJson(await client.callTool({ name: 'set_mode', arguments: { plan: service.plan, mode: 'review', iteration: 9 } }))
+    assert.equal(second.iteration, 2)
 
     const closed = toolJson(await client.callTool({ name: 'close_plan', arguments: { plan: service.plan } }))
     assert.equal(closed.ok, true)

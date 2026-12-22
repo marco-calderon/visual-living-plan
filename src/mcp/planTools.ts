@@ -24,7 +24,7 @@ export const SERVER_INSTRUCTIONS = `Living Plan shows a plan file you write as a
 2. Call serve_plan. The first time this computer serves a plan, its page opens for the person: in the Living Plan app when it is installed, else in the browser. "opened" in the result says where; tell the person to look there. When the person asks to see the page again, run \`bunx visual-living-plan@latest open <url>\`. Without the CLI on macOS, run \`open "living-plan://plans/<id>"\`, and \`open <url>\` for a browser tab when that fails.
 3. Call wait_for_events, again and again. Each call returns what the person submitted: answers (interaction), comments (comment), and verdicts (review). An empty list means nothing came in yet; call it again. A client that speaks the MCP tasks extension gets a task back at once and polls it, so the wait does not hold up the agent.
 4. Answer each comment with reply_to_comment. Edit the plan file to show progress; the page updates by itself.
-5. Call set_mode with review when you need the person to approve, deny, or ask for another iteration.
+5. Call set_mode with review when you need the person to approve, deny, or ask for another iteration. After an iterate verdict, update the plan and call it again. The person can comment at any time, without a mode change.
 6. Call close_plan when the work is done.
 
 Every tool but plan_format takes the plan file's absolute path.`
@@ -244,18 +244,17 @@ export function createPlanToolServer(options: PlanToolOptions): McpServer {
     {
       title: 'Set the page mode',
       description:
-        'watch shows status, comment invites comments, review asks for a verdict (approve, deny, or iterate). The verdict arrives through wait_for_events.',
+        'review asks the person for a verdict (approve, deny, or iterate), which arrives through wait_for_events. After approve or deny the page goes back to watch by itself. After iterate, set review again to start the next round. Set watch only to withdraw a review. The person can comment in either mode.',
       inputSchema: z.object({
         plan: planPath,
-        mode: z.enum(['watch', 'comment', 'review']),
-        iteration: z.number().int().min(1).optional().describe('Review round number, when starting a new round'),
+        mode: z.enum(['review', 'watch']),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    ({ plan, mode, iteration }) =>
+    ({ plan, mode }) =>
       attempt(() => {
         const session = openSession(planHost, plan)
-        return text(session.updateMode(iteration === undefined ? { mode } : { mode, iteration }))
+        return text(session.updateMode({ mode }))
       }),
   )
 

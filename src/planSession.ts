@@ -39,7 +39,7 @@ import {
 } from './theme'
 import { planToExpectedGraph, withPlannedWorkflow } from './workflow'
 import { planNotReadyReason } from './planReady'
-import { INVALID_ITERATION, readIteration, UNREAD_VERDICT } from './reviewRound'
+import { INVALID_ITERATION, nextReviewRound, readIteration, UNREAD_VERDICT } from './reviewRound'
 import { approvesRun, nextRunState } from './runFollow'
 import type { PlanMode } from './processRecord'
 import type {
@@ -1206,8 +1206,13 @@ export async function openPlanSession(options: {
 
   function setMode(nextMode: PlanMode, nextIteration?: number): void {
     mode = nextMode
-    if (nextIteration !== undefined && Number.isFinite(nextIteration)) iteration = nextIteration
-    if (nextMode === 'review') reviewResult = undefined
+    const named = nextIteration !== undefined && Number.isFinite(nextIteration) ? nextIteration : undefined
+    if (nextMode === 'review') {
+      iteration = nextReviewRound(iteration, reviewResult?.decision, named)
+      reviewResult = undefined
+    } else if (named !== undefined) {
+      iteration = named
+    }
     broadcast('mode', { mode, iteration, review: reviewResult ?? null })
     persist()
   }
