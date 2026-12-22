@@ -28,17 +28,16 @@ Look for `serve_plan` and `wait_for_events` among your tools. If you have them, 
 
 | Server | Address | Names a plan by | Plans live |
 |---|---|---|---|
-| Account (preferred) | `https://plan.logspace.qzz.io/mcp` | the plan id `serve_plan` returned; `check_plan` and `serve_plan` take the whole plan as `source` | on the person's Living Plan account. The https page opens on any device, and the person can share it |
+| Account (preferred) | `https://plan.logspace.qzz.io/mcp` | the plan id `serve_plan` returned; `serve_plan` takes the whole plan as `source` | on the person's Living Plan account. The https page opens on any device, and the person can share it |
 | This computer | `http://127.0.0.1:9477/mcp` | the plan file's absolute path, in `plan` | in the local plan service. Nothing leaves the computer, and no account is needed |
 
 | Tool | Does | Arguments |
 |---|---|---|
 | `plan_format` | Returns the plan format and an example plan | none |
-| `check_plan` | Validates a plan before you publish it | `source` (account) or `plan` (this computer) |
-| `serve_plan` | Publishes the plan and returns its page URL | `source`, and `plan` once you have an id (account); `plan` (this computer) |
+| `serve_plan` | Checks the plan, publishes it, and returns its page URL | `source`, and `plan` once you have an id (account); `plan` (this computer) |
 | `wait_for_events` | Waits for what the person submits | `plan`, `timeout_seconds` (default 300, at most 3600) |
 | `set_mode` | Asks for a verdict (`review`), or withdraws that ask (`watch`) | `plan`, `mode` |
-| `reply_to_comment` | Answers a comment and marks it answered | `plan`, `comment_id`, `text`, `outcome`, `keep_open` |
+| `reply_to_comment` | Answers a comment and marks it answered | `plan`, `comment_id`, `text`, `outcome` |
 | `close_plan` | Takes the plan off the service | `plan` |
 
 On the account server you do not need the CLI, `live-plan account login`, or `serve --cloud`. The server is already signed in as the person's account.
@@ -74,23 +73,22 @@ Skip when the change is a single obvious step, the user asked for plain prose, o
 ## Loop
 
 1. Write the plan in a `.plan.md` file: title, short summary, phases, a `<workflow>` component, then only the interactions you need now. The workflow component is required. It is the execution path. Schemas are in [primitives.md](primitives.md). Without this skill's files at hand, call `plan_format` once: it returns the same reference and an example plan.
-2. Validate: `check_plan`. Fix what it reports.
-3. Publish: `serve_plan`. It returns the plan `id`, the page `url`, and the `mode`. Give the person the URL, and open it for them the first time (see Opening the page).
+2. Publish: `serve_plan`. It checks the plan first. A plan with an error is refused and nothing is published: fix what it reports and call it again. Otherwise it returns the plan `id`, the page `url`, and the `mode`. Give the person the URL, and open it for them the first time (see Opening the page).
    - **Account server:** the first call has no `plan`. Keep the returned `id` for every later call. Each time you change the file, call `serve_plan` again with that `id` and the whole new `source`; that is what updates the page.
-   - **This computer:** pass the file's absolute path. The page follows the file when you save it, so you call `serve_plan` only once.
-4. Listen: call `wait_for_events` with the plan. It returns `{ "events": [...], "mode", "timedOut" }` as soon as the person submits something, or an empty list after `timeout_seconds`. An empty list means nothing arrived yet. Call it again every time it returns, until the work is finished. While it waits, the page shows the agent connected. Your MCP client may limit how long a tool call can run; if a call times out, pass a smaller `timeout_seconds`. A cancelled call loses nothing: what arrived stays queued for the next one. If your client supports MCP tasks, the call returns at once as a task and your client polls it, so you are not blocked while the person reads; the result is the same when it arrives.
-5. Handle each event. An event is `{ "event", "id", "seq", "data" }`:
+   - **This computer:** pass the file's absolute path. The page follows the file when you save it, so one `serve_plan` is enough. Call it again after a larger edit to check the file.
+3. Listen: call `wait_for_events` with the plan. It returns `{ "events": [...], "mode", "timedOut" }` as soon as the person submits something, or an empty list after `timeout_seconds`. An empty list means nothing arrived yet. Call it again every time it returns, until the work is finished. While it waits, the page shows the agent connected. Your MCP client may limit how long a tool call can run; if a call times out, pass a smaller `timeout_seconds`. A cancelled call loses nothing: what arrived stays queued for the next one. If your client supports MCP tasks, the call returns at once as a task and your client polls it, so you are not blocked while the person reads; the result is the same when it arrives.
+4. Handle each event. An event is `{ "event", "id", "seq", "data" }`:
    - `comment`: `data` has `id`, `partId`, `kind`, `excerpt`, and `text`. The page already shows it in progress. Do the work, then `reply_to_comment` (see Answering a comment).
    - `interaction`: the answer to a choice, form, questions block, or approve gate. An approve gate has `approved` on `data`.
-   - `review`: the verdict on the whole plan, with `decision` `approve`, `deny`, or `iterate`. See step 6.
+   - `review`: the verdict on the whole plan, with `decision` `approve`, `deny`, or `iterate`. See step 5.
    - `edit`: the person changed the plan in the page editor and applied it. On the account server, `data` carries their new source: write it into your file before anything else, because `serve_plan` refuses while an edit you have not received is waiting. On this computer, the file already has their version; read it again before your next write.
-6. Ask for a verdict with `set_mode` `review`, then keep calling `wait_for_events`. The page shows Approve, Deny, and Iterate, and the answer arrives as a `review` event.
-   - **approve**: go to step 7. The page is back in watch mode.
+5. Ask for a verdict with `set_mode` `review`, then keep calling `wait_for_events`. The page shows Approve, Deny, and Iterate, and the answer arrives as a `review` event.
+   - **approve**: go to step 6. The page is back in watch mode.
    - **iterate**: change the plan, publish it, reply to the comments that came with it, then `set_mode` `review` again. The page counts the rounds.
    - **deny**: stop the work. Call `wait_for_events` once more so a comment that came with the denial is not left pending.
    - `set_mode` `review` is refused while the person's last verdict has not reached you. Call `wait_for_events` to read it, handle it, then switch again.
-7. Do the work. After an approve verdict, or an approve gate answered yes, the run follows the plan. Mark the phase you start `status="active"` and publish: that makes the page show Executing. The approval alone starts nothing, so the person can still answer and comment until your first change after it. Mark each phase `done` or `failed` as it finishes, and publish each time. When every workflow step is done the run ends and the page shows Completed. A failed step ends it and shows Stopped. Setting a phase back to `active` starts it again. Keep listening the whole time. While the run is on, the page refuses new answers, comments, and verdicts; `reply_to_comment` still works. When the plan does not compile, `serve_plan` still returns the URL, with an `error` that says why. Fix the plan and publish again.
-8. When the work is finished, stop calling `wait_for_events`. Call `close_plan` when the plan should leave the service. On the account server it stays in the dashboard history, and `serve_plan` with its id opens it again.
+6. Do the work. After an approve verdict, or an approve gate answered yes, the run follows the plan. Mark the phase you start `status="active"` and publish: that makes the page show Executing. The approval alone starts nothing, so the person can still answer and comment until your first change after it. Mark each phase `done` or `failed` as it finishes, and publish each time. When every workflow step is done the run ends and the page shows Completed. A failed step ends it and shows Stopped. Setting a phase back to `active` starts it again. Keep listening the whole time. While the run is on, the page refuses new answers, comments, and verdicts; `reply_to_comment` still works. When the plan does not compile, `serve_plan` still returns the URL, with an `error` that says why. Fix the plan and publish again.
+7. When the work is finished, stop calling `wait_for_events`. Call `close_plan` when the plan should leave the service. On the account server it stays in the dashboard history, and `serve_plan` with its id opens it again.
 
 ## Answering a comment
 
@@ -99,7 +97,7 @@ Skip when the change is a single obvious step, the user asked for plain prose, o
 That writes your reply and marks the comment answered. A minibar message shows the reply on the tray and Implemented. A part comment shows it in its thread and says Addressed. Write the reply even when you also change the plan. It works while a run is on.
 
 - `outcome` `errored` or `issues` records that the change failed or had problems. The default is `implemented`.
-- `keep_open` writes the reply and leaves the comment open, for a question back to the person or an update on a long change. Reply again without it when you are done.
+- `outcome` `open` writes the reply and leaves the comment open, for a question back to the person or an update on a long change. Reply again with another outcome when you are done.
 
 ## Opening the page
 
@@ -242,7 +240,7 @@ Settings has Wrap text in code. Off, which is the start, long lines in a source 
 - Prefer the account server. When its tools are missing, help the person add it (see Connect) before you fall back to the server on this computer or the command line.
 - Phase and callout bodies support headings, lists, pipe tables, fenced code, bold, italic, and inline code. The row under a table header is `| --- |`. `:---`, `---:`, and `:---:` align that column. A blank line ends the table. Cell text wraps between words to fit the column. Inline code stays on one line, and a word is never split, so a table with long code or many columns still scrolls sideways.
 - A mermaid fence, or a `<Mermaid>` component, draws a figure in the plan text. Put it in the plan markdown, or inside a phase, callout, or approve component.
-- Include one `<workflow>` component. `check_plan` fails when that component is missing.
+- Include one `<workflow>` component. `serve_plan` refuses a plan without it.
 
 ## Showing code
 

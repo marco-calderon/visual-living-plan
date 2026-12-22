@@ -54,3 +54,8 @@ The Settings dialog also had no place that told a person how to connect an agent
 
 - **No `comment` mode on the tool**, on both servers. It only armed the page's part selector. The Comment button does that for the person from watch and from review, so an agent never had to switch modes to receive a comment. The page and `live-plan mode comment` keep it. A call that passes `comment` is refused with the two valid values.
 - **No `iteration` argument.** `nextReviewRound` (`src/reviewRound.ts`) moves to the next round when review opens after an iterate verdict, in the local session and in the plan object. `live-plan mode review --iteration N` still names a round. An agent with an older skill that still sends `iteration` is not refused; the value is ignored.
+
+## Addendum, 2.40.0: `serve_plan` checks the plan, and `outcome` can leave a comment open
+
+- **No `check_plan` tool**, on both servers. `serve_plan` already ran the same check, but published the plan anyway and returned the error beside the URL. It now refuses a plan with an error and publishes nothing, so a page already served keeps its last good version. A hosted agent sends the plan once instead of twice. The `live-plan check` command stays.
+- **No `keep_open` on `reply_to_comment`.** `outcome` takes `open` next to `implemented`, `errored`, and `issues`, so the two can no longer contradict each other. The input is strict: an agent with an older skill that sends `keep_open` gets an error, not a closed comment. The CLI keeps `--keep-open`.

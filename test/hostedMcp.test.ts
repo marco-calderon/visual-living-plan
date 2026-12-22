@@ -260,7 +260,7 @@ function toolText(result: unknown): string {
   return (result as { content: Array<{ text: string }> }).content[0]?.text ?? ''
 }
 
-test('hosted tools check a plan and refuse a plan on another account', async () => {
+test('hosted tools refuse a broken plan and a plan on another account', async () => {
   const db = d1()
   const env = hostEnv(db)
   const alice = addAccount(db, 'alice')
@@ -276,17 +276,16 @@ test('hosted tools check a plan and refuse a plan on another account', async () 
     assert.deepEqual(Object.keys(setMode).sort(), ['mode', 'plan'])
     assert.deepEqual(setMode.mode?.enum, ['review', 'watch'])
     const tools = listed.map((tool) => tool.name)
-    assert.deepEqual(tools, ['plan_format', 'check_plan', 'serve_plan', 'wait_for_events', 'set_mode', 'reply_to_comment', 'close_plan'])
+    assert.deepEqual(tools, ['plan_format', 'serve_plan', 'wait_for_events', 'set_mode', 'reply_to_comment', 'close_plan'])
     const format = toolText(await client.callTool({ name: 'plan_format', arguments: {} }))
     assert.match(format, /^# Writing a Living Plan/)
     assert.match(format, /<workflow id="rollout"/)
-    const source = readFileSync(new URL('../examples/cloud-showcase.plan.md', import.meta.url), 'utf8')
-    const checked = await client.callTool({ name: 'check_plan', arguments: { source } })
-    assert.equal(checked.isError, undefined)
-    assert.equal(JSON.parse(toolText(checked)).title, 'Cloud showcase')
-    const missing = await client.callTool({ name: 'check_plan', arguments: { source: '# No workflow\n\nJust text.\n' } })
+    // Refused before anything is published: no plan row, and no plan object is called.
+    const missing = await client.callTool({ name: 'serve_plan', arguments: { source: '# No workflow\n\nJust text.\n' } })
     assert.equal(missing.isError, true)
-    assert.match(toolText(missing), /requires a workflow block/)
+    assert.match(toolText(missing), /was not served.*requires a workflow block/)
+    const rows = await db.prepare(`SELECT COUNT(*) AS n FROM plans WHERE user_id = 'alice'`).first<{ n: number }>()
+    assert.equal(rows?.n, 0)
     for (const name of ['set_mode', 'close_plan', 'wait_for_events']) {
       const refused = await client.callTool({ name, arguments: { plan: 'bobs-plan-0001', ...(name === 'set_mode' ? { mode: 'watch' } : {}) } })
       assert.equal(refused.isError, true, name)
