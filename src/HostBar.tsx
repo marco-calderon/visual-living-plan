@@ -1,5 +1,6 @@
 import { useLayoutEffect } from 'react'
 import { Button } from '../client/ui/button.tsx'
+import { AccountAvatar } from './AccountAvatar.tsx'
 import './hostToolbar.css'
 
 type HostWindow = Window & { __LIVE_PLAN_THEME_URL__?: string }
@@ -27,8 +28,8 @@ export function HostBar({ title, label, logoHref = '/dashboard', themeUrl }: Hos
       <div className="chrome-tools">
         <p className="offline-state" data-offline-state="" hidden />
         <div className="account-menu" data-account-menu="" data-label={label} data-host="cloud">
-          <Button type="button" variant="secondary" className="titlebar-user" aria-haspopup="menu" aria-expanded="false">
-            {label}
+          <Button type="button" variant="secondary" className="titlebar-user titlebar-avatar" aria-label="Account menu" title={label} aria-haspopup="menu" aria-expanded="false">
+            <AccountAvatar label={label} />
           </Button>
         </div>
       </div>

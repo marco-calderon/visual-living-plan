@@ -1375,14 +1375,11 @@ html.js .plan-card[data-closed] {
   outline-offset: 2px;
 }
 .tab-panel[hidden] { display: none !important; }
-/* On a phone the toolbar keeps every control as a 36px icon: the live plan's history icon for the
-   versions menu, and the account's initials. A saved version keeps "Version N", since
-   nothing else on that page says which version it is. */
-.titlebar .titlebar-action-icon,
-.titlebar .titlebar-user-initials { display: none; }
+/* On a phone the live plan's versions menu shrinks to its 36px history icon, beside the account's
+   avatar. A saved version keeps "Version N", since nothing else on that page says which version it is. */
+.titlebar .titlebar-action-icon { display: none; }
 @media (max-width: 640px) {
-  .titlebar [data-versions-live="true"],
-  .titlebar .titlebar-user:has(.titlebar-user-initials) {
+  .titlebar [data-versions-live="true"] {
     width: 36px;
     min-width: 36px;
     height: 36px;
@@ -1392,14 +1389,6 @@ html.js .plan-card[data-closed] {
   }
   .titlebar [data-versions-live="true"] .titlebar-action-icon { display: block; }
   .titlebar [data-versions-live="true"] :is(.titlebar-action-label, .lucide-chevron-down) { display: none; }
-  .titlebar .titlebar-user:has(.titlebar-user-initials) > :not(.titlebar-user-initials) { display: none; }
-  .titlebar .titlebar-user-initials {
-    display: inline;
-    font-size: 13px;
-    font-weight: 600;
-    line-height: 1;
-    letter-spacing: 0.02em;
-  }
 }
 .lock-banner {
   margin-bottom: 0.85rem;

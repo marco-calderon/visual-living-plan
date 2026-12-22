@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query'
-import { Check, ChevronDown } from 'lucide-react'
+import { Check } from 'lucide-react'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -13,7 +13,7 @@ import {
 import { forgetCachedDocuments } from '../offline/forgetDocuments.ts'
 import { startOfflineEngine } from '../offline/engine.ts'
 import { openSettings } from '../../src/settings/settingsSections.ts'
-import { accountInitials } from '../../src/accountInitials.ts'
+import { AccountAvatar } from '../../src/AccountAvatar.tsx'
 import { DesktopModeIcon } from '../../src/DesktopModeSwitch.tsx'
 import { DESKTOP_MODE_SIDES, type PlanHost } from '../../src/hostToolbar.ts'
 
@@ -82,35 +82,34 @@ export function AccountMenu({ label, host = 'cloud' }: { label: string; host?: P
   const logOut = useMutation({ mutationFn: signOut })
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className="plan-btn plan-btn-secondary titlebar-user" aria-label="Account menu">
-        <span className="titlebar-user-label">{label}</span>
-        {/* Phones show these in place of the name (src/planPage.css). */}
-        <span className="titlebar-user-initials" aria-hidden="true">
-          {accountInitials(label)}
-        </span>
-        <ChevronDown size={16} aria-hidden="true" />
+      <DropdownMenuTrigger className="plan-btn plan-btn-secondary titlebar-user titlebar-avatar" aria-label="Account menu" title={label}>
+        <AccountAvatar label={label} />
       </DropdownMenuTrigger>
       <DropdownMenuContent>
         {inDesktopApp() ? <DesktopModeItems host={host} /> : null}
-        <DropdownMenuLinkItem href="/dashboard">Dashboard</DropdownMenuLinkItem>
-        <DropdownMenuLinkItem
-          href="/settings"
-          onClick={(event) => {
-            // A plain click opens the modal over this page. Modified clicks keep the link.
-            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-            if (openSettings()) event.preventDefault()
-          }}
-        >
-          Settings
-        </DropdownMenuLinkItem>
-        <DropdownMenuItem
-          disabled={logOut.isPending}
-          onClick={() => {
-            logOut.mutate()
-          }}
-        >
-          Log out
-        </DropdownMenuItem>
+        <DropdownMenuGroup>
+          {/* The toolbar shows only initials, so the menu says whose account this is. */}
+          <DropdownMenuGroupLabel className="account-menu-name">{label}</DropdownMenuGroupLabel>
+          <DropdownMenuLinkItem href="/dashboard">Dashboard</DropdownMenuLinkItem>
+          <DropdownMenuLinkItem
+            href="/settings"
+            onClick={(event) => {
+              // A plain click opens the modal over this page. Modified clicks keep the link.
+              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+              if (openSettings()) event.preventDefault()
+            }}
+          >
+            Settings
+          </DropdownMenuLinkItem>
+          <DropdownMenuItem
+            disabled={logOut.isPending}
+            onClick={() => {
+              logOut.mutate()
+            }}
+          >
+            Log out
+          </DropdownMenuItem>
+        </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   )
