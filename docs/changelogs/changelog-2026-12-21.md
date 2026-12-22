@@ -20,7 +20,7 @@ No migration or registry restart needed.
 
 ## 2.39.0
 
-**PR:** TBD
+**PR:** [#222](https://github.com/marco-calderon/visual-living-plan/pull/222)
 
 **Bump:** minor
 
