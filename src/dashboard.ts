@@ -48,6 +48,8 @@ export type DashboardRow = PlanRecord & { earlier?: boolean }
  * - `active`: the plan is open and an agent is connected to it.
  * - `idle`: the plan is open, and no agent is waiting on it.
  * - `executed` and `interrupted`: the run is over.
+ *
+ * Self-contained: the local dashboard script inlines it with `toString()`.
  */
 export type PlanActivity = 'active' | 'idle' | 'executed' | 'interrupted'
 
@@ -149,17 +151,23 @@ export function periodRange(period: DashboardPeriod, now: number, timeZone?: str
   return { from: start.getTime(), to: now, label: PERIOD_LABEL[period] }
 }
 
-/** When an open plan was last used: started, published, answered, or held by an agent. */
-function lastUsedAt(plan: PlanRecord): number {
+/**
+ * When a plan was last used: started, published, answered, or held by an agent. An open plan with an
+ * agent on it is in use at `now`. A finished run was last used when it ended. Self-contained: the local dashboard script inlines it with `toString()`.
+ */
+export function lastUsedAt(
+  plan: Pick<PlanRecord, 'status' | 'startedAt' | 'endedAt' | 'heartbeatAt' | 'agentSeenAt' | 'lastActiveAt' | 'agentConnected' | 'executionActive'>,
+  now: number,
+): number {
+  if (plan.status !== 'running') return plan.endedAt ?? plan.heartbeatAt
+  if (plan.agentConnected || plan.executionActive) return now
   return Math.max(plan.startedAt, plan.heartbeatAt || 0, plan.agentSeenAt ?? 0, plan.lastActiveAt ?? 0)
 }
 
 function overlaps(plan: PlanRecord, from: number, to: number): boolean {
   if (plan.startedAt > to) return false
   // A plan nobody closed stays open for weeks. It counts only in the periods it was used in.
-  if (plan.status === 'running') return Boolean(plan.agentConnected || plan.executionActive) || lastUsedAt(plan) >= from
-  const ended = plan.endedAt ?? plan.heartbeatAt
-  return ended >= from
+  return lastUsedAt(plan, to) >= from
 }
 
 export function buildDashboard(records: PlanRecord[], period: DashboardPeriod, now = Date.now(), timeZone?: string): DashboardPayload {

@@ -1,0 +1,231 @@
+import assert from 'node:assert/strict'
+import { after, before, test } from 'node:test'
+import { chromium, type Browser, type Page } from 'playwright'
+import { renderDashboardPage } from '../src/dashboardPage.ts'
+
+const HOUR = 3_600_000
+const DAY = 24 * HOUR
+const LONG_TITLE =
+  "Plan the neighborhood library's summer reading challenge, from sign-up sheets and reminders to the prize draw and the closing party"
+const WIDTHS = [
+  { name: 'phone', width: 390, height: 844 },
+  { name: 'desktop', width: 1280, height: 900 },
+]
+
+type Row = Record<string, unknown> & { id: string }
+
+function row(id: string, title: string, ago: number, extra: Record<string, unknown> = {}): Row {
+  const now = Date.now()
+  return {
+    id,
+    title,
+    mode: 'watch',
+    status: 'running',
+    url: `http://127.0.0.1:9477/plans/${id}/`,
+    planPath: `/home/sam/plans/${id}.plan.md`,
+    directory: '/home/sam/plans',
+    startedAt: now - ago - DAY,
+    heartbeatAt: now - ago,
+    agentSeenAt: now - ago,
+    durationMs: ago + DAY,
+    phaseTotal: 0,
+    phaseDone: 0,
+    git: { isRepo: false },
+    ...extra,
+  }
+}
+
+const plans = () => [
+  row('podcast', 'Podcast notes template', DAY, { status: 'executed', endedAt: Date.now() - DAY, phaseDone: 4, phaseTotal: 4, outcome: 'approve' }),
+  row('bike', 'Bike repair log import', 5 * DAY, { phaseDone: 3, phaseTotal: 7 }),
+  row('trail', 'Trail map offline mode', HOUR, { agentConnected: true, phaseDone: 2, phaseTotal: 4 }),
+  row('library', LONG_TITLE, 2 * DAY, { phaseTotal: 6, interactionTotal: 3, interactionDone: 1 }),
+  row('recipe', 'Move the recipe box to the new search index', 2 * HOUR, { phaseDone: 2, phaseTotal: 9, pendingCount: 1 }),
+]
+
+let browser: Browser
+
+before(async () => {
+  browser = await chromium.launch({ args: ['--no-sandbox'] })
+})
+
+after(async () => {
+  await browser?.close()
+})
+
+type Host = { page: Page; deleted: string[]; polls: () => number; errors: string[]; rows: Row[] }
+
+/** The local dashboard with its API answered here. A deleted plan leaves the next answer. */
+async function open(size: { width: number; height: number }, rows: Row[] = plans()): Promise<Host> {
+  const page = await browser.newPage({ viewport: size })
+  const deleted: string[] = []
+  const errors: string[] = []
+  let polls = 0
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.route('**/*', (route) => {
+    const url = new URL(route.request().url())
+    if (url.pathname === '/dashboard') return route.fulfill({ contentType: 'text/html', body: renderDashboardPage() })
+    if (url.pathname === '/api/dashboard') {
+      polls += 1
+      const now = Date.now()
+      const summary = { period: 'day', label: 'Today', from: now - HOUR, to: now, plans: 3, started: 1, running: 4, active: 1, questions: 3, durationMs: HOUR }
+      return route.fulfill({ json: { summary, plans: rows.filter((entry) => !deleted.includes(entry.id)) } })
+    }
+    if (url.pathname === '/api/dashboard/search') {
+      return route.fulfill({ json: { terms: ['recipe'], version: url.searchParams.get('version') ?? 'live', searchedPlans: 5, plans: [], truncated: false } })
+    }
+    if (route.request().method() === 'DELETE') {
+      deleted.push(url.pathname.split('/').pop() ?? '')
+      return route.fulfill({ json: { ok: true } })
+    }
+    return route.abort()
+  })
+  await page.goto('http://127.0.0.1:9477/dashboard')
+  await page.waitForFunction(() => !document.querySelector('#plans')?.hasAttribute('aria-busy'))
+  return { page, deleted, polls: () => polls, errors, rows }
+}
+
+const titles = (page: Page) => page.locator('.dash-row-title').allTextContents()
+const head = (page: Page, id: string) => page.locator(`[data-plan="${id}"] .dash-row-head`)
+
+for (const size of WIDTHS) {
+  test(`${size.name}: each plan is one line, waiting plans first, with its question in sight`, async () => {
+    const { page, errors } = await open(size)
+    try {
+      assert.deepEqual((await titles(page)).map((title) => title.slice(0, 5)), ['Move ', 'Plan ', 'Trail', 'Bike ', 'Podca'])
+      const heights = await page.locator('.dash-row-head').evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height))
+      assert.ok(heights.every((height) => height >= 44 && height <= 56), heights.join())
+      assert.equal(await page.locator('[data-plan="recipe"] .dash-ask').innerText(), '1 question')
+      assert.equal(await page.locator('[data-plan="library"] .dash-ask').innerText(), '2 questions')
+      assert.equal(await page.locator('[data-plan="bike"] .dash-ask').count(), 0)
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), size.width)
+      // Zero progress draws the track alone. Partial progress fills part of it.
+      assert.equal(await page.locator('[data-plan="library"] .dash-ring circle').count(), 1)
+      assert.equal(await page.locator('[data-plan="bike"] .dash-ring circle[stroke-dasharray]').count(), 1)
+      assert.deepEqual(errors, [])
+    } finally {
+      await page.close()
+    }
+  })
+
+  test(`${size.name}: a row opens in place with its full title, facts, and actions, one at a time`, async () => {
+    const { page } = await open(size)
+    try {
+      const title = page.locator('[data-plan="library"] .dash-row-title')
+      const cut = () => title.evaluate((node) => node.scrollWidth > node.clientWidth)
+      if (size.name === 'phone') assert.equal(await cut(), true)
+      await head(page, 'library').click()
+      assert.equal(await cut(), false)
+      const body = page.locator('[data-plan="library"] .dash-row-body')
+      assert.match(await body.innerText(), /Answers\s+1 of 3/)
+      const link = body.getByRole('link', { name: 'Open plan' })
+      assert.equal(await link.getAttribute('href'), 'http://127.0.0.1:9477/plans/library/')
+      const [openBox, deleteBox] = [await link.boundingBox(), await body.getByRole('button', { name: 'Delete' }).boundingBox()]
+      assert.ok(openBox && deleteBox && deleteBox.x - (openBox.x + openBox.width) > 60)
+      assert.ok(openBox.height >= 44 && deleteBox.height >= 44)
+
+      // The keyboard opens another row, which closes the first and keeps focus.
+      await head(page, 'podcast').focus()
+      await page.keyboard.press('Enter')
+      assert.equal(await body.isVisible(), false)
+      assert.equal(await page.evaluate(() => document.activeElement?.closest('.dash-row')?.getAttribute('data-plan')), 'podcast')
+      assert.equal(await page.locator('.dash-row-head[aria-expanded="true"]').count(), 1)
+      // A finished plan has no page to open.
+      assert.equal(await page.getByRole('link', { name: 'Open plan' }).count(), 0)
+      await page.keyboard.press('Space')
+      assert.equal(await page.locator('.dash-row-head[aria-expanded="true"]').count(), 0)
+    } finally {
+      await page.close()
+    }
+  })
+
+  test(`${size.name}: Delete asks first`, async () => {
+    const { page, deleted } = await open(size)
+    try {
+      await head(page, 'library').click()
+      await page.locator('.dash-delete').click()
+      const dialog = page.getByRole('dialog', { name: 'Delete this plan?' })
+      assert.match(await dialog.innerText(), /summer reading challenge/)
+      await dialog.getByRole('button', { name: 'Cancel' }).click()
+      assert.deepEqual(deleted, [])
+      await page.locator('.dash-delete').click()
+      await dialog.getByRole('button', { name: 'Delete' }).click()
+      await head(page, 'library').waitFor({ state: 'detached' })
+      assert.deepEqual(deleted, ['library'])
+    } finally {
+      await page.close()
+    }
+  })
+
+  test(`${size.name}: the tabs, the status choices, and search all reach the list`, async () => {
+    const { page } = await open(size)
+    try {
+      assert.deepEqual(
+        (await page.locator('.dash-tabs .dash-tab').allInnerTexts()).map((text) => text.replace(/\s+/g, ' ')),
+        ['All 5', 'Waiting 2', 'Working 1', 'Finished 1'],
+      )
+      await page.getByRole('button', { name: 'Waiting 2' }).click()
+      assert.equal((await titles(page)).length, 2)
+
+      const options = page.getByRole('button', { name: 'Filter and search options' })
+      await options.click()
+      const popover = page.locator('#dash-options')
+      const box = await popover.boundingBox()
+      assert.ok(box && box.x >= 0 && box.x + box.width <= size.width)
+      await page.getByLabel('Interrupted').check()
+      assert.equal(await page.locator('#empty').innerText(), 'No interrupted plans today.')
+      assert.equal(await options.getAttribute('data-on'), '')
+      await page.getByLabel('Idle').check()
+      assert.deepEqual((await titles(page)).map((title) => title.slice(0, 5)), ['Move ', 'Plan ', 'Bike '])
+      await page.keyboard.press('Escape')
+      assert.equal(await popover.isVisible(), false)
+
+      await page.getByRole('searchbox').fill('recipe')
+      await page.locator('#search-view').waitFor()
+      assert.equal(await page.locator('#plans').isVisible(), false)
+      await page.getByRole('button', { name: 'Clear' }).click()
+      assert.equal(await page.locator('#plans').isVisible(), true)
+
+      await page.getByRole('button', { name: 'Activity numbers' }).click()
+      const numbers = await page.locator('#dash-activity').boundingBox()
+      assert.ok(numbers && numbers.x >= 0 && numbers.x + numbers.width <= size.width)
+      assert.match(await page.locator('#stats').innerText(), /Agents connected\s+1 of 4/)
+    } finally {
+      await page.close()
+    }
+  })
+
+  test(`${size.name}: an account with no plans says what will show up`, async () => {
+    const { page } = await open(size, [])
+    try {
+      assert.match(await page.locator('#empty').innerText(), /No plans today\.\s+When an agent serves a plan/)
+      assert.equal(await page.locator('.dash-row').count(), 0)
+      assert.equal(await page.locator('#list-head').isVisible(), false)
+    } finally {
+      await page.close()
+    }
+  })
+}
+
+test('a refresh keeps the open row and focus, and a long list shows the rest on demand', async () => {
+  const many = Array.from({ length: 15 }, (_, index) => row(`many-${index}`, `Garden bed ${index}`, index * HOUR))
+  const { page, rows, polls } = await open(WIDTHS[1]!, many)
+  try {
+    assert.equal(await page.locator('.dash-row').count(), 12)
+    await head(page, 'many-3').click()
+    await page.locator('[data-plan="many-3"] .dash-delete').focus()
+    // The plan gains a phase, so its row is drawn again.
+    Object.assign(rows[3]!, { phaseTotal: 2, phaseDone: 1 })
+    const before = polls()
+    await page.locator('#refresh').dispatchEvent('click')
+    await page.getByText('1 of 2 phases').waitFor()
+    assert.ok(polls() > before)
+    assert.equal(await head(page, 'many-3').getAttribute('aria-expanded'), 'true')
+    assert.equal(await page.evaluate(() => document.activeElement?.className), 'dash-delete')
+    await page.getByRole('button', { name: 'Show 3 more' }).click()
+    assert.equal(await page.locator('.dash-row').count(), 15)
+    assert.equal(await page.locator('#more').isVisible(), false)
+  } finally {
+    await page.close()
+  }
+})

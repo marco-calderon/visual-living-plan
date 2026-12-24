@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Search } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { ListFilter, Search } from "lucide-react";
 import { Button } from "../../client/ui/button.tsx";
 import {
   dashboardSearchCss,
@@ -13,6 +13,7 @@ import {
   throttle,
   versionLabel,
 } from "../dashboardSearchView.ts";
+import { DashboardPopover } from "./DashboardPopover.tsx";
 import type { DashboardSearchPlan, DashboardSearchResponse } from "../planSearch.ts";
 
 type SearchState =
@@ -30,14 +31,22 @@ type TypedSearch = ReturnType<typeof throttle<[string, SearchOptions]>>;
  * runs the search; this field only sends the text. It searches while someone types, at most
  * once per SEARCH_THROTTLE_MS, and Enter searches at once. Live text only unless "Include saved
  * versions" is checked. While a search is shown, `onActiveChange(true)` lets the page hide its
- * plan table.
+ * plan list. The tabs share the bar with the field, and the status choices share its options.
  */
 export function DashboardSearch({
   offline: offlineNow,
   onActiveChange,
+  tabs,
+  statusOptions,
+  statusChosen,
 }: {
   offline: boolean;
   onActiveChange: (active: boolean) => void;
+  tabs: ReactNode;
+  /** The first group in the options popover. */
+  statusOptions: ReactNode;
+  /** A status only the popover shows is chosen, so its button is marked. */
+  statusChosen: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [versions, setVersions] = useState(false);
@@ -153,6 +162,8 @@ export function DashboardSearch({
   return (
     <>
       <style dangerouslySetInnerHTML={{ __html: dashboardSearchCss() }} />
+      <div className="dash-bar">
+        {tabs}
       <form className="dash-search" role="search" aria-label="Search plans" onSubmit={submit}>
         <span className="dash-search-box" data-busy={busy ? "" : undefined}>
           <span className="dash-search-icon" aria-hidden="true">
@@ -164,7 +175,7 @@ export function DashboardSearch({
             className="dash-search-field"
             type="search"
             maxLength={200}
-            placeholder={offline ? "Search needs a connection" : "Search plan titles and text"}
+            placeholder={offline ? "Search needs a connection" : "Search plans"}
             aria-label="Search plans"
             autoComplete="off"
             disabled={offline}
@@ -178,24 +189,6 @@ export function DashboardSearch({
             }}
           />
         </span>
-        <label className="dash-search-option">
-          <input
-            type="checkbox"
-            checked={versions}
-            disabled={offline}
-            onChange={(event) => toggle({ versions: event.target.checked, any })}
-          />{" "}
-          Include saved versions
-        </label>
-        <label className="dash-search-option">
-          <input
-            type="checkbox"
-            checked={any}
-            disabled={offline}
-            onChange={(event) => toggle({ versions, any: event.target.checked })}
-          />{" "}
-          Match any term
-        </label>
         {shown ? (
           <span className="dash-search-actions">
             <Button type="button" variant="ghost" onClick={() => clear(true)}>
@@ -203,7 +196,38 @@ export function DashboardSearch({
             </Button>
           </span>
         ) : null}
+        <DashboardPopover
+          id="dash-options"
+          label="Filter and search options"
+          icon={<ListFilter />}
+          className="dash-pop-options"
+          marked={statusChosen || versions || any}
+        >
+          {statusOptions}
+          <fieldset>
+            <legend>Search</legend>
+            <label className="dash-option">
+              <input
+                type="checkbox"
+                checked={versions}
+                disabled={offline}
+                onChange={(event) => toggle({ versions: event.target.checked, any })}
+              />
+              Include saved versions
+            </label>
+            <label className="dash-option">
+              <input
+                type="checkbox"
+                checked={any}
+                disabled={offline}
+                onChange={(event) => toggle({ versions, any: event.target.checked })}
+              />
+              Match any term
+            </label>
+          </fieldset>
+        </DashboardPopover>
       </form>
+      </div>
       {offline ? (
         <p className="dash-search-note">Search reads the plans on this host, so it needs a connection.</p>
       ) : null}

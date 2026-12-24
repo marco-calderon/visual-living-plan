@@ -1,6 +1,5 @@
-import { MoreHorizontal, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { PlanVersionsSubmenu } from '../../client/chrome/PlanVersionsMenu.tsx'
+import { PlanVersionsMenuMount } from '../../client/chrome/PlanVersionsMenu.tsx'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -11,27 +10,18 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '../../client/ui/alert-dialog.tsx'
-import { Button } from '../../client/ui/button.tsx'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '../../client/ui/dropdown-menu.tsx'
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../../client/ui/tooltip.tsx'
 
 type PlanRowActionsProps = {
+  /** The plan page. Empty for a finished plan, which has none to open. */
+  openUrl?: string
   offline?: boolean
   planId?: string
   /** Named in the delete confirmation. */
   title?: string
   showVersions?: boolean
-  /** Hide the plan from the dashboard. Resolves false when the request failed. The menu shows Delete only when this is set. */
+  /** Hide the plan from the dashboard. Resolves false when the request failed. Delete shows only when this is set. */
   onDelete?: () => Promise<boolean>
 }
-
-const MORE_LABEL = 'More actions'
 
 function DeleteDialog({
   open,
@@ -86,65 +76,29 @@ function DeleteDialog({
   )
 }
 
-function MoreMenu({ offline, planId, title, showVersions, onDelete }: PlanRowActionsProps) {
-  const [open, setOpen] = useState(false)
+/** An open row's actions: Open plan and Versions at the start, Delete alone at the other end. */
+export function PlanRowActions({ openUrl, planId, title, offline, showVersions = false, onDelete }: PlanRowActionsProps) {
   const [confirming, setConfirming] = useState(false)
+  const versions = showVersions && planId
+  if (!openUrl && !versions && !onDelete) return null
   return (
-    <>
-      <DropdownMenu open={open} onOpenChange={setOpen}>
-        <Tooltip disabled={open}>
-          <TooltipTrigger
-            render={<DropdownMenuTrigger aria-label={MORE_LABEL} render={<Button variant="ghost" className="plan-action" />} />}
-          >
-            <MoreHorizontal size={16} aria-hidden="true" />
-          </TooltipTrigger>
-          <TooltipContent>{MORE_LABEL}</TooltipContent>
-        </Tooltip>
-        <DropdownMenuContent>
-          {showVersions && planId ? <PlanVersionsSubmenu planId={planId} /> : null}
-          {onDelete ? (
-            <>
-              {showVersions && planId ? <DropdownMenuSeparator /> : null}
-              <DropdownMenuItem className="plan-menu-danger" disabled={offline} onClick={() => setConfirming(true)}>
-                <span className="plan-menu-label">
-                  <Trash2 size={16} aria-hidden="true" />
-                  Delete
-                </span>
-              </DropdownMenuItem>
-            </>
-          ) : null}
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {onDelete ? (
-        <DeleteDialog open={confirming} onOpenChange={setConfirming} title={title || 'Untitled plan'} onDelete={onDelete} />
+    <div className="dash-row-actions">
+      {openUrl ? (
+        <a className="plan-btn plan-btn-primary" href={openUrl}>
+          Open plan
+        </a>
       ) : null}
-    </>
-  )
-}
-
-/** Server render shows the trigger only. The menu mounts after hydration, so its ids and portal match. */
-function MoreMenuMount(props: PlanRowActionsProps) {
-  const [mounted, setMounted] = useState(false)
-  useEffect(() => {
-    setMounted(true)
-  }, [])
-  if (mounted) return <MoreMenu {...props} />
-  return (
-    <Button type="button" variant="ghost" className="plan-action" aria-label={MORE_LABEL} aria-haspopup="menu" aria-expanded={false}>
-      <MoreHorizontal size={16} aria-hidden="true" />
-    </Button>
-  )
-}
-
-/** One dashboard row's actions: a menu with versions and Delete. The plan title opens the plan. */
-export function PlanRowActions(props: PlanRowActionsProps) {
-  const { planId, showVersions = false, onDelete } = props
-  if (!(showVersions && planId) && !onDelete) return null
-  return (
-    <TooltipProvider>
-      <div className="plan-actions">
-        <MoreMenuMount {...props} />
-      </div>
-    </TooltipProvider>
+      {versions ? (
+        <PlanVersionsMenuMount planId={planId} label="Versions" triggerClassName="plan-btn plan-btn-secondary" />
+      ) : null}
+      {onDelete ? (
+        <>
+          <button type="button" className="dash-delete" disabled={offline} onClick={() => setConfirming(true)}>
+            Delete
+          </button>
+          <DeleteDialog open={confirming} onOpenChange={setConfirming} title={title || 'Untitled plan'} onDelete={onDelete} />
+        </>
+      ) : null}
+    </div>
   )
 }

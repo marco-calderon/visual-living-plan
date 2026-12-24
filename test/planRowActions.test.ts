@@ -22,29 +22,32 @@ function control(source: string, label: string): string {
   return source.slice(start, end + tag.length + 3)
 }
 
-test('a row shows one More actions button and no Open button', () => {
+test('an open row offers Open plan and Versions first and Delete last, with no menu to open', () => {
   const source = html({
+    openUrl: 'https://plans.example/plans/abc/',
     planId: 'abc',
     title: 'Rate limiting rollout',
     showVersions: true,
     onDelete: async () => true,
   })
-
-  const more = control(source, 'More actions')
-  assert.match(more, /plan-btn-ghost/)
-  assert.match(more, /aria-haspopup="menu"/)
-  assert.match(more, /lucide-ellipsis|lucide-more-horizontal/)
-
-  // The title opens the plan. Versions and Delete live in the menu.
-  assert.doesNotMatch(source, /aria-label="Open"/)
-  assert.doesNotMatch(source, /aria-label="Versions"/)
-  assert.equal(source.match(/class="[^"]*\bplan-action\b[^"]*"/g)?.length, 1)
+  assert.match(source, /<a class="plan-btn plan-btn-primary" href="https:\/\/plans\.example\/plans\/abc\/">Open plan<\/a>/)
+  const order = ['Open plan', 'Versions', 'Delete'].map((label) => source.indexOf(label))
+  assert.ok(order.every((at, index) => at > (order[index - 1] ?? -1)), order.join())
+  assert.doesNotMatch(source, /More actions/)
+  // The confirmation shows only after a press.
+  assert.doesNotMatch(source, /Delete this plan\?/)
 })
 
-test('neither dashboard offers the plan file in a row menu', async () => {
+test('a finished plan has no Open plan, and Delete waits for a connection', () => {
+  const source = html({ planId: 'abc', offline: true, onDelete: async () => true })
+  assert.doesNotMatch(source, /Open plan/)
+  assert.match(source, /class="dash-delete" disabled=""/)
+})
+
+test('neither dashboard links the plan file from a row', async () => {
   for (const path of ['../src/routes/PlanRowActions.tsx', '../src/dashboardClientScript.ts']) {
     const source = await readFile(new URL(path, import.meta.url), 'utf8')
-    assert.doesNotMatch(source, /Plan file|\/archive\//, path)
+    assert.doesNotMatch(source, /\/archive\//, path)
   }
 })
 
