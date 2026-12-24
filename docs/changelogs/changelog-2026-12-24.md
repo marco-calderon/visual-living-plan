@@ -2,7 +2,7 @@
 
 ## 2.43.0
 
-**PR:** #TBD
+**PR:** [#227](https://github.com/marco-calderon/visual-living-plan/pull/227)
 
 **Bump:** minor
 
