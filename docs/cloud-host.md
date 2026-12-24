@@ -88,6 +88,21 @@ Deploy production after setting it, because production must answer the proxy cal
 
 `wrangler.jsonc` pins `account_id`, so the build's Worker lookup always runs in this account. When a build fails with "The name in your wrangler.json file (visual-living-plan) must match the name of your Worker" and the name is correct, the Git connection points at a Worker that no longer exists. Add the build variable `WRANGLER_LOG=debug` to see the expected and actual Worker tags. Disconnect and reconnect the repository under Settings → Build to fix it.
 
+## Browser errors
+
+The hosted pages can send browser errors to PostHog ([ADR 0047](architecture/decisions/0047-browser-errors-to-posthog.md)). This is off until the build has a key. Add these in Worker → Settings → Build → Build variables and secrets. They are build settings, not Worker secrets, so `wrangler secret put` does not set them:
+
+| Name | Type | Value |
+|---|---|---|
+| `POSTHOG_KEY` | Variable | The project key, which starts with `phc_`. Every visitor can read it |
+| `POSTHOG_REGION` | Variable | `us` or `eu`. A build with a key and no valid region fails |
+| `POSTHOG_PROJECT_ID` | Variable | The project's number. Needed for source maps |
+| `POSTHOG_PERSONAL_API_KEY` | Secret | A personal API key with the `error_tracking:write` scope. Needed for source maps. Never commit it |
+
+Then run the production build again. The last two are optional: without both, errors still arrive, with minified stacks. Source maps upload only from a build of `main`, and are deleted before the deploy.
+
+Errors from a build of `main` are marked `production`, and all others `preview`. Workers Builds sets `WORKERS_CI_BRANCH`, which decides this, so a build made by hand is marked `preview` unless you set it to `main`. To stop reporting, remove `POSTHOG_KEY` and build again.
+
 ## Notifications
 
 The installed web app gets Web Push ([ADR 0046](architecture/decisions/0046-web-push.md)). It needs no secret, migration, or extra Cloudflare project: the Worker makes its VAPID key the first time a signed-in page opens Settings, then Notifications, and keeps it in the `push_keys` D1 table beside `push_subscriptions`. Both tables are created on first use. Production and previews have separate D1 databases, so each has its own key.

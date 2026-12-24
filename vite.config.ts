@@ -2,10 +2,35 @@ import { readFileSync } from 'node:fs'
 import { cloudflare } from '@cloudflare/vite-plugin'
 import { tanstackStart } from '@tanstack/react-start/plugin/vite'
 import viteReact from '@vitejs/plugin-react'
+import posthogSourceMaps from '@posthog/rollup-plugin'
 import { defineConfig, type Plugin } from 'vite'
 import { fileURLToPath } from 'node:url'
+import { errorReporting, sourceMapUpload } from './src/errorReportingSettings.ts'
 
 const PRECACHE_ASSET = /\.(?:js|mjs|css|wasm|woff2?|ttf|otf|png|jpe?g|gif|webp|avif|svg|ico)$/i
+
+const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string }
+
+/**
+ * Sends the browser build's source maps to PostHog and deletes them, so they are never deployed.
+ * Off unless the production build has the secret setting. A failed upload does not stop the deploy.
+ */
+function sourceMapPlugins(): Plugin[] {
+  const upload = sourceMapUpload(process.env)
+  if (!upload) return []
+  const { config: _config, ...plugin } = posthogSourceMaps({
+    ...upload,
+    sourcemaps: { releaseName: 'visual-living-plan', releaseVersion: version, deleteAfterUpload: true, failOnError: false },
+  }) as Plugin
+  return [
+    {
+      name: 'living-plan-client-source-maps',
+      // The plugin's own `config` turns maps on for the Worker as well, where nothing deletes them.
+      config: () => ({ environments: { client: { build: { sourcemap: 'hidden' } } } }),
+    },
+    { ...plugin, apply: 'build', applyToEnvironment: (environment) => environment.name === 'client' },
+  ]
+}
 
 /** Lists the client build so the shell worker can precache it on install. */
 function precacheManifestPlugin(): Plugin {
@@ -27,17 +52,20 @@ function precacheManifestPlugin(): Plugin {
         urls.push(`/${fileName}`)
       }
       urls.sort()
-      const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string }
       this.emitFile({
         type: 'asset',
         fileName: 'precache-manifest.json',
-        source: JSON.stringify({ version: pkg.version, urls }),
+        source: JSON.stringify({ version, urls }),
       })
     },
   }
 }
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
+  define: {
+    // `vite dev` never reports, whatever is in the environment.
+    __ERROR_REPORTING__: JSON.stringify(command === 'build' ? errorReporting(process.env, version) : null),
+  },
   resolve: {
     tsconfigPaths: true,
     dedupe: ['react', 'react-dom'],
@@ -83,5 +111,6 @@ export default defineConfig({
     tanstackStart({ server: { entry: 'startServer' } }),
     viteReact(),
     precacheManifestPlugin(),
+    ...sourceMapPlugins(),
   ],
-})
+}))
