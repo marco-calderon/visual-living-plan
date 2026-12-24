@@ -21,6 +21,7 @@ import { SHELL_CACHE_VERSION } from '../shellCache'
 import { createAuthFor, originFor, readSession, type HostEnv } from './app'
 import { hostedOAuthStore } from './mcpOAuthStore'
 import { createHostedPlanTools } from './mcpTools'
+import { reportError } from './reportError'
 
 /** `/mcp`, the OAuth routes, and the two discovery documents. */
 export function isHostedMcpPath(pathname: string): boolean {
@@ -125,6 +126,7 @@ async function answer(request: Request, env: HostEnv): Promise<Response | undefi
       resourceMetadataUrl,
     })
   } catch (error) {
+    if (!(error instanceof OAuthError)) reportError('MCP token check failed', error)
     return bearerAuthChallengeResponse(error, { requiredScopes: [MCP_SCOPE], resourceMetadataUrl })
   }
   const userId = String(authInfo.extra?.userId ?? '')

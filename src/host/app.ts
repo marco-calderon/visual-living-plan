@@ -11,7 +11,8 @@ import { listLinkedAccounts } from './linkedAccounts'
 import { NO_PROGRESS, backfillDue, saveBackfillFailure, hostedAgentPresence, hostedDashboard, hostedProgress, saveHostedProgress, type HostedPlanRow } from './hostedDashboard'
 import { LATEST_PLAN_VERSION_SQL, ensurePlanVersions, listPlanVersions, publishPlanVersion, readPlanVersion, storageAfterPublish } from './planVersions'
 import { formatBytes } from '../formatBytes'
-import { rehydrateRequest } from './rehydrateRequest'
+import { bodyDidNotParse, rehydrateRequest } from './rehydrateRequest'
+import { reportError } from './reportError'
 import { requestOrigin } from './requestOrigin'
 import { readIteration } from '../reviewRound'
 import { handleHostedMcp, isHostedMcpPath } from './mcpHost'
@@ -59,8 +60,10 @@ export function createHostApp(env: HostEnv, options: { auth?: (request: Request)
     .onBeforeHandle((context) => {
       rehydrateRequest(context)
     })
-    .onError(({ code, error }) => {
+    .onError((context) => {
+      const { code, error } = context
       if (code === 'NOT_FOUND') return text(404, 'Not found')
+      if (!bodyDidNotParse(context, error)) reportError('Host request failed', error)
       return text(500, error instanceof Error ? error.message : 'Unknown error')
     })
     .get('/api/health', () => ({ ok: true }))
@@ -129,7 +132,8 @@ async function accountPushRead(request: Request, env: HostEnv, auth: ReturnType<
     const endpoint = new URL(request.url).searchParams.get('endpoint')
     const subscribed = endpoint ? await hasPushSubscription(env.DB, session.user.id, endpoint) : false
     return Response.json({ publicKey: keys?.publicKey ?? null, subscribed })
-  } catch {
+  } catch (error) {
+    reportError('Notifications read failed', error)
     return text(500, 'Could not read notifications.')
   }
 }
@@ -210,7 +214,8 @@ async function accountDashboardApi(
   let rows: HostedPlanRow[]
   try {
     rows = await listHostedPlanRows(env, session.user.id)
-  } catch {
+  } catch (error) {
+    reportError('Dashboard read failed', error)
     return text(500, 'Could not read the dashboard.')
   }
   return Response.json(hostedDashboard(await backfillHostedPlans(env, session.user.id, rows), selected, origin, Date.now(), timeZone))
@@ -372,7 +377,8 @@ async function accountUsageApi(request: Request, env: HostEnv, auth: ReturnType<
   try {
     await ensurePlanVersions(env.DB)
     return Response.json(await readAccountUsage(env.DB, session.user.id, session.user.tier))
-  } catch {
+  } catch (error) {
+    reportError('Storage usage read failed', error)
     return text(500, 'Could not read storage usage.')
   }
 }
@@ -580,9 +586,19 @@ export type HostedPlanPage = {
   settings: Awaited<ReturnType<typeof readAccountSettings>>
 }
 
+/** The Start pages call these loaders outside the Elysia app, and Start answers 500 without logging what a loader threw. */
+async function reported<T>(where: string, load: () => Promise<T>): Promise<T> {
+  try {
+    return await load()
+  } catch (error) {
+    reportError(where, error)
+    throw error
+  }
+}
+
 /** Plan document and session for the signed-in owner. */
 export async function hostedPlanPage(request: Request, env: HostEnv, planId: string): Promise<Response> {
-  const loaded = await loadHostedPlan(request, env, planId)
+  const loaded = await reported('Plan page load failed', () => loadHostedPlan(request, env, planId))
   if (loaded instanceof Response) return loaded
   return Response.json(loaded)
 }
@@ -736,7 +752,11 @@ function versionSeq(value: string): number {
 }
 
 /** One saved version with the owner's page settings, for the read-only version page. */
-export async function hostedPlanVersionPage(request: Request, env: HostEnv, planId: string, seq: string): Promise<Response> {
+export function hostedPlanVersionPage(request: Request, env: HostEnv, planId: string, seq: string): Promise<Response> {
+  return reported('Plan version page load failed', () => loadHostedPlanVersion(request, env, planId, seq))
+}
+
+async function loadHostedPlanVersion(request: Request, env: HostEnv, planId: string, seq: string): Promise<Response> {
   const origin = originFor(request, env)
   const auth = createAuth(env, origin)
   const session = await readSession(auth, request, env.DB)
