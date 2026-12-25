@@ -172,7 +172,7 @@ See `examples/rate-limit.plan.md`, `examples/form-controls.plan.md`, and `skills
 - `<DataTable>` — an optional state filter. `search` and `sort` on a `<Column>` are off until set. Pagination appears at 100 rows. `<Cell wrap>` breaks a cell onto more than one line. `<Cell wrap="40%">` wraps it inside 40% of the table. `<Column wrap>` and `<DataTable wrap>` wrap every long cell in that column or table. Cells without `wrap` stay on one line, and the table scrolls sideways when those columns do not fit. Cells can hold chips, pills, lists, checkboxes, and other plan components. See `examples/data-table.plan.md`
 - code — a highlighted source block with line numbers, starting at 1. Add `start=40` after the language to number the snippet from another line. Use any fence language other than `mermaid` (`ts`, `python`, `bash`, and so on), in the plan markdown or inside a phase, callout, or approve component. A fence with no language still renders as code
 - diff — a unified diff rendered as hunks. Use a `diff` or `patch` fence, or add `diff` after the language (`ts diff`). Include `---` / `+++` file headers and `@@` hunk ranges; those ranges are the line numbers. A hunk without file headers still renders
-- `<BarChart>` and `<LineChart>` — a chart. One `label, value` row per line
+- `<BarChart>` and `<LineChart>` — a chart. One `label, value` row per line. `ariaLabel` names it for a screen reader; without it, the chart uses its `title`
 - `<Chip>` and `<Pill tone="success|warning|danger|neutral">` — short labels. They are not plan entries
 - `<Stack>`, `<Row>`, `<Box>`, `<HStack>`, `<VStack>`, `<ResponsiveStack>` — layout only. They are not plan entries
 
