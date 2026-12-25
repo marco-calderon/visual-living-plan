@@ -7,6 +7,7 @@ type LeaveWindow = Window & {
   __livingPlanOffline?: {
     hydrated?: boolean
     pendingCount?: () => number
+    comments?: (planId: string) => Array<{ pending: boolean; comment: { text?: string } }>
     submit?: (input: { kind: string; path: string; body: unknown }) => Promise<unknown>
   }
   __rejections?: string[]
@@ -76,4 +77,82 @@ test('a page restored the way Safari does it rejects nothing, and keeps a change
     return (plan.comments ?? []).filter((comment) => comment.text === 'Written after coming back').length
   }
   await expect.poll(sent, { timeout: 20_000 }).toBe(1)
+})
+
+test('every change made after coming back is sent once, each time the page comes back', async ({ page }) => {
+  await page.goto('/')
+  await page.waitForFunction(() => Boolean((window as LeaveWindow).__livingPlanOffline?.hydrated))
+  // Once this page writes the device database itself, a write to the closed one fails its collection.
+  const sentBefore = await page.evaluate(() =>
+    (window as LeaveWindow).__livingPlanOffline?.submit?.({
+      kind: 'comment',
+      path: '/api/comments',
+      body: { partId: 'choice:fail-mode/prompt', kind: 'part', text: 'Before leaving', excerpt: '' },
+    }),
+  )
+  expect(sentBefore).toMatchObject({ ok: true })
+  await expect
+    .poll(() => page.evaluate(() => (window as LeaveWindow).__livingPlanOffline?.comments?.('local').filter((row) => !row.pending).length ?? 0))
+    .toBeGreaterThan(0)
+  const texts: string[] = []
+  for (const round of [1, 2]) {
+    // TanStack closes the device database on `pagehide`, in every browser.
+    await page.evaluate(() => {
+      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+    })
+    for (const count of [1, 2, 3]) {
+      const text = `Return ${round}, change ${count}`
+      texts.push(text)
+      const result = await page.evaluate(
+        (value) =>
+          (window as LeaveWindow).__livingPlanOffline?.submit?.({
+            kind: 'comment',
+            path: '/api/comments',
+            body: { partId: 'choice:fail-mode/prompt', kind: 'part', text: value, excerpt: '' },
+          }),
+        text,
+      )
+      expect(result).toMatchObject({ ok: true })
+    }
+  }
+  const sent = async () => {
+    const plan = (await (await page.request.get('/api/plan')).json()) as { comments?: Array<{ text?: string }> }
+    return (plan.comments ?? []).map((comment) => comment.text ?? '').filter((text) => text.startsWith('Return ')).sort()
+  }
+  await expect.poll(sent, { timeout: 20_000 }).toEqual(texts)
+  expect(await page.evaluate(() => (window as LeaveWindow).__livingPlanOffline?.pendingCount?.())).toBe(0)
+  const saved = () =>
+    page.evaluate(() =>
+      ((window as LeaveWindow).__livingPlanOffline?.comments?.('local') ?? [])
+        .filter((row) => !row.pending)
+        .map((row) => row.comment.text ?? '')
+        .filter((text) => text.startsWith('Return '))
+        .sort(),
+    )
+  await expect.poll(saved).toEqual(texts)
+  // The store that opened again saves on this device: a reload without the plan's data still has them.
+  await page.route('**/api/snapshot', (route) => route.abort())
+  await page.reload()
+  await page.waitForFunction(() => Boolean((window as LeaveWindow).__livingPlanOffline?.hydrated))
+  await expect.poll(saved).toEqual(texts)
+})
+
+test('a change is not called queued when another tab sends the outbox and the network is down', async ({ page, context }) => {
+  const other = await context.newPage()
+  await other.goto('/')
+  await other.waitForFunction(async (name) => (await navigator.locks.query()).held?.some((lock) => lock.name === name) ?? false, OUTBOX_LOCK)
+  await page.goto('/')
+  await page.waitForFunction(() => Boolean((window as LeaveWindow).__livingPlanOffline?.hydrated))
+  await context.route('**/api/comments', (route) => route.abort())
+  const result = await page.evaluate(() => {
+    Object.defineProperty(navigator, 'onLine', { get: () => false, configurable: true })
+    return (window as LeaveWindow).__livingPlanOffline?.submit?.({
+      kind: 'comment',
+      path: '/api/comments',
+      body: { partId: 'choice:fail-mode/prompt', kind: 'part', text: 'Not kept', excerpt: '' },
+    })
+  })
+  expect(result).toMatchObject({ ok: false, text: 'Could not send this change, and it is not saved on this device. Try again.' })
+  expect(result).not.toHaveProperty('queued')
 })

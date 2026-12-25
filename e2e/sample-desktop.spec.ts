@@ -161,7 +161,10 @@ test('sample plan works on a desktop viewport', async ({ page }) => {
     const thread = page.getByRole('dialog', { name: 'risk · Redis dependency' })
     await expect(thread.getByText('Call out the fail-open choice in the runbook')).toBeVisible()
     await page.keyboard.press('Escape')
+    // The run started next moves the revision, and a mode change still on its way would be refused as stale.
+    const modeSaved = page.waitForResponse((response) => response.url().endsWith('/api/mode'))
     await page.getByRole('button', { name: 'Turn comments off' }).click()
+    await modeSaved
   })
 
   await test.step('live execution locks the plan, then unlocks', async () => {
