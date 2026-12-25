@@ -271,7 +271,7 @@ These components only arrange their children. They are not plan entries, and the
 
 `<Mermaid>` takes the diagram as its children, the same source a `mermaid` fence uses.
 
-`<BarChart ariaLabel="Rejects">` and `<LineChart ariaLabel="Latency">` take one `label, value` row per line:
+`<BarChart ariaLabel="Rejects">` and `<LineChart ariaLabel="Latency">` take one `label, value` row per line. `ariaLabel` names the chart for a screen reader. Without it, the chart uses its `title`, or "Bar chart" or "Line chart":
 
 ```mdx
 <BarChart ariaLabel="Rejects by window">
