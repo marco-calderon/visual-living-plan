@@ -82,6 +82,13 @@ describe('error report clean-up', () => {
     }
   })
 
+  test('an unknown message keeps a known kind of error in front of it, and nothing else', () => {
+    assert.equal(cleanMessage('AbortError: Promise was rejected because the browsing context is going away'), `AbortError: ${HIDDEN_MESSAGE}`)
+    assert.equal(cleanMessage('NotAllowedError: Acme launch for ada@example.com'), `NotAllowedError: ${HIDDEN_MESSAGE}`)
+    assert.equal(cleanMessage('AcmeError: Acme launch'), HIDDEN_MESSAGE)
+    assert.equal(cleanMessage('Acme launch AbortError: tok_abc123'), HIDDEN_MESSAGE)
+  })
+
   test('a report keeps the listed fields and drops every other one', () => {
     const chunk = '794beaba-aaf3-5add-9a3f-ab4731f1f14f'
     const secret = 'Acme-secret'

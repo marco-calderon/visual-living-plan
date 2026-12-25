@@ -5,7 +5,8 @@
  * failed to parse, a stack names the page's URL, and a plan's own code can throw any string. So a
  * report is rebuilt from the few fields listed here, and no message is passed through. A message
  * the browser or React writes is replaced by its fixed wording without the names in it. Any other becomes
- * `HIDDEN_MESSAGE`; the stack still says where it was thrown.
+ * `HIDDEN_MESSAGE`; the stack still says where it was thrown. A DOMException often has no stack, so its
+ * kind, such as AbortError, stays in front of `HIDDEN_MESSAGE`.
  */
 import type { ErrorReporting } from './errorReportingSettings'
 
@@ -134,13 +135,14 @@ export function cleanUrl(value: unknown): string | undefined {
 export function cleanMessage(value: unknown): string {
   if (typeof value !== 'string') return HIDDEN_MESSAGE
   // PostHog writes a DOMException as "AbortError: message".
-  const named = /^(\w+): /.exec(value)
-  const text = named && ERROR_TYPES.has(named[1] ?? '') ? value.slice(named[0].length) : value
+  const prefix = /^(\w+): /.exec(value)
+  const kind = prefix?.[1] && ERROR_TYPES.has(prefix[1]) ? prefix[1] : ''
+  const text = kind ? value.slice(kind.length + 2) : value
   for (const [pattern, wording] of KNOWN_MESSAGES) {
     const match = pattern.exec(text)
     if (match) return wording.replace(/\$(\d)/g, (_, group: string) => match[Number(group)] ?? '')
   }
-  return HIDDEN_MESSAGE
+  return kind ? `${kind}: ${HIDDEN_MESSAGE}` : HIDDEN_MESSAGE
 }
 
 /** A frame in this build's own files keeps its place in the file. Any other, such as a plan's own code, keeps none of its text. */
