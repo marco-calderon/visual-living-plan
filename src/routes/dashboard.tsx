@@ -1,42 +1,46 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, isRedirect, redirect, useNavigate } from "@tanstack/react-router";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { DASHBOARD_IDLE_MS, dashboardActive, dashboardPollInterval, refreshOnReturn } from "../dashboardPoll";
-import { openQuestions, planActivity, type DashboardPeriod, type DashboardRow, type DashboardSummary } from "../dashboard.ts";
+import { lastUsedAt, openQuestions, planActivity, type DashboardPeriod, type DashboardRow, type DashboardSummary } from "../dashboard.ts";
 import {
-  agentLine,
-  completionLabel,
   DASHBOARD_FILTERS,
+  DASHBOARD_TABS,
   dashboardStatusLine,
   durationPhrase,
+  EMPTY_PLANS_HINT,
   emptyPlansText,
   formatDuration,
   formatWhen,
+  listPlans,
+  MONO_FACTS,
   outcomeLabel,
-  planGroups,
-  plansCountText,
-  progressDetail,
+  phasesText,
+  planFacts,
+  planReader,
   questionsText,
+  ringFraction,
   safeHttpUrl,
-  startedText,
   statusLabel,
-  statusSegments,
-  visiblePlans,
+  summaryFacts,
+  usedAgo,
   type DashboardFilter,
+  type Fact,
 } from "../dashboardFormat.ts";
 import { agentSeenAgo } from "../agentPresence.ts";
-import { ACTIVITY_GLYPH_SVG, dashboardOverviewCss, OVERVIEW_CARDS, progressTone } from "../dashboardOverview.ts";
+import { dashboardRowsCss, progressRing, ROWS_SHOWN } from "../dashboardRows.ts";
 import { Button } from "../../client/ui/button.tsx";
 import { HostBar } from "../HostBar.tsx";
 import { loadAccount, type AccountPayload } from "../planFns.ts";
 import { PlanRowActions } from "./PlanRowActions.tsx";
+import { DashboardPopover } from "./DashboardPopover.tsx";
 import { DashboardSearch } from "./DashboardSearch.tsx";
 import { dashboardLoadingCss, ROW_SKELETON_WIDTHS } from "../dashboardLoading.ts";
 import { startOfflineEngine } from "../../client/offline/engine.ts";
 import { refreshDeviceDashboards } from "../../client/offline/warmPlans.ts";
 import { dashboardAccountDecision, isAccountNetworkFailure } from "../offlineSync.ts";
 import "./dashboard.css";
-import { Bot, BotOff, RefreshCcw } from "lucide-react";
+import { ChartNoAxesColumn, ChevronDown, RefreshCcw } from "lucide-react";
 
 const LEDE =
   "Hosted plans for this account. Summaries follow the local day, week, and month. Each published version is stored on this host, and the latest 10 are kept. Loopback plans stay on your machine.";
@@ -46,8 +50,6 @@ const PERIODS: Array<{ id: DashboardPeriod; label: string; aria?: string }> = [
   { id: "week", label: "Week", aria: "This week" },
   { id: "month", label: "Month", aria: "This month" },
 ];
-
-const FILTERS = DASHBOARD_FILTERS;
 
 const PERIOD_PHRASE: Record<DashboardPeriod, string> = { day: "today", week: "this week", month: "this month" };
 
@@ -60,7 +62,7 @@ type DashboardBody = {
   plans: DashboardPlan[];
 };
 
-/** enter: the first rows rise in. swap: the table's header and rows fade in place. quiet: polls repaint without motion. */
+/** enter: the first rows rise in. swap: the rows fade in place. quiet: polls repaint without motion. */
 type Shift = "enter" | "swap" | "quiet";
 
 
@@ -121,6 +123,9 @@ function DashboardPage() {
   const period = search.period ?? "day";
   const [filter, setFilter] = useState<DashboardFilter>("all");
   const [searching, setSearching] = useState(false);
+  /** The one open row. */
+  const [openPlan, setOpenPlan] = useState<string | null>(null);
+  const [showAll, setShowAll] = useState(false);
   const [shift, setShift] = useState<Shift>("enter");
   const [refreshing, setRefreshing] = useState(false);
   const [online, setOnline] = useState(() =>
@@ -255,7 +260,7 @@ function DashboardPage() {
     }
   }
 
-  // The period whose rows are on screen. The table swaps in the commit where the new period's rows
+  // The period whose rows are on screen. The list swaps in the commit where the new period's rows
   // show, from the cache at once or after the dimmed wait, so the click itself never animates the
   // old rows, however late the router commits the new search.
   const shownPeriod = useRef(period);
@@ -273,6 +278,7 @@ function DashboardPage() {
   function chooseFilter(next: DashboardFilter) {
     if (next === filter) return;
     setShift("swap");
+    setShowAll(false);
     setFilter(next);
   }
 
@@ -295,149 +301,167 @@ function DashboardPage() {
   }
 
   const plans = payload?.plans ?? [];
-  const shown = visiblePlans(plans, filter);
+  const now = Date.now();
+  const reader = planReader(now);
+  const count = (id: DashboardFilter) => listPlans(plans, id, reader).length;
+  const rows = listPlans(plans, filter, reader);
+  const limit = showAll ? rows.length : Math.max(ROWS_SHOWN, listPlans(rows, "waiting", reader).length);
+  const shown = rows.slice(0, limit);
+  const hidden = rows.length - shown.length;
   const offline = !online || offlineAt !== null;
   const loading = !payload && !error;
   const status = switching
     ? `Loading ${PERIOD_PHRASE[period]}…`
-    : offlineAt
-      ? `Offline · updated ${formatWhen(offlineAt)}`
-      : error || (payload ? dashboardStatusLine(payload.summary) : "Loading plans…");
-  const groups = planGroups(shown);
-  // The caption counts the period's plans, like the Plans card. The earlier group has its own count.
-  const inPeriod = (rows: DashboardPlan[]) => rows.filter((plan) => !plan.earlier).length;
+    : payload
+      ? dashboardStatusLine(payload.summary)
+      : error || "Loading plans…";
+  // The list speaks for itself. A line shows over it only when its rows may be old.
+  const notice = offlineAt ? `Offline · updated ${formatWhen(offlineAt)}` : payload && error ? "Could not refresh. These plans may be out of date." : "";
 
   return (
     <>
-      <HostBar title="Dashboard" label={account.user.name || account.user.email} />
-      <style dangerouslySetInnerHTML={{ __html: dashboardLoadingCss() + dashboardOverviewCss() }} />
-      <main className="dashboard">
-        <div className="dashboard-live" data-shift={switching ? "quiet" : shift}>
-          <section className="dash-section" aria-label="Summary">
-            <div className="period-bar">
-              <div className="tabs" role="group" aria-label="Summary period">
+      <HostBar
+        title="Dashboard"
+        label={account.user.name || account.user.email}
+        actions={
+          <div className="dash-tools">
+            <DashboardPopover id="dash-activity" label="Activity numbers" icon={<ChartNoAxesColumn />} fixed>
+              <div className="tabs" role="group" aria-label="Period">
                 {PERIODS.map((item) => (
-                  <Button
+                  <button
                     key={item.id}
                     type="button"
-                    className="tab-label"
+                    className="dash-tab"
                     aria-pressed={period === item.id}
                     aria-label={item.aria}
                     onClick={() => choosePeriod(item.id)}
                   >
                     {item.label}
-                  </Button>
+                  </button>
                 ))}
               </div>
-              <div className="dash-status-row">
-                <p className="status">{status}</p>
-                {loading || switching ? <span className="dash-spinner" aria-hidden="true" /> : null}
-              </div>
-              <Button
-                type="button"
-                variant="ghost"
-                className="titlebar-action"
-                aria-busy={refreshing || undefined}
-                disabled={refreshing}
-                onClick={() => void refresh()}
-              >
-                <RefreshCcw className={refreshing ? "dash-spin" : undefined} />
-                {refreshing ? "Refreshing…" : "Refresh"}
+              <p className="status" aria-live="polite">
+                {status}
+              </p>
+              {payload ? (
+                <div className={switching ? "dash-numbers dash-pending" : "dash-numbers"}>
+                  <Facts entries={summaryFacts(payload.summary, formatDuration(payload.summary.durationMs), false)} />
+                </div>
+              ) : null}
+              <p className="dash-footnote">{LEDE}</p>
+            </DashboardPopover>
+            <button
+              type="button"
+              className="dash-icon-btn"
+              aria-label={refreshing ? "Refreshing" : "Refresh"}
+              title="Refresh"
+              aria-busy={refreshing || undefined}
+              disabled={refreshing}
+              onClick={() => void refresh()}
+            >
+              <RefreshCcw />
+            </button>
+          </div>
+        }
+      />
+      <style dangerouslySetInnerHTML={{ __html: dashboardLoadingCss() + dashboardRowsCss() }} />
+      <main className="dashboard">
+        <DashboardSearch
+          offline={offline}
+          onActiveChange={setSearching}
+          statusChosen={!DASHBOARD_TABS.some((item) => item.id === filter)}
+          tabs={
+            <div className="dash-tabs" role="group" aria-label="Show plans">
+              {DASHBOARD_TABS.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className="dash-tab"
+                  aria-pressed={filter === item.id}
+                  onClick={() => chooseFilter(item.id)}
+                >
+                  {item.label} {payload ? <span>{count(item.id)}</span> : null}
+                </button>
+              ))}
+            </div>
+          }
+          statusOptions={
+            <fieldset>
+              <legend>Status</legend>
+              {DASHBOARD_FILTERS.map((item) => (
+                <label className="dash-option" key={item.id}>
+                  <input
+                    type="radio"
+                    name="dash-status"
+                    checked={filter === item.id}
+                    onChange={() => chooseFilter(item.id)}
+                  />
+                  {item.label}
+                </label>
+              ))}
+            </fieldset>
+          }
+        />
+        <section
+          className={switching ? "dash-list dash-pending" : "dash-list"}
+          aria-label="Plans"
+          hidden={searching}
+          aria-busy={loading || switching || undefined}
+          data-shift={switching ? "quiet" : shift}
+        >
+          {notice ? (
+            <p className="dash-notice" role="status">
+              {notice}
+            </p>
+          ) : null}
+          {loading ? (
+            <ul className="dash-rows">
+              <RowSkeletons />
+            </ul>
+          ) : !payload ? (
+            <div className="dash-empty">
+              <p>Could not read the dashboard.</p>
+              <Button type="button" variant="secondary" onClick={() => void refresh()}>
+                Try again
               </Button>
             </div>
-            <section
-              className={switching ? "dash-overview dash-pending" : "dash-overview"}
-              aria-label="Summary for the period"
-              aria-live="polite"
-              aria-busy={loading || switching || undefined}
-            >
-              {loading ? <OverviewSkeletons /> : payload ? <Overview summary={payload.summary} /> : null}
-            </section>
-          </section>
-          <section className="dash-section" aria-label="Plans">
-            <div className="section-bar">
-              <div className="tabs" role="group" aria-label="Plan status">
-                {FILTERS.map((item) => (
-                  <Button
-                    key={item.id}
-                    type="button"
-                    className="tab-label"
-                    aria-pressed={filter === item.id}
-                    onClick={() => chooseFilter(item.id)}
-                  >
-                    {item.label}
-                  </Button>
-                ))}
+          ) : rows.length === 0 ? (
+            <div className="dash-empty">
+              <p>{emptyPlansText(filter, period)}</p>
+              {plans.length === 0 ? <p>{EMPTY_PLANS_HINT}</p> : null}
+            </div>
+          ) : (
+            <>
+              <div className="dash-list-head" aria-hidden="true">
+                <span />
+                <span>Plan</span>
+                <span>Waiting on you</span>
+                <span>Progress</span>
+                <span>Last used</span>
+                <span />
               </div>
-            </div>
-            <DashboardSearch offline={offline} onActiveChange={setSearching} />
-            <div
-              className={switching ? "table-wrap dash-pending" : "table-wrap"}
-              hidden={searching}
-              aria-busy={loading || switching || undefined}
-            >
-              <table>
-                <caption>
-                  Plans
-                  {payload ? <span className="caption-count">{plansCountText(inPeriod(shown), inPeriod(plans), filter)}</span> : null}
-                </caption>
-                {/* Keyed by filter so each filter in a quick run fades its own rows in. */}
-                <thead key={`head-${filter}`}>
-                  <tr>
-                    <th scope="col">Plan</th>
-                    <th scope="col">Status</th>
-                    <th scope="col">Progress</th>
-                    <th scope="col">Started</th>
-                    <th scope="col">
-                      <span className="dash-sr">Actions</span>
-                    </th>
-                  </tr>
-                </thead>
-                {loading ? (
-                  <tbody key={`body-${filter}`}>
-                    <RowSkeletons />
-                  </tbody>
-                ) : !payload ? (
-                  <tbody key={`body-${filter}`}>
-                    <tr>
-                      <td className="empty" colSpan={5}>
-                        Could not read the dashboard.
-                        <Button type="button" variant="secondary" className="dash-retry" onClick={() => void refresh()}>
-                          Try again
-                        </Button>
-                      </td>
-                    </tr>
-                  </tbody>
-                ) : shown.length === 0 ? (
-                  <tbody key={`body-${filter}`}>
-                    <tr>
-                      <td className="empty" colSpan={5}>
-                        {emptyPlansText(filter, period)}
-                      </td>
-                    </tr>
-                  </tbody>
-                ) : (
-                  groups.map((group) => (
-                    <tbody key={`body-${filter}-${group.label}`}>
-                      {group.label ? (
-                        <tr className="plan-group">
-                          <th scope="rowgroup" colSpan={5}>
-                            {group.label}
-                            <span>{group.plans.length}</span>
-                          </th>
-                        </tr>
-                      ) : null}
-                      {group.plans.map((plan) => (
-                        <PlanRow key={plan.id} plan={plan} offline={offline} onDelete={() => deletePlan(plan)} />
-                      ))}
-                    </tbody>
-                  ))
-                )}
-              </table>
-            </div>
-          </section>
-          <p className="lede dash-footnote">{LEDE}</p>
-        </div>
+              {/* Keyed by filter so each filter in a quick run fades its own rows in. */}
+              <ul className="dash-rows" key={filter}>
+                {shown.map((plan) => (
+                  <PlanRow
+                    key={plan.id}
+                    plan={plan}
+                    now={now}
+                    open={openPlan === plan.id}
+                    onToggle={() => setOpenPlan((current) => (current === plan.id ? null : plan.id))}
+                    offline={offline}
+                    onDelete={() => deletePlan(plan)}
+                  />
+                ))}
+              </ul>
+              {hidden > 0 ? (
+                <Button type="button" variant="secondary" className="dash-more" onClick={() => setShowAll(true)}>
+                  Show {hidden} more
+                </Button>
+              ) : null}
+            </>
+          )}
+        </section>
       </main>
     </>
   );
@@ -449,255 +473,99 @@ function isAccountPayload(value: unknown): value is AccountPayload {
   return Boolean(user && typeof user.email === "string");
 }
 
-/** Placeholder cards while the first numbers load, shaped like the summary cards. */
-function OverviewSkeletons() {
-  return (
-    <>
-      {Array.from({ length: OVERVIEW_CARDS }, (_, index) => (
-        <article
-          className={index === 0 ? "dash-card dash-card-skeleton dash-card-plans" : "dash-card dash-card-skeleton"}
-          aria-hidden="true"
-          key={index}
-        >
-          <span className="dash-skeleton skel-eyebrow" />
-          <span className="dash-skeleton skel-figure" />
-          {index === 0 ? <span className="dash-skeleton skel-bar" /> : null}
-          <span className="dash-skeleton skel-line" />
-          {index === 0 ? null : <span className="dash-skeleton skel-line" />}
-        </article>
-      ))}
-    </>
-  );
-}
-
-/** Placeholder rows shaped like plan rows: title, status pill, meter, start time. */
+/** Placeholder rows shaped like plan rows: the ring and the title. */
 function RowSkeletons() {
   return (
     <>
       {ROW_SKELETON_WIDTHS.map((width, index) => (
-        <tr className="row-skeleton" aria-hidden="true" key={index}>
-          <td className="plan-cell">
-            <span className="dash-skeleton skel-title" style={{ width: width.title }} />
-            <span className="dash-skeleton skel-sub" style={{ width: width.sub }} />
-            <span className="dash-skeleton skel-sub" style={{ width: width.path }} />
-          </td>
-          <td>
-            <span className="dash-skeleton skel-pill" />
-          </td>
-          <td>
-            <span className="dash-skeleton skel-meter" />
-            <span className="dash-skeleton skel-sub" style={{ width: "96px" }} />
-          </td>
-          <td className="plan-time-cell">
-            <span className="dash-skeleton skel-sub" style={{ width: width.when }} />
-          </td>
-          <td className="plan-actions-cell" />
-        </tr>
+        <li className="row-skeleton" aria-hidden="true" key={index}>
+          <span className="dash-skeleton skel-ring" />
+          <span className="dash-skeleton skel-title" style={{ width }} />
+        </li>
       ))}
     </>
   );
 }
 
-function count(value: number | null | undefined): string {
-  return (Number(value) || 0).toLocaleString();
-}
-
-function ofCount(done: number | null | undefined, total: number | null | undefined): string {
-  return `${count(done)} of ${count(total)}`;
-}
-
-function Figure({ value, caption, hero = false }: { value: string; caption: string; hero?: boolean }) {
-  return (
-    <p className={hero ? "dash-figure hero" : "dash-figure"}>
-      <strong>{value}</strong>
-      <span>{caption}</span>
-    </p>
-  );
-}
-
-function Facts({ entries }: { entries: Array<[string, string]> }) {
+function Facts({ entries }: { entries: Fact[] }) {
   return (
     <dl className="dash-facts">
       {entries.map(([label, value]) => (
         <div key={label}>
           <dt>{label}</dt>
-          <dd>{value}</dd>
+          <dd className={MONO_FACTS.includes(label) ? "mono" : undefined}>{value}</dd>
         </div>
       ))}
     </dl>
   );
 }
 
-/** A trusted icon string from src/dashboardOverview.ts. */
-function Glyph({ svg }: { svg: string }) {
-  return <span className="dash-glyph" aria-hidden="true" dangerouslySetInnerHTML={{ __html: svg }} />;
-}
-
-/**
- * Three cards: the period's plans by status, what is open and waiting on the person now, and the
- * work the runs did. A hosted plan has no folder or git change set, so Work leaves those out.
- */
-function Overview({ summary }: { summary: DashboardSummary }) {
-  const segments = statusSegments(summary);
-  const total = segments.reduce((sum, part) => sum + part.count, 0);
-  const parts = segments.filter((part) => part.count > 0);
-  const questions = Number(summary.questions) || 0;
-  return (
-    <>
-      <article className="dash-card dash-card-plans">
-        <h2 className="dash-eyebrow">Plans</h2>
-        <Figure value={count(summary.plans ?? total)} caption={startedText(summary)} hero />
-        <div
-          className="dash-seg"
-          role="img"
-          aria-label={total ? `Plans by status: ${segments.map((part) => `${part.label} ${part.count}`).join(", ")}` : "No plans"}
-        >
-          {parts.length === 0 ? (
-            <span className="dash-seg-part empty" />
-          ) : (
-            parts.map((part) => (
-              <span
-                key={part.id}
-                className="dash-seg-part"
-                data-activity={part.id}
-                style={{ "--dash-count": String(part.count) } as CSSProperties}
-                title={`${part.label} · ${part.count} of ${total} (${part.share}%)`}
-              />
-            ))
-          )}
-        </div>
-        <ul className="dash-legend">
-          {segments.map((part) => (
-            <li key={part.id} data-activity={part.id}>
-              <span className="dash-swatch" aria-hidden="true" />
-              {part.label} <strong>{count(part.count)}</strong>
-            </li>
-          ))}
-        </ul>
-      </article>
-      <article className="dash-card">
-        <h2 className="dash-eyebrow">Open now</h2>
-        <Figure value={count(questions)} caption={questions === 1 ? "question waiting on you" : "questions waiting on you"} />
-        <Facts
-          entries={[
-            ["Open plans", count(summary.running)],
-            ["Plans waiting on you", count(summary.waiting)],
-            ["Agents connected", ofCount(summary.active, summary.running)],
-          ]}
-        />
-      </article>
-      <article className="dash-card">
-        <h2 className="dash-eyebrow">Work</h2>
-        <Figure value={formatDuration(summary.durationMs)} caption="execution time" />
-        <Facts
-          entries={[
-            ["Phases done", ofCount(summary.phaseDone, summary.phaseTotal)],
-            ["Answers given", ofCount(summary.interactionDone, summary.interactionTotal)],
-          ]}
-        />
-      </article>
-    </>
-  );
-}
-
-function BrokenPath({ value, className }: { value: string; className: string }) {
-  const parts = value.split("/");
-  return (
-    <span className={className}>
-      {parts.map((part, index) => (
-        <span key={`${index}-${part}`}>
-          {index > 0 ? (
-            <>
-              /
-              <wbr />
-            </>
-          ) : null}
-          {part}
-        </span>
-      ))}
-    </span>
-  );
-}
-
-/** A robot while an agent is connected, a struck-through robot while not. The words are the tooltip. */
-function AgentIcon({ plan }: { plan: DashboardPlan }) {
-  const label = agentLine(plan);
-  const Icon = plan.agentConnected ? Bot : BotOff;
-  return (
-    <span className={`agent-icon${plan.agentConnected ? " on" : ""}`} role="img" aria-label={label} title={label}>
-      <Icon aria-hidden="true" />
-    </span>
-  );
-}
-
-function PlanRow({ plan, offline, onDelete }: { plan: DashboardPlan; offline: boolean; onDelete: () => Promise<boolean> }) {
+/** One line per plan. Pressing it opens the full title, every fact, and the actions in place. */
+function PlanRow({
+  plan,
+  now,
+  open,
+  onToggle,
+  offline,
+  onDelete,
+}: {
+  plan: DashboardPlan;
+  now: number;
+  open: boolean;
+  onToggle: () => void;
+  offline: boolean;
+  onDelete: () => Promise<boolean>;
+}) {
   const activity = planActivity(plan);
-  const running = plan.status === "running";
-  const ratio = Math.max(0, Math.min(100, Number(plan.completionRatio) || 0));
-  const openUrl = running ? safeHttpUrl(plan.url) : "";
   const asking = openQuestions(plan);
-  const seen = agentSeenAgo(plan.agentSeenAt);
-  const verdict = outcomeLabel(plan.outcome);
-  const step = running && plan.executionActive ? plan.executionStep : null;
-  // On the hosted app the step slot names the published version.
-  const version = !plan.executionActive && plan.executionStep ? plan.executionStep : null;
+  const title = plan.title || "Untitled plan";
+  const used = usedAgo(lastUsedAt(plan, now), now);
+  const bodyId = `dash-plan-${plan.id}`;
   return (
-    <tr data-activity={activity}>
-      <td className="plan-cell">
-        {openUrl ? (
-          <a className="title title-link" href={openUrl}>
-            {plan.title || "Untitled plan"}
-          </a>
-        ) : (
-          <span className="title">{plan.title || "Untitled plan"}</span>
-        )}
-        <span className="plan-meta">
-          <span className="plan-mode">{plan.mode || "watch"}</span>
-          {version ? <span className="plan-meta-item">{version}</span> : null}
-        </span>
-        {plan.planPath ? <BrokenPath className="plan-file" value={plan.planPath} /> : null}
-      </td>
-      <td className="plan-status-cell">
-        <span className="status-line">
-          <span className="dash-pill" data-activity={activity}>
-            <Glyph svg={ACTIVITY_GLYPH_SVG[activity]} />
-            {statusLabel(plan)}
-          </span>
-          {running ? <AgentIcon plan={plan} /> : null}
-        </span>
-        {running && asking > 0 ? <span className="sub plan-ask">{questionsText(asking)}</span> : null}
-        {step ? (
-          <span className="sub">Step · {step}</span>
-        ) : running && !plan.agentConnected && seen ? (
-          <span className="sub">Agent last seen {seen}</span>
-        ) : null}
-        {!running && verdict ? <span className="sub">Review · {verdict}</span> : null}
-      </td>
-      <td className="plan-progress-cell">
-        <span className="plan-progress" data-tone={progressTone(plan)}>
-          <span className="plan-meter" aria-hidden="true">
-            <span style={{ width: `${ratio}%` }} />
-          </span>
-          <span className="plan-percent">{ratio}%</span>
-        </span>
-        <span className="sub">{completionLabel(plan.completionState)}</span>
-        <span className="sub">{progressDetail(plan)}</span>
-      </td>
-      <td className="plan-time-cell">
-        <time className="plan-time" dateTime={plan.startedAt ? new Date(plan.startedAt).toISOString() : undefined}>
-          {formatWhen(plan.startedAt)}
-        </time>
-        <span className="sub">{durationPhrase(plan.status, formatDuration(plan.durationMs))}</span>
-      </td>
-      <td className="plan-actions-cell">
-        <PlanRowActions
-          title={plan.title || "Untitled plan"}
-          offline={offline}
-          planId={plan.id}
-          showVersions={Boolean(plan.id && plan.historyUrl)}
-          onDelete={onDelete}
+    <li className="dash-row" data-asking={asking > 0 ? "" : undefined}>
+      <button type="button" className="dash-row-head" aria-expanded={open} aria-controls={bodyId} onClick={onToggle}>
+        <span
+          className="dash-ring"
+          aria-hidden="true"
+          dangerouslySetInnerHTML={{ __html: progressRing(activity, asking, ringFraction(plan)) }}
         />
-      </td>
-    </tr>
+        <span className="dash-row-title">{title}</span>
+        <span className="dash-row-ask">{asking > 0 ? <span className="dash-ask">{questionsText(asking)}</span> : null}</span>
+        <span className="dash-row-phases">{phasesText(plan)}</span>
+        <span className="dash-row-when">
+          {used}
+          {used === "Now" ? null : <span className="dash-wide"> ago</span>}
+        </span>
+        <span className="dash-chevron" aria-hidden="true">
+          <ChevronDown />
+        </span>
+        <span className="dash-sr">{statusLabel(plan)}</span>
+      </button>
+      <div className="dash-row-body" id={bodyId} hidden={!open}>
+        {open ? (
+          <>
+            <Facts
+              entries={planFacts(plan, {
+                status: statusLabel(plan),
+                agentSeen: agentSeenAgo(plan.agentSeenAt),
+                verdict: outcomeLabel(plan.outcome),
+                started: formatWhen(plan.startedAt),
+                duration: durationPhrase(plan.status, formatDuration(plan.durationMs)),
+                // On the hosted app the step slot names the published version.
+                version: (!plan.executionActive && plan.executionStep) || "",
+              })}
+            />
+            <PlanRowActions
+              openUrl={plan.status === "running" ? safeHttpUrl(plan.url) : ""}
+              title={title}
+              offline={offline}
+              planId={plan.id}
+              showVersions={Boolean(plan.id && plan.historyUrl)}
+              onDelete={onDelete}
+            />
+          </>
+        ) : null}
+      </div>
+    </li>
   );
 }

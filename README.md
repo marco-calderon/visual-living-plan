@@ -214,7 +214,7 @@ live-plan theme set --accent #0369a1 --url <printed-plan-url>
 - `POST /mcp` — the MCP server (protocol 2026-07-28 and the 2025 revisions). Takes an OAuth bearer token; a request without one gets 401 pointing to `/.well-known/oauth-protected-resource/mcp`
 - `/.well-known/oauth-authorization-server`, `POST /oauth/register`, `GET`/`POST /oauth/authorize`, `POST /oauth/token`, `POST /oauth/revoke` — the OAuth 2.1 server agents sign in with. Allow is accepted only from a browser on this machine
 - `GET /api/processes` — plans hosted by the service (directory, git status, site URL). `status` is `ok`, `offline`, or `disabled`
-- `GET /dashboard` — registry page for running and executed plans: day, week, and month summaries, plus a table (status, completion, folder, files modified, start time, duration)
+- `GET /dashboard` — registry page for running and finished plans: a list with the plans that wait on you first, and each plan's facts and actions when you open its row. Activity has the day, week, and month numbers
 - `GET /api/dashboard?period=day|week|month` — the same summary and rows as JSON. `live-plan tui` reads this route.
 - `GET /api/plans` — every stored plan run, including executed and interrupted
 - `GET /api/theme` / `PUT /api/theme` — read or set accent color (`{ "accent": "#hex" }`), persisted to the theme config file

@@ -12,8 +12,6 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLinkItem,
-  DropdownMenuSub,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu.tsx'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip.tsx'
@@ -151,26 +149,6 @@ function VersionItems({ entries, offline, label, current }: { entries: MenuRow[]
         )
       })}
     </>
-  )
-}
-
-/** A "Versions" submenu for a menu that already exists, such as a dashboard row's actions. */
-export function PlanVersionsSubmenu({ planId, label = 'Versions' }: { planId: string; label?: string }) {
-  const [open, setOpen] = useState(false)
-  const { entries, offline } = useVersionEntries(planId, open)
-  return (
-    <DropdownMenuSub open={open} onOpenChange={setOpen}>
-      <DropdownMenuSubTrigger>
-        <span className="plan-menu-label">
-          <History size={16} aria-hidden="true" />
-          {label}
-        </span>
-        <ChevronRight size={14} aria-hidden="true" />
-      </DropdownMenuSubTrigger>
-      <DropdownMenuContent side="inline-end" align="start" sideOffset={4}>
-        <VersionItems entries={entries} offline={offline} label={label} current={null} />
-      </DropdownMenuContent>
-    </DropdownMenuSub>
   )
 }
 

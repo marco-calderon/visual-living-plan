@@ -31,11 +31,13 @@ The plan page reads as one document, not a stack of cards ([ADR 0039](docs/archi
 
 ### Dashboard
 
-The dashboards are an app screen, not a document, so they use cards where the plan page does not.
+The dashboards are an app screen, not a document. They are one quiet list, so a person sees at a glance which plan waits on them. Both dashboards draw it from `src/dashboardRows.ts`.
 
-- **Summary.** Three surface cards, each with an eyebrow: *Plans* carries the page's one hero figure (48px, proportional digits), a thin 8px segmented bar of the period's plans by status with 2px gaps of the card between parts, and a legend of swatches, names, and counts. *Open now* and *Work* each lead with a 28px figure, then label and value rows split by hairlines, values in tabular figures. The rows sit at the card's foot so the three cards end level.
-- **Status.** The bar, legend, pills, and meters share four colors: Active `#0094fc`, Idle `#a1a1aa` (dark `#737373`), Executed `#0a7a38` (dark `#22a855`), Interrupted `#c98a00` (dark `#e0b43a`). The dark steps keep neighbors in the bar apart for color-blind readers. A row's pill uses the change-tag tints and the D4 glyph: a progress ring for Active, a dashed ring for Idle, a check disc for Executed, a ban for Interrupted. A meter is blue while open, green when complete, and amber when stopped, on a track of its own hue.
-- **Rows.** Open plans, then finished runs, under eyebrow headings. A plan's mode is an outline chip; folder and branch carry 13px icons; the plan file is mono. Below 720px a row reads as a card.
+- **Bar.** Tabs (All, Waiting, Working, Finished) with counts, then search and one options button. The options popover holds the status choices and the search options; a blue dot on its button says a choice is on. The period and its numbers sit in the Activity popover in the title bar, not on the page.
+- **Rows.** One line per plan, split by hairlines: a progress ring, the title, the question pill, the phases, and when it was last used. Order is waiting, working, idle, finished, with the newest use first. A title is cut with an ellipsis until its row opens. Below 720px a row keeps the ring, the title, and either the question or the time.
+- **Open row.** A press opens the row in place, one at a time, with the facts and then the actions. Open plan leads. Delete sits at the opposite end as red text, and asks first.
+- **Color.** Blue marks only what needs the person or is live: a waiting question, a connected agent. An idle ring is gray `#71717a` (dark `#949494`), a finished one is a green check `#0a7a38` (dark `#4ade80`), an interrupted one is amber `#8a5300` (dark `#f5c451`). The ring changes shape too, so color never carries the status alone.
+- **Touch.** Every control is at least 44px high, and fields use 16px text so iOS does not zoom.
 
 ## Colors
 
