@@ -10,16 +10,18 @@ type OutboxPage = Pick<Window, 'addEventListener' | 'removeEventListener'> & {
 /**
  * Elects the one tab that sends the outbox, with a Web Lock held for as long as the page lives.
  *
- * Safari takes a page's locks away when the person leaves it, and rejects the lock request with an
- * AbortError. TanStack's `WebLocksLeader` does not handle that request, so every such exit was an
- * unhandled DOMException, and a page restored from the back-forward cache still counted itself as
- * leader without the lock. Here a lost lock ends the leadership, and the page asks again on return.
+ * Safari takes a page's locks away when the page goes into the back-forward cache. The lock request
+ * then rejects with an AbortError, and that arrives only once the page is back, after `pageshow`.
+ * TanStack's `WebLocksLeader` does not handle that request, so coming back was an unhandled
+ * DOMException, and the page still counted itself as leader without the lock. Here a lost lock ends
+ * the leadership and the page queues for it again, behind any tab that took it meanwhile.
  */
 export function createOutboxLeader(locks: Pick<LockManager, 'request'>, page: OutboxPage): LeaderElection & { dispose: () => void } {
   const listeners = new Set<(isLeader: boolean) => void>()
   let leader = false
+  /** The request that holds the lock or waits for it. Aborting it gives up either. */
+  let current: AbortController | null = null
   let release: (() => void) | null = null
-  let requesting: Promise<boolean> | null = null
 
   function setLeader(next: boolean): void {
     if (leader === next) return
@@ -27,40 +29,45 @@ export function createOutboxLeader(locks: Pick<LockManager, 'request'>, page: Ou
     for (const listener of listeners) listener(next)
   }
 
-  function request(): Promise<boolean> {
-    if (requesting) return requesting
-    const asked = new Promise<boolean>((resolve) => {
-      const answer = (won: boolean) => {
-        setLeader(won)
-        resolve(won)
-      }
+  /** Resolves with whether this page leads. A page that queues waits for its turn, however long that takes. */
+  function request(queue: boolean): Promise<boolean> {
+    const mine = new AbortController()
+    current = mine
+    return new Promise<boolean>((resolve) => {
+      // The Web Locks API does not allow a signal together with `ifAvailable`.
+      const options: LockOptions = queue ? { mode: 'exclusive', signal: mine.signal } : { mode: 'exclusive', ifAvailable: true }
       locks
-        .request(OUTBOX_LOCK, { mode: 'exclusive', ifAvailable: true }, (lock) => {
-          if (!lock) return answer(false)
+        .request(OUTBOX_LOCK, options, (lock) => {
+          if (!lock || current !== mine) {
+            if (current === mine) current = null
+            resolve(false)
+            return undefined
+          }
           const held = new Promise<void>((done) => {
             release = done
           })
-          answer(true)
+          setLeader(true)
+          resolve(true)
           return held
         })
-        .catch(() => {
-          // The browser took the lock back, or would not give one to a page that is going away.
+        .catch((error: unknown) => {
+          resolve(false)
+          if (current !== mine) return
+          current = null
           release = null
-          answer(false)
-          waitForReturn()
+          setLeader(false)
+          // An AbortError here is the browser taking the lock back. Any other refusal would only repeat, so wait.
+          const takenBack = (error as { name?: unknown } | null)?.name === 'AbortError'
+          if (takenBack && page.document.visibilityState !== 'hidden') void request(true)
+          else waitForReturn()
         })
     })
-    requesting = asked
-    void asked.then(() => {
-      requesting = null
-    })
-    return asked
   }
 
   function returned(): void {
     if (page.document.visibilityState === 'hidden') return
     stopWaiting()
-    void request()
+    if (!current) void request(true)
   }
 
   function waitForReturn(): void {
@@ -75,13 +82,16 @@ export function createOutboxLeader(locks: Pick<LockManager, 'request'>, page: Ou
 
   function releaseLeadership(): void {
     stopWaiting()
+    const dropped = current
+    current = null
+    dropped?.abort()
     release?.()
     release = null
     setLeader(false)
   }
 
   return {
-    requestLeadership: () => (leader ? Promise.resolve(true) : request()),
+    requestLeadership: () => (leader ? Promise.resolve(true) : request(false)),
     releaseLeadership,
     isLeader: () => leader,
     onLeadershipChange: (listener) => {

@@ -8,11 +8,11 @@
 
 ### Summary
 
-Leaving a page in Safari no longer causes a hidden browser error.
+Coming back to a page with the Back button in Safari no longer causes a hidden browser error.
 
 ### Bugs fixed
 
-- Safari takes back a page's lock on unsent changes when you leave the page. The app now expects this instead of failing with an unhandled `DOMException`, and a page you come back to asks for the lock again before it sends anything.
+- Safari takes away a page's lock on unsent changes when you leave the page, and says so when you come back. The app now expects this instead of failing with an unhandled `DOMException`, and the page takes the lock again, so two tabs do not send the same change.
 
 ### Improvements
 

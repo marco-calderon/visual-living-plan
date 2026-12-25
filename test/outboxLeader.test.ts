@@ -2,28 +2,55 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createOutboxLeader } from '../client/offline/outboxLeader.ts'
 
-/** One lock shared by several pages. `take` ends a page's lock the way Safari does when it is left. */
-function fakeLocks() {
-  let holder: object | null = null
-  return function forPage() {
-    const me = {}
-    let leave: ((error: Error) => void) | null = null
-    const request = (async (_name: string, _options: LockOptions, granted: (lock: object | null) => unknown) => {
-      if (holder) return granted(null)
-      holder = me
-      try {
-        return await Promise.race([
-          granted({}),
-          new Promise<never>((_resolve, reject) => {
-            leave = reject
-          }),
-        ])
-      } finally {
-        holder = null
-      }
-    }) as unknown as LockManager['request']
-    return { locks: { request }, take: () => leave?.(new DOMException('going away', 'AbortError')) }
+type Entry = { lock: () => void; reject: (error: Error) => void }
+
+/** One lock and its queue, shared by several pages. */
+function sharedLock() {
+  let holder: Entry | null = null
+  const queue: Entry[] = []
+  let requests = 0
+  const next = () => {
+    holder = queue.shift() ?? null
+    holder?.lock()
   }
+  function forPage() {
+    const mine = new Set<Entry>()
+    const request = (async (_name: string, options: LockOptions, granted: (lock: object | null) => unknown) => {
+      requests += 1
+      await Promise.resolve()
+      if (options.ifAvailable && holder) return granted(null)
+      return new Promise((resolve, reject) => {
+        const entry: Entry = {
+          reject,
+          lock: () => {
+            void Promise.resolve(granted({})).then(() => {
+              resolve(undefined)
+              if (holder === entry) next()
+            })
+          },
+        }
+        mine.add(entry)
+        options.signal?.addEventListener('abort', () => {
+          if (queue.includes(entry)) queue.splice(queue.indexOf(entry), 1)
+          reject(options.signal?.reason)
+        })
+        queue.push(entry)
+        if (!holder) next()
+      })
+    }) as unknown as LockManager['request']
+    /** Safari: the lock goes at once, and the page hears of it when the returned function is called. */
+    function leave() {
+      const entries = [...mine]
+      mine.clear()
+      for (const entry of entries) {
+        if (queue.includes(entry)) queue.splice(queue.indexOf(entry), 1)
+        if (holder === entry) next()
+      }
+      return () => entries.forEach((entry) => entry.reject(new DOMException('going away', 'AbortError')))
+    }
+    return { locks: { request }, leave }
+  }
+  return { forPage, requests: () => requests }
 }
 
 function fakePage() {
@@ -35,53 +62,85 @@ function fakePage() {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5))
 
-test('one page leads, and a page that loses its lock stops leading until it is shown again', async () => {
-  const forPage = fakeLocks()
-  const { locks, take } = forPage()
+test('a page that hears it lost the lock after it is shown again leads again', async () => {
+  const { locks, leave } = sharedLock().forPage()
   const page = fakePage()
   const leader = createOutboxLeader(locks, page)
   const changes: boolean[] = []
   assert.equal(await leader.requestLeadership(), true)
   leader.onLeadershipChange((isLeader) => changes.push(isLeader))
-  assert.equal(await createOutboxLeader(forPage().locks, fakePage()).requestLeadership(), false)
 
-  take()
+  const hear = leave()
+  page.dispatchEvent(new Event('pageshow'))
+  hear()
   await settle()
-  assert.equal(leader.isLeader(), false)
-  assert.deepEqual(changes, [false])
+  assert.deepEqual(changes, [false, true])
+  assert.equal(leader.isLeader(), true)
+})
 
+test('a page that hears of it while hidden waits until it is shown', async () => {
+  const { locks, leave } = sharedLock().forPage()
+  const page = fakePage()
+  const leader = createOutboxLeader(locks, page)
+  await leader.requestLeadership()
   page.document.visibilityState = 'hidden'
+  leave()()
   page.document.dispatchEvent(new Event('visibilitychange'))
   await settle()
   assert.equal(leader.isLeader(), false)
 
   page.document.visibilityState = 'visible'
+  page.document.dispatchEvent(new Event('visibilitychange'))
   page.dispatchEvent(new Event('pageshow'))
   await settle()
-  assert.deepEqual(changes, [false, true])
+  assert.equal(leader.isLeader(), true)
 })
 
-test('a page that comes back leaves the outbox to the page that took over', async () => {
-  const forPage = fakeLocks()
-  const { locks, take } = forPage()
-  const page = fakePage()
-  const first = createOutboxLeader(locks, page)
+test('only one page leads, and a page that came back takes over when the other one closes', async () => {
+  const shared = sharedLock()
+  const { locks, leave } = shared.forPage()
+  const first = createOutboxLeader(locks, fakePage())
   await first.requestLeadership()
-  take()
-  await settle()
-  const second = createOutboxLeader(forPage().locks, fakePage())
+  const hear = leave()
+  const second = createOutboxLeader(shared.forPage().locks, fakePage())
   assert.equal(await second.requestLeadership(), true)
-  page.dispatchEvent(new Event('pageshow'))
+  hear()
   await settle()
   assert.equal(first.isLeader(), false)
-  assert.equal(second.isLeader(), true)
 
   second.releaseLeadership()
   await settle()
-  assert.equal(await first.requestLeadership(), true)
+  assert.equal(second.isLeader(), false)
+  assert.equal(first.isLeader(), true)
 })
 
-test('a refused lock request means not leading, with no rejection', async () => {
-  const request = (() => Promise.reject(new DOMException('not active', 'InvalidStateError'))) as unknown as LockManager['request']
-  assert.equal(await createOutboxLeader({ request }, fakePage()).requestLeadership(), false)
+test('a page that gives up while it waits never leads', async () => {
+  const shared = sharedLock()
+  const { locks, leave } = shared.forPage()
+  const first = createOutboxLeader(locks, fakePage())
+  await first.requestLeadership()
+  const hear = leave()
+  const second = createOutboxLeader(shared.forPage().locks, fakePage())
+  await second.requestLeadership()
+  hear()
+  await settle()
+  first.releaseLeadership()
+  second.releaseLeadership()
+  await settle()
+  assert.equal(first.isLeader(), false)
+})
+
+test('a refused request is not repeated until the page is shown', async () => {
+  let requests = 0
+  const request = (() => {
+    requests += 1
+    return Promise.reject(new DOMException('not active', 'InvalidStateError'))
+  }) as unknown as LockManager['request']
+  const page = fakePage()
+  assert.equal(await createOutboxLeader({ request }, page).requestLeadership(), false)
+  await settle()
+  assert.equal(requests, 1)
+  page.dispatchEvent(new Event('pageshow'))
+  await settle()
+  assert.equal(requests, 2)
 })
