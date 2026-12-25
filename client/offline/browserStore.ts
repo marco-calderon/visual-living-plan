@@ -29,6 +29,7 @@ import {
 } from '../../src/offlineSync.ts'
 import { paintOfflineStatus, planContext, type OfflineHandle, type PlanPostResult } from './engine.ts'
 import { forgetCachedDocuments } from './forgetDocuments.ts'
+import { createOutboxLeader } from './outboxLeader.ts'
 import { viewingPlanVersion } from '../versionView.ts'
 import { applyAppearance } from '../../src/appearanceDom.ts'
 
@@ -142,6 +143,8 @@ export async function openBrowserStore(): Promise<OfflineHandle> {
       },
     },
     shouldRetry: (error) => (error instanceof NonRetriableError ? false : undefined),
+    // Without Web Locks, TanStack picks its own fallback.
+    ...(navigator.locks ? { leaderElection: createOutboxLeader(navigator.locks, window) } : {}),
   })
 
   function notify(): void {
