@@ -1,5 +1,6 @@
 import { createServerFn } from '@tanstack/react-start'
 import { getRequest } from '@tanstack/react-start/server'
+import { reportError } from './host/reportError.ts'
 
 const SAMPLE_ID = 'rate-limit-sample'
 
@@ -82,7 +83,7 @@ async function workflowBootstrap(source: string, execution?: { active?: boolean 
     const state = { ...createIdleExecutionState(), ...(execution ?? {}), planned: buildExpectedGraph(plan, undefined, answeredIds(responses)) }
     return JSON.stringify(state).replaceAll('<', '\\u003c')
   } catch (error) {
-    console.error('workflow bootstrap failed', error)
+    reportError('Workflow bootstrap failed', error)
     return JSON.stringify({ active: Boolean(execution?.active) }).replaceAll('<', '\\u003c')
   }
 }

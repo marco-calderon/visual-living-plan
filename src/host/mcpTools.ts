@@ -6,6 +6,7 @@ import { pendingFromHello, submissionEvent } from '../submissionEvent'
 import type { PlanSubmissionEvent } from '../types'
 import { agentSlotRefusal, planFetch, publishSource, registerPlanFor, type HostEnv } from './app'
 import { hostedTaskBackend, startHostedWait, type PollPlan } from './mcpWaitTasks'
+import { ExpectedError, reportError } from './reportError'
 
 /** How long `wait_for_events` waits by default, and at most. */
 export const DEFAULT_WAIT_SECONDS = 300
@@ -40,7 +41,8 @@ export type HostedToolOptions = {
 
 type OwnedPlan = { id: string; token: string; status: string }
 
-class ToolError extends Error {}
+/** A refusal the agent reads. A 500 from the plan object arrives as one too, and the object has already logged it. */
+class ToolError extends ExpectedError {}
 
 function text(value: unknown, isError = false): CallToolResult {
   return {
@@ -53,6 +55,7 @@ async function attempt(run: () => Promise<CallToolResult>): Promise<CallToolResu
   try {
     return await run()
   } catch (error) {
+    reportError('MCP tool failed', error)
     return text(error instanceof Error ? error.message : String(error), true)
   }
 }
@@ -106,6 +109,8 @@ async function checkSource(source: string): Promise<{ title?: string; error?: st
     const { checkPlanSource } = await import('../planCheckSource')
     return await checkPlanSource(source)
   } catch (error) {
+    // A plan that does not parse is the agent's to fix. These are faults in the checker.
+    if (error instanceof TypeError || error instanceof RangeError || error instanceof ReferenceError) reportError('Plan check failed', error)
     return { error: error instanceof Error ? error.message : String(error) }
   }
 }

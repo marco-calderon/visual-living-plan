@@ -4,6 +4,7 @@ import { oAuthProxy } from 'better-auth/plugins/oauth-proxy'
 import { organization } from 'better-auth/plugins/organization'
 import { accountLinkingConfig } from '../accountLinking'
 import type { Tier } from './access'
+import { reportError } from './reportError'
 
 export type AuthEnv = {
   DB: D1Database
@@ -60,6 +61,16 @@ function bindValue(value: unknown): unknown {
   return value
 }
 
+/**
+ * Better Auth logs refusals, such as an untrusted origin, at error level too, and passes what failed
+ * beside the message. Only a caught Error is a fault. The rest become warnings without their details.
+ */
+export function authLog(level: 'debug' | 'info' | 'warn' | 'error', message: unknown, ...args: unknown[]): void {
+  const caught = level === 'error' ? [message, ...args].find((value) => value instanceof Error) : undefined
+  if (caught) reportError('Better Auth failed', caught)
+  else if (level === 'warn' || level === 'error') console.warn(`Better Auth: ${typeof message === 'string' ? message : 'error'}`)
+}
+
 export function createAuth(env: AuthEnv, baseURL: string) {
   const proxy = oAuthProxyPlugin(env)
   return betterAuth({
@@ -70,6 +81,8 @@ export function createAuth(env: AuthEnv, baseURL: string) {
     // Bun test sets NODE_ENV=test, and Better Auth then skips the origin check.
     // Production already runs it. Keep the same check here.
     advanced: { disableOriginCheck: false },
+    logger: { log: authLog },
+    onAPIError: { onError: (error) => reportError('Better Auth request failed', error) },
     emailAndPassword: { enabled: true },
     account: {
       accountLinking: accountLinkingConfig({
