@@ -1,0 +1,364 @@
+import type { PlanActivity } from './dashboard'
+
+/**
+ * What both dashboards draw the same way: the progress ring, the icons, the one-line plan rows and
+ * the facts an open row shows, and the two popovers (activity numbers, filter and search options).
+ * The loopback page builds them with DOM calls and the hosted page with React, from the same
+ * classes and CSS. Functions here are self-contained: the local script inlines them with `toString()`.
+ */
+
+/** Rows the list shows before "Show more". Every plan with a question shows whatever the number. */
+export const ROWS_SHOWN = 12
+
+const svg = (body: string) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`
+
+/** The local page's icons. The hosted page draws the same Lucide ones: `chart-no-axes-column`, `refresh-ccw`, `list-filter`, and `chevron-down`. */
+export const DASHBOARD_ICONS = {
+  activity: svg('<path d="M5 21v-6"/><path d="M12 21V3"/><path d="M19 21V9"/>'),
+  refresh: svg(
+    '<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/>',
+  ),
+  options: svg('<path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/>'),
+  chevron: svg('<path d="m6 9 6 6 6-6"/>'),
+} as const
+
+/**
+ * A row's state as one shape. An open plan is a ring that fills with its finished phases: blue while
+ * it waits on the person or an agent works on it, with a dot in the middle for the agent, and gray
+ * while idle. A finished run is a check disc, a stopped one a ban. The row names the state in words
+ * for screen readers and in its facts, so it never rests on color alone.
+ */
+export function progressRing(activity: PlanActivity, asking: number, fraction: number): string {
+  const open = '<svg viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'
+  if (activity === 'executed') {
+    return `${open}<g class="dash-ring-done" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="m16 9.5-5 5-2.5-2.5"/></g></svg>`
+  }
+  if (activity === 'interrupted') {
+    return `${open}<g class="dash-ring-stopped" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M5.7 5.7 18.3 18.3"/></g></svg>`
+  }
+  const share = Math.max(0, Math.min(1, Number(fraction) || 0))
+  const tone = activity === 'active' || asking > 0 ? 'dash-ring-on' : 'dash-ring-idle'
+  const around = 2 * Math.PI * 9
+  const dash = share < 1 ? ` stroke-dasharray="${(share * around).toFixed(1)} ${around.toFixed(1)}" transform="rotate(-90 12 12)"` : ''
+  return (
+    `${open}<circle class="dash-ring-track" cx="12" cy="12" r="9" stroke-width="3"/>` +
+    (share > 0 ? `<circle class="${tone}" cx="12" cy="12" r="9" stroke-width="3"${dash}/>` : '') +
+    (activity === 'active' ? '<circle class="dash-ring-dot" cx="12" cy="12" r="3.5"/>' : '') +
+    '</svg>'
+  )
+}
+
+/**
+ * Put an opening popover under its button, right edges level, inside the window. The title bar
+ * stays put while the page scrolls, so its popover is fixed. The other moves with the page.
+ */
+export function placePopover(button: Element, popover: HTMLElement, fixed: boolean): void {
+  const box = button.getBoundingClientRect()
+  const width = document.documentElement.clientWidth
+  // A closed popover has no box yet, so its width comes from the style sheet.
+  const wide = Number.parseFloat(getComputedStyle(popover).getPropertyValue('--pop-width')) || 0
+  const right = Math.max(16, Math.min(width - box.right, width - wide - 16))
+  popover.style.position = fixed ? 'fixed' : 'absolute'
+  popover.style.top = `${Math.round(box.bottom + 4 + (fixed ? 0 : window.scrollY))}px`
+  popover.style.right = `${Math.round(right)}px`
+  popover.style.maxHeight = fixed ? `${Math.max(160, Math.round(window.innerHeight - box.bottom - 20))}px` : ''
+}
+
+/**
+ * The status colors are the design system's status tokens, stepped for the dark theme so each
+ * keeps 3:1 against the canvas. The question pill is the change-tag blue pair (4.5:1 text).
+ */
+export function dashboardRowsCss(): string {
+  return `
+    :root {
+      --dash-on: #0094fc;
+      --dash-idle: #71717a;
+      --dash-done: #0a7a38;
+      --dash-stopped: #8a5300;
+      --dash-ask-bg: #dbeafe;
+      --dash-ask-fg: #1e40af;
+      --dash-delete: #c9322a;
+      --dash-track: color-mix(in srgb, var(--ink) 15%, transparent);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --dash-idle: #949494;
+        --dash-done: #4ade80;
+        --dash-stopped: #f5c451;
+        --dash-ask-bg: #12294a;
+        --dash-ask-fg: #a8cdff;
+        --dash-delete: #ff8a7a;
+      }
+    }
+    main.dashboard { max-width: 1120px; margin: 0 auto; padding: 28px var(--space-xxl) var(--space-section); }
+    .dash-sr {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    /* Round icon buttons in the title bar and beside the search field. */
+    .dash-icon-btn {
+      position: relative;
+      display: inline-grid;
+      place-items: center;
+      flex: none;
+      width: 44px;
+      height: 44px;
+      padding: 0;
+      border: 0;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--ink);
+      cursor: pointer;
+      transition: background-color 150ms ease;
+    }
+    .dash-icon-btn svg { display: block; width: 20px; height: 20px; }
+    .dash-icon-btn:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+    .dash-icon-btn:disabled { cursor: progress; }
+    .dash-icon-btn[aria-busy="true"] svg { animation: dash-spin 0.8s linear infinite; }
+    .dash-icon-btn[data-on]::after {
+      content: "";
+      position: absolute;
+      top: 9px;
+      right: 9px;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--dash-on);
+    }
+    .dash-tools { display: inline-flex; }
+
+    /* Tabs on the left, search and its options on the right. */
+    .dash-bar { display: flex; align-items: center; gap: var(--space-xs) var(--space-xl); margin: 0 0 20px; }
+    .dash-bar .dash-search { flex: 1 1 auto; min-width: 0; }
+    .dash-tabs { display: flex; gap: 2px; flex: none; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+    .dash-tabs::-webkit-scrollbar { display: none; }
+    .dash-tab {
+      flex: none;
+      height: 44px;
+      padding: 0 var(--space-sm);
+      border: 0;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--ink);
+      font: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 1.4;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background-color 150ms ease, color 150ms ease;
+    }
+    .dash-tab span { margin-left: 2px; font-weight: 500; opacity: 0.8; font-variant-numeric: tabular-nums; }
+    .dash-tab[aria-pressed="true"] { background: var(--primary); color: var(--on-primary); }
+    .dash-tab:focus-visible,
+    .dash-icon-btn:focus-visible,
+    .dash-delete:focus-visible,
+    .dash-row-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    /* Scrolling tabs clip an outline outside the pill. */
+    .dash-tab:focus-visible { outline-offset: -2px; }
+    .dash-tab[aria-pressed="true"]:focus-visible { box-shadow: inset 0 0 0 4px var(--canvas); }
+
+    /* Popovers: the browser closes them on Escape or a press outside, and returns focus. */
+    .dash-pop {
+      --pop-width: 320px;
+      inset: auto;
+      box-sizing: border-box;
+      width: min(var(--pop-width), calc(100vw - 32px));
+      margin: 0;
+      padding: var(--space-md);
+      overflow-y: auto;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--canvas);
+      color: var(--ink);
+      box-shadow: var(--shadow-popover);
+    }
+    .dash-pop-options { --pop-width: 264px; padding: var(--space-xs); }
+    .dash-pop fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+    .dash-pop fieldset + fieldset { margin-top: var(--space-xxs); padding-top: var(--space-xxs); border-top: 1px solid var(--line); }
+    .dash-pop legend {
+      float: left;
+      width: 100%;
+      padding: var(--space-xs) 10px 0;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.4;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .dash-option {
+      clear: both;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 44px;
+      padding: 0 10px;
+      border-radius: 8px;
+      font-size: 15px;
+      cursor: pointer;
+    }
+    .dash-option:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+    .dash-option input { width: 18px; height: 18px; flex: none; margin: 0; accent-color: var(--accent); }
+    .dash-option input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .dash-pop .tabs {
+      display: inline-flex;
+      gap: 2px;
+      max-width: 100%;
+      padding: 3px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+    }
+    .dash-pop .dash-tab { height: 38px; }
+    .dash-pop .status { margin: var(--space-sm) 0 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+    .dash-pop .dash-facts { margin-top: var(--space-sm); font-size: 15px; }
+    .dash-pop .dash-facts dd { font-weight: 600; }
+    .dash-footnote { margin: var(--space-md) 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+
+    /* Label and value rows: the activity numbers, and an open row on a phone. */
+    .dash-facts { display: grid; gap: var(--space-xs); margin: 0; font-size: 14px; line-height: 1.4; }
+    .dash-facts > div { display: flex; justify-content: space-between; gap: var(--space-md); min-width: 0; }
+    .dash-facts dt { flex: none; color: var(--muted); }
+    .dash-facts dd { min-width: 0; margin: 0; color: var(--ink); text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+    .dash-facts dd.mono { font-family: var(--font-mono); font-size: 0.92em; }
+
+    .dash-notice { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-xs); margin: 0 0 var(--space-sm); color: var(--muted); font-size: 14px; line-height: 1.5; }
+
+    /* The list. One line per plan. A press on the line opens its facts and actions under it. */
+    .dash-list-head,
+    .dash-row-head {
+      display: grid;
+      grid-template-columns: 22px minmax(0, 1fr) 120px 118px 84px 18px;
+      gap: 0 14px;
+      align-items: center;
+    }
+    .dash-list-head {
+      min-height: 36px;
+      border-bottom: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .dash-rows { margin: 0; padding: 0; list-style: none; }
+    .dash-row { border-bottom: 1px solid var(--line); }
+    .dash-row-head {
+      box-sizing: border-box;
+      width: 100%;
+      min-height: 52px;
+      margin: 0;
+      padding: var(--space-xs) 0;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--ink);
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .dash-ring svg { display: block; width: 22px; height: 22px; }
+    .dash-ring-track { stroke: var(--dash-track); }
+    .dash-ring-on { stroke: var(--dash-on); }
+    .dash-ring-idle { stroke: var(--dash-idle); }
+    .dash-ring-done { stroke: var(--dash-done); }
+    .dash-ring-stopped { stroke: var(--dash-stopped); }
+    .dash-ring-dot { fill: var(--dash-on); }
+    .dash-row-title {
+      min-width: 0;
+      overflow: hidden;
+      font-size: 16px;
+      font-weight: 500;
+      line-height: 1.45;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .dash-row[data-asking] .dash-row-title { font-weight: 600; }
+    .dash-row-head[aria-expanded="true"] .dash-row-title { white-space: normal; overflow-wrap: anywhere; }
+    .dash-ask {
+      display: inline-flex;
+      align-items: center;
+      height: 24px;
+      padding: 0 10px;
+      border-radius: 999px;
+      background: var(--dash-ask-bg);
+      color: var(--dash-ask-fg);
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .dash-row-phases,
+    .dash-row-when { color: var(--muted); font-size: 14px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .dash-chevron svg { display: block; width: 18px; height: 18px; transition: transform 150ms var(--ease-out); }
+    .dash-row-head[aria-expanded="true"] .dash-chevron svg { transform: rotate(180deg); }
+    .dash-row-body { display: grid; gap: var(--space-md); padding: 4px 0 20px 36px; }
+    .dash-row-body .dash-facts {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px var(--space-xl);
+      max-width: 720px;
+      font-size: 15px;
+    }
+    .dash-row-body .dash-facts > div { display: block; }
+    .dash-row-body .dash-facts dt { font-size: 13px; }
+    .dash-row-body .dash-facts dd { text-align: left; }
+    .dash-row-body[hidden], .dash-list[hidden] { display: none; }
+    .dash-row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-xs); }
+    .dash-row-actions .plan-btn { height: 44px; padding: 0 18px; font-size: 15px; }
+    .dash-row-actions .plan-btn-primary { min-width: 128px; }
+    .dash-row-actions .titlebar-action-icon { display: none; }
+    .dash-delete {
+      min-height: 44px;
+      margin: 0 0 0 auto;
+      padding: 0 0 0 var(--space-md);
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--dash-delete);
+      font: inherit;
+      font-size: 15px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .dash-delete:hover { text-decoration: underline; text-underline-offset: 3px; }
+    .dash-delete:disabled { opacity: 0.6; cursor: not-allowed; }
+    .plan-btn.dash-more { width: 100%; height: 44px; margin-top: var(--space-xs); }
+    .dash-empty { display: grid; justify-items: center; gap: var(--space-xs); padding: 72px var(--space-xl); text-align: center; }
+    .dash-empty p { max-width: 34ch; margin: 0; color: var(--muted); font-size: 15px; line-height: 1.5; }
+    .dash-empty p:first-child { color: var(--ink); font-size: 18px; font-weight: 600; line-height: 1.4; }
+
+    @media (max-width: 860px) {
+      .dash-bar { flex-direction: column; align-items: stretch; }
+      .dash-tabs { order: 2; }
+    }
+    /* A phone keeps the ring, the title, and either the question or the time. The rest is in the open row. */
+    @media (max-width: 720px) {
+      main.dashboard { padding: var(--space-md) var(--space-md) 40px; }
+      .titlebar .chrome-tools { gap: var(--space-xxs); }
+      .dash-bar { gap: var(--space-xs); margin-bottom: var(--space-sm); }
+      .dash-list-head { display: none; }
+      .dash-rows { border-top: 1px solid var(--line); }
+      .dash-row-head { grid-template-columns: 22px minmax(0, 1fr) auto 18px; gap: 0 12px; }
+      .dash-row-head > .dash-row-phases,
+      .dash-row-when .dash-wide,
+      .dash-row[data-asking] .dash-row-head > .dash-row-when,
+      .dash-row:not([data-asking]) .dash-row-head > .dash-row-ask { display: none; }
+      .dash-row-body { padding-left: 34px; }
+      .dash-row-body .dash-facts { grid-template-columns: minmax(0, 1fr); gap: 6px; font-size: 14px; }
+      .dash-row-body .dash-facts > div { display: flex; }
+      .dash-row-body .dash-facts dt { font-size: inherit; }
+      .dash-row-body .dash-facts dd { text-align: right; }
+      .dash-row-actions .plan-btn { padding: 0 14px; }
+      .dash-row-actions .plan-btn-primary { min-width: 112px; }
+      .dash-running-word { display: none; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .dash-chevron svg { transition: none; }
+      .dash-icon-btn[aria-busy="true"] svg { animation-duration: 1.6s; }
+    }
+  `
+}

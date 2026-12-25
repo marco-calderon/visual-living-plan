@@ -115,7 +115,7 @@ Do not delete the `push_keys` row: every browser subscription is tied to that ke
 
 TanStack Start serves `/dashboard`, `/account`, `/settings` (a redirect that opens the settings modal), `/login`, `/signup`, `/plans/:id`, and `/plans/:id/history`. `/` and `/review` redirect to `/dashboard`. The Worker does not return those documents. Elysia in `src/host/app.ts` serves the account and plan APIs those pages call, including `GET /api/account`, `GET /api/account/dashboard`, `GET /api/account/usage`, and `PUT /api/account/settings`, plus plan writes and the Durable Object. Only the account that owns a plan can open it ([ADR 0028](architecture/decisions/0028-owner-only-hosted-plans.md)). A loopback plan keeps writing the theme file beside that plan and does not ask for an account. `/local` stays that sample, with no sign-in.
 
-When an agent publishes a plan (`serve --cloud`, `review --cloud`, or a later file upload), the host stores that markdown in D1. It keeps the latest 10 versions and drops the oldest on the 11th. The dashboard row menu lists the versions. The current markdown stays readable at `/plans/<id>/document`. Loopback publish writes the same machine's `registry.sqlite`.
+When an agent publishes a plan (`serve --cloud`, `review --cloud`, or a later file upload), the host stores that markdown in D1. It keeps the latest 10 versions and drops the oldest on the 11th. **Versions** in an open dashboard row lists them. The current markdown stays readable at `/plans/<id>/document`. Loopback publish writes the same machine's `registry.sqlite`.
 
 ## Use it
 

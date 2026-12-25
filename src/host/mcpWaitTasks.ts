@@ -7,6 +7,7 @@ import {
   type WaitTaskBackend,
   type WaitTaskStatus,
 } from '../mcp/waitTasks'
+import { ExpectedError, reportError } from './reportError'
 
 /**
  * Background `wait_for_events` calls on the hosted server. A Worker cannot hold a wait open between
@@ -81,7 +82,7 @@ export async function startHostedWait(db: D1Database, userId: string, planId: st
     .bind(userId, now)
     .first<{ count: number }>()
   if ((running?.count ?? 0) >= MAX_RUNNING_TASKS) {
-    throw new Error(`${MAX_RUNNING_TASKS} waits are already running. Cancel one or wait for one to finish.`)
+    throw new ExpectedError(`${MAX_RUNNING_TASKS} waits are already running. Cancel one or wait for one to finish.`)
   }
   const task: WaitTask = { id: newTaskId(), status: 'working', createdAt: now, updatedAt: now, expiresAt: now + timeoutMs + TASK_GRACE_MS }
   await db
@@ -112,6 +113,7 @@ export function hostedTaskBackend(db: D1Database, userId: string, poll: PollPlan
       try {
         outcome = await poll(row.plan_id, now >= row.deadline)
       } catch (error) {
+        reportError('MCP background wait failed', error)
         outcome = { result: { content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }], isError: true } }
       }
       if (!outcome) return toTask(row)

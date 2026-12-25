@@ -1,5 +1,6 @@
 import { dashboardLoadingCss, rowSkeletonHtml } from './dashboardLoading'
-import { dashboardOverviewCss, overviewSkeletonHtml } from './dashboardOverview'
+import { DASHBOARD_FILTERS, DASHBOARD_TABS } from './dashboardFormat'
+import { DASHBOARD_ICONS, dashboardRowsCss } from './dashboardRows'
 import { dashboardSearchCss } from './dashboardSearchView'
 import { hostToolbarCss } from './hostToolbar'
 
@@ -79,138 +80,18 @@ export function dashboardDocumentCss(): string {
       font-family: var(--font-body);
       background: var(--canvas);
     }
-    main { margin: 0; padding: 24px 32px 64px; }
     ${hostToolbarCss}
     ${dashboardSearchCss()}
     ${dashboardLoadingCss()}
-    ${dashboardOverviewCss()}
-    .dash-status-row { margin: 0 0 16px; }
-    .titlebar-action:disabled { cursor: progress; opacity: 0.75; }
-    .plan-btn-ghost { border-color: transparent; background: transparent; }
+    ${dashboardRowsCss()}
     [hidden] { display: none !important; }
-    .tab-label:focus-visible {
-      outline: 2px solid var(--accent);
-      outline-offset: 2px;
-    }
-    .dash-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin: 0 0 24px; }
-    .dash-section:last-child { margin-bottom: 0; }
-    .section-bar {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-    .tabs {
-      display: inline-flex;
-      align-items: center;
-      gap: 2px;
-      padding: 3px;
-      border: 1px solid var(--line);
-      border-radius: 999px;
-      background: var(--surface);
-    }
-    .tab-label,
-    .titlebar-action {
-      font: inherit;
-      font-size: 14px;
-      font-weight: 600;
-      line-height: 1.4;
-      cursor: pointer;
-    }
-    .tab-label {
-      border: 0;
-      background: transparent;
-      color: var(--ink);
-      border-radius: 999px;
-      padding: 8px 12px;
-    }
-    .tab-label[aria-pressed="true"] {
-      background: var(--primary);
-      color: var(--on-primary);
-    }
-    .status { color: var(--muted); margin: 0 0 16px; font-size: 14px; line-height: 1.5; }
-    .table-wrap {
-      overflow: auto;
-      border: 1px solid var(--line);
-      border-radius: 16px;
-      background: var(--panel);
-      box-shadow: var(--shadow);
-    }
-    table { width: 100%; border-collapse: collapse; min-width: 640px; }
-    caption {
-      text-align: left;
-      padding: 16px 16px 0;
-      font-weight: 600;
-      color: var(--ink);
-      font-size: 20px;
-      line-height: 1.4;
-    }
-    th, td {
-      text-align: left;
-      padding: 12px 16px;
-      border-bottom: 1px solid var(--line);
-      vertical-align: top;
-    }
-    th {
-      font-size: 0.75rem;
-      color: var(--muted);
-      font-weight: 600;
-    }
-    tr:last-child td { border-bottom: 0; }
-    .title { font-weight: 600; }
-    .title-link { color: var(--ink); text-decoration: none; text-underline-offset: 3px; }
-    .title-link:hover { text-decoration: underline; }
-    .title-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
-    .sub { display: block; margin-top: 0.2rem; color: var(--muted); font-size: 0.82rem; line-height: 1.4; }
-    .path {
-      font-family: var(--font-mono);
-      font-size: 0.75rem;
-      overflow-wrap: break-word;
-    }
-    .status-line { display: inline-flex; align-items: center; gap: 0.4rem; }
-    .status-line + .sub { margin-top: 6px; }
-    .agent-icon { display: inline-flex; color: var(--muted); }
-    .agent-icon svg { width: 15px; height: 15px; display: block; }
-    .agent-icon.on { color: #04b54b; }
-    .tab-label {
-      transition: transform 160ms var(--ease-out), background-color 150ms ease, color 150ms ease, border-color 150ms ease;
-    }
-    .tab-label:active { transform: scale(0.97); }
-    @media (prefers-reduced-motion: reduce) {
-      .tab-label { transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease; }
-      .tab-label:active { transform: none; }
-    }
     @media (prefers-reduced-motion: no-preference) {
-      @keyframes enter {
-        from { opacity: 0; transform: translateY(8px); }
-        to { opacity: 1; transform: none; }
-      }
       @keyframes row-in {
         from { opacity: 0; }
         to { opacity: 1; }
       }
-      .dash-section {
-        animation: enter 200ms var(--ease-out) both;
-      }
-      .dash-section:nth-child(2) { animation-delay: 80ms; }
-      .dash-card.enter { animation: enter 200ms var(--ease-out) both; }
-      tbody tr.enter { animation: row-in 150ms var(--ease-out) both; }
+      .dash-row.enter { animation: row-in 150ms var(--ease-out) both; }
     }
-    .num { font-variant-numeric: tabular-nums; }
-    .plan-actions-cell { vertical-align: middle; }
-    .plan-actions {
-      display: flex;
-      align-items: center;
-      justify-content: flex-end;
-      gap: var(--space-xxs);
-    }
-    .plan-row-menu {
-      position: fixed;
-      z-index: 30;
-    }
-    .plan-row-menu .plan-menu-item:hover,
-    .plan-row-menu .plan-menu-item:focus-visible { background: var(--accent-soft); }
     .plan-btn {
       display: inline-flex;
       align-items: center;
@@ -240,7 +121,6 @@ export function dashboardDocumentCss(): string {
       background: color-mix(in srgb, var(--ink) 6%, transparent);
       border-color: transparent;
     }
-    .plan-btn.plan-action { width: 36px; padding: 0; }
     .plan-btn:focus-visible {
       outline: 2px solid var(--accent);
       outline-offset: 2px;
@@ -250,7 +130,8 @@ export function dashboardDocumentCss(): string {
       .plan-btn { transition: background-color 150ms ease, border-color 150ms ease; }
       .plan-btn:active { transform: none; }
     }
-    .empty { color: var(--muted); }
+    .plan-btn-primary { border-color: var(--primary); background: var(--primary); color: var(--on-primary); }
+    .plan-btn-primary:hover { border-color: var(--primary-hover); background: var(--primary-hover); }
     .plan-btn-secondary { border-color: var(--hairline-strong); }
     .plan-btn-secondary:hover:not(:disabled) { border-color: var(--hairline-strong-hover); }
     .plan-btn-destructive { background: #dc2626; border-color: #dc2626; color: #ffffff; }
@@ -272,90 +153,81 @@ export function dashboardDocumentCss(): string {
     .plan-alert-title { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.4; }
     .plan-alert-description { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
     .plan-alert-error { margin: 0; color: #dc2626; font-size: 14px; }
-    .plan-alert-footer { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
-    .account-card {
-      display: grid;
-      gap: 12px;
-      margin: 0 0 16px;
-      padding: 16px;
-      border: 1px solid var(--line);
-      border-radius: 16px;
-      background: var(--panel);
-    }
-    .account-row { display: flex; gap: 12px 24px; align-items: baseline; flex-wrap: wrap; }
-    .account-card p { margin: 0; color: var(--muted); line-height: 1.5; }
-    .account-identity { color: var(--ink); font-weight: 600; }
-    .account-meta strong { color: var(--ink); font-weight: 600; }
-    .account-note code {
-      font-family: var(--font-mono);
-      font-size: 0.86em;
-    }`
+    .plan-alert-footer { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }`
 }
 
 /** Lucide "search", the field's leading icon. A spinner takes its place while a search runs. */
 const searchGlassSvg =
   '<svg class="dash-search-glass" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>'
 
-/** Dashboard table and summary, without the document shell. */
-export function dashboardMainHtml(lede: string): string {
-  return `  <main>
-    <section class="dash-section" aria-label="Summary">
-      <div class="period-bar">
-        <div class="tabs" role="group" aria-label="Summary period">
-          <button type="button" class="tab-label" data-period="day" aria-pressed="true">Today</button>
-          <button type="button" class="tab-label" data-period="week" aria-pressed="false" aria-label="This week">Week</button>
-          <button type="button" class="tab-label" data-period="month" aria-pressed="false" aria-label="This month">Month</button>
+const PERIODS: Array<[id: string, label: string, aria: string]> = [
+  ['day', 'Today', ''],
+  ['week', 'Week', 'This week'],
+  ['month', 'Month', 'This month'],
+]
+
+/** Activity numbers and Refresh, for the title bar. */
+export function dashboardToolsHtml(lede: string): string {
+  const periods = PERIODS.map(
+    ([id, label, aria]) =>
+      `<button type="button" class="dash-tab" data-period="${id}" aria-pressed="${id === 'day'}"${aria ? ` aria-label="${aria}"` : ''}>${label}</button>`,
+  ).join('')
+  return `<div class="dash-tools">
+        <button type="button" class="dash-icon-btn" popovertarget="dash-activity" aria-label="Activity numbers" title="Activity numbers">${DASHBOARD_ICONS.activity}</button>
+        <div class="dash-pop" id="dash-activity" popover="auto" role="group" aria-label="Activity numbers">
+          <div class="tabs" role="group" aria-label="Period">${periods}</div>
+          <p class="status" id="status" aria-live="polite">Loading plans…</p>
+          <div class="dash-numbers" id="stats"></div>
+          <p class="lede dash-footnote">${lede}</p>
         </div>
-        <div class="dash-status-row"><p class="status" id="status">Loading plans…</p><span class="dash-spinner" id="status-spinner" aria-hidden="true"></span></div>
-        <button type="button" class="titlebar-action" id="refresh"><span class="dash-spinner" id="refresh-spinner" aria-hidden="true" hidden></span><span id="refresh-label">Refresh</span></button>
-      </div>
-      <section class="dash-overview" id="stats" aria-label="Summary for the period" aria-live="polite" aria-busy="true">${overviewSkeletonHtml()}</section>
-    </section>
-    <section class="dash-section" aria-label="Plans">
-      <div class="section-bar">
-        <div class="tabs" role="group" aria-label="Plan status">
-          <button type="button" class="tab-label" data-filter="all" aria-pressed="true">All</button>
-          <button type="button" class="tab-label" data-filter="active" aria-pressed="false">Active</button>
-          <button type="button" class="tab-label" data-filter="idle" aria-pressed="false">Idle</button>
-          <button type="button" class="tab-label" data-filter="executed" aria-pressed="false">Executed</button>
-          <button type="button" class="tab-label" data-filter="interrupted" aria-pressed="false">Interrupted</button>
-        </div>
-      </div>
+        <button type="button" class="dash-icon-btn" id="refresh" aria-label="Refresh" title="Refresh">${DASHBOARD_ICONS.refresh}</button>
+      </div>`
+}
+
+/** The tabs, search, and plan list, without the document shell. */
+export function dashboardMainHtml(): string {
+  const tabs = DASHBOARD_TABS.map(
+    (tab) => `<button type="button" class="dash-tab" data-filter="${tab.id}" aria-pressed="${tab.id === 'all'}">${tab.label} <span></span></button>`,
+  ).join('')
+  const statuses = DASHBOARD_FILTERS.map(
+    (item) =>
+      `<label class="dash-option"><input type="radio" name="dash-status" value="${item.id}"${item.id === 'all' ? ' checked' : ''} />${item.label}</label>`,
+  ).join('')
+  return `  <main class="dashboard">
+    <div class="dash-bar">
+      <div class="dash-tabs" role="group" aria-label="Show plans">${tabs}</div>
       <form class="dash-search" id="search-form" role="search" aria-label="Search plans">
         <span class="dash-search-box" id="search-box">
           <span class="dash-search-icon" aria-hidden="true">${searchGlassSvg}<span class="dash-spinner"></span></span>
-          <input class="dash-search-field" id="search-query" type="search" name="q" maxlength="200" placeholder="Search plan titles and text" aria-label="Search plans" autocomplete="off" />
+          <input class="dash-search-field" id="search-query" type="search" name="q" maxlength="200" placeholder="Search plans" aria-label="Search plans" autocomplete="off" />
         </span>
-        <label class="dash-search-option"><input type="checkbox" id="search-versions" /> Include saved versions</label>
-        <label class="dash-search-option"><input type="checkbox" id="search-any" /> Match any term</label>
         <span class="dash-search-actions" id="search-actions" hidden>
           <button type="button" class="plan-btn plan-btn-ghost" id="search-clear">Clear</button>
         </span>
-      </form>
-      <div id="search-view" hidden>
-        <div class="dash-search-note-row">
-          <p class="dash-search-note" id="search-status" aria-live="polite"></p>
-          <button type="button" class="plan-btn plan-btn-secondary" id="search-retry" hidden>Try again</button>
+        <button type="button" class="dash-icon-btn" id="options" popovertarget="dash-options" aria-label="Filter and search options" title="Filter and search options">${DASHBOARD_ICONS.options}</button>
+        <div class="dash-pop dash-pop-options" id="dash-options" popover="auto" role="group" aria-label="Filter and search options">
+          <fieldset><legend>Status</legend>${statuses}</fieldset>
+          <fieldset><legend>Search</legend>
+            <label class="dash-option"><input type="checkbox" id="search-versions" />Include saved versions</label>
+            <label class="dash-option"><input type="checkbox" id="search-any" />Match any term</label>
+          </fieldset>
         </div>
-        <div class="dash-search-results" id="search-results"></div>
+      </form>
+    </div>
+    <div id="search-view" hidden>
+      <div class="dash-search-note-row">
+        <p class="dash-search-note" id="search-status" aria-live="polite"></p>
+        <button type="button" class="plan-btn plan-btn-secondary" id="search-retry" hidden>Try again</button>
       </div>
-      <div class="table-wrap" aria-busy="true">
-      <table>
-        <caption>Plans<span class="caption-count" id="plans-count"></span></caption>
-        <thead>
-          <tr>
-            <th scope="col">Plan</th>
-            <th scope="col">Status</th>
-            <th scope="col">Progress</th>
-            <th scope="col">Started</th>
-            <th scope="col"><span class="dash-sr">Actions</span></th>
-          </tr>
-        </thead>
-        <tbody id="rows">${rowSkeletonHtml()}</tbody>
-      </table>
-      </div>
+      <div class="dash-search-results" id="search-results"></div>
+    </div>
+    <section class="dash-list" id="plans" aria-label="Plans" aria-busy="true">
+      <p class="dash-notice" id="notice" role="status" hidden>Could not refresh. These plans may be out of date.</p>
+      <div class="dash-list-head" id="list-head" aria-hidden="true" hidden><span></span><span>Plan</span><span>Waiting on you</span><span>Progress</span><span>Last used</span><span></span></div>
+      <ul class="dash-rows" id="rows">${rowSkeletonHtml()}</ul>
+      <div class="dash-empty" id="empty" hidden></div>
+      <button type="button" class="plan-btn plan-btn-secondary dash-more" id="more" hidden></button>
     </section>
-    <p class="lede dash-footnote">${lede}</p>
     <dialog id="delete-dialog" class="plan-alert-content" aria-labelledby="delete-dialog-title" aria-describedby="delete-dialog-text">
       <div class="plan-alert-header">
         <h2 class="plan-alert-title" id="delete-dialog-title">Delete this plan?</h2>

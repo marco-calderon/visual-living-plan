@@ -8,7 +8,6 @@ import { Database } from 'bun:sqlite'
 import { accountSearch } from '../src/host/accountSearch.ts'
 import { publishPlanVersion } from '../src/host/planVersions.ts'
 import { renderDashboardPage } from '../src/dashboardPage.ts'
-import { emptyPlansText } from '../src/dashboardFormat.ts'
 import { formatDashboardSearch, highlightParts, searchSummary, throttle } from '../src/dashboardSearchView.ts'
 import {
   dashboardSearchParams,
@@ -173,17 +172,10 @@ test('the throttle runs the first call at once and the last call of a burst once
   assert.deepEqual(seen, ['r', 'red', 'a', 'c', 'd'])
 })
 
-test('the empty table line names the filter and the period', () => {
-  assert.equal(emptyPlansText('all', 'day'), 'No plans today.')
-  assert.equal(emptyPlansText('idle', 'week'), 'No idle plans this week.')
-  assert.equal(emptyPlansText('interrupted', 'month'), 'No interrupted plans this month.')
-})
-
 test('the local dashboard page starts with skeletons and a search field that searches as you type', () => {
   const html = renderDashboardPage()
-  assert.equal((html.match(/class="dash-card dash-card-skeleton/g) ?? []).length, 3)
   assert.ok((html.match(/class="row-skeleton"/g) ?? []).length >= 3)
-  assert.match(html, /id="status">Loading plans…</)
+  assert.match(html, /id="status"[^>]*>Loading plans…</)
   assert.match(html, /id="search-box"/)
   assert.match(html, /fuzzy: 'on'/)
   assert.match(html, /const searchThrottleMs = 300/)

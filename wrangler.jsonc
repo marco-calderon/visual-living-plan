@@ -23,7 +23,9 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PlanObject"] }],
   "observability": {
-    "enabled": true
+    "enabled": true,
+    // Groups 5xx responses, uncaught exceptions, and error-level logs into issues.
+    "issues": { "enabled": true }
   },
   // `*` is one run of [a-z0-9-] in the hostname. A matching preview signs in
   // on its own origin while PUBLIC_URL stays the production origin.

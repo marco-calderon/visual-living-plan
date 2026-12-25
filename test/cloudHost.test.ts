@@ -158,7 +158,7 @@ test('the hosted dashboard lists a stored plan the way the local dashboard does'
   const local = renderDashboardPage()
   assert.match(local, /<header class="titlebar">/)
   assert.doesNotMatch(local, /data-history-back/)
-  assert.match(local, /href="\/">Running plans/)
+  assert.match(local, /href="\/"><span>Running<span class="dash-running-word"> plans</)
   assert.match(local, /registry's plans folder/)
   assert.match(local, /const apiPath = "\/api\/dashboard"/)
   assert.doesNotMatch(local, /api\/account\/dashboard/)

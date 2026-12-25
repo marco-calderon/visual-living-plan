@@ -193,7 +193,7 @@ test('registry http api registers, lists, and requires a token to mutate', async
     assert.equal(dashboardPage.status, 200)
     const dashboardHtml = await dashboardPage.text()
     assert.match(dashboardHtml, /<h1 class="brand">Dashboard<\/h1>/)
-    assert.match(dashboardHtml, /<table>/)
+    assert.match(dashboardHtml, /<section class="dash-list" id="plans"/)
 
     const denied = await fetch(new URL('/api/processes', registry.url), {
       method: 'POST',

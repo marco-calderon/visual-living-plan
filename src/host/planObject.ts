@@ -2,8 +2,9 @@ import { DurableObject } from 'cloudflare:workers'
 import { Elysia } from 'elysia'
 import { IDLE_MS } from './access'
 import { AGENT_LEASE_REFRESH_MS, agentPresence, type AgentPresence } from '../agentPresence'
-import { rehydrateRequest } from './rehydrateRequest'
+import { bodyDidNotParse, rehydrateRequest } from './rehydrateRequest'
 import { hostedSearch } from './hostedSearch'
+import { InvalidBody, reportError } from './reportError'
 import {
   ackEvents,
   actorAllows,
@@ -255,17 +256,22 @@ export class PlanObject extends DurableObject {
       .onBeforeHandle((context) => {
         rehydrateRequest(context)
       })
-      .onError(({ code, error }) => {
+      .onError((context) => {
+        const { code, error } = context
         // A route this object does not serve is 404, not a server error.
         if (code === 'NOT_FOUND') return text(404, 'Not found')
         if (error instanceof StaleRevision) {
           return Response.json({ revision: error.revision, ...(error.pageEdit ? { pageEdit: true, error: error.message } : {}) }, { status: 409 })
         }
-        if (error instanceof PlanRoomError) return text(error.status, error.message)
+        if (error instanceof PlanRoomError) {
+          reportError('Plan object request failed', error)
+          return text(error.status, error.message)
+        }
+        if (!bodyDidNotParse(context, error)) reportError('Plan object request failed', error)
         return text(500, error instanceof Error ? error.message : 'Unknown error')
       })
       .post('/internal/init', async ({ request }) => {
-        const body = (await request.json()) as { token: string; title: string; mode: string; tier: string; source: string; iteration?: number }
+        const body = (await jsonBody(request)) as { token: string; title: string; mode: string; tier: string; source: string; iteration?: number }
         const result = initPlan(sql, body)
         // A tab already open on the plan follows a new review round.
         this.publish(result.outbound)
@@ -296,7 +302,7 @@ export class PlanObject extends DurableObject {
       })
       .put('/source', async ({ request }) => {
         if (!actorAllows(actorOf(request), authorizationOf(request), sql, 'upload')) return text(401, 'Sign in required')
-        const body = (await request.json()) as { markdown?: string; revision?: number; title?: string }
+        const body = (await jsonBody(request)) as { markdown?: string; revision?: number; title?: string }
         const result = putSource(sql, {
           markdown: String(body.markdown ?? ''),
           revision: Number(body.revision ?? -1),
@@ -311,7 +317,7 @@ export class PlanObject extends DurableObject {
       })
       .put('/api/plan-mdx/source', async ({ request }) => {
         if (!actorAllows(actorOf(request), authorizationOf(request), sql, 'edit')) return text(401, 'Sign in required')
-        const body = (await request.json()) as { base?: unknown; source?: unknown; title?: unknown }
+        const body = (await jsonBody(request)) as { base?: unknown; source?: unknown; title?: unknown }
         if (typeof body.base !== 'string' || typeof body.source !== 'string') return text(400, 'source and base are required')
         const result = editSource(sql, {
           base: body.base,
@@ -327,7 +333,7 @@ export class PlanObject extends DurableObject {
       .put('/git', ({ request }) => this.putNamedBlob(request, sql, 'git'))
       .post('/api/agent-events/ack', async ({ request }) => {
         if (!actorAllows(actorOf(request), authorizationOf(request), sql, 'agent')) return text(401, 'Sign in required')
-        const body = (await request.json()) as { ids?: string[] }
+        const body = (await jsonBody(request)) as { ids?: string[] }
         const { delivered, outbound } = ackEvents(sql, body.ids ?? [])
         // A comment the agent received now shows in progress on open pages.
         this.publish(outbound)
@@ -362,7 +368,7 @@ export class PlanObject extends DurableObject {
       })
       .put('/api/execution', async ({ request }) => {
         if (!actorAllows(actorOf(request), authorizationOf(request), sql, 'upload')) return text(401, 'Sign in required')
-        return this.publishExecution(putExecution(sql, await request.json()))
+        return this.publishExecution(putExecution(sql, await jsonBody(request)))
       })
       .post('/api/execution/:action', async ({ request, params }) => {
         if (!actorAllows(actorOf(request), authorizationOf(request), sql, 'upload')) return text(401, 'Sign in required')
@@ -427,7 +433,7 @@ export class PlanObject extends DurableObject {
     if (!actorAllows(request.headers.get('x-living-plan-actor'), request.headers.get('authorization'), sql, 'upload')) {
       return text(401, 'Sign in required')
     }
-    putBlob(sql, key, await request.json())
+    putBlob(sql, key, await jsonBody(request))
     await this.armAlarm()
     return Response.json({ ok: true })
   }
@@ -467,6 +473,16 @@ export class PlanObject extends DurableObject {
             : markCommentAddressing(sql, commentId),
       action === 'reply' ? 'reply' : action === 'address' ? 'addressed' : undefined,
     )
+  }
+}
+
+/** The JSON body. One that does not parse is the caller's mistake, unlike stored data that does not. */
+async function jsonBody(request: Request): Promise<unknown> {
+  const body = await request.text()
+  try {
+    return JSON.parse(body) as unknown
+  } catch (error) {
+    throw new InvalidBody(error instanceof Error ? error.message : 'Invalid JSON')
   }
 }
 
