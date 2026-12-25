@@ -1,9 +1,24 @@
-import { planActivity, type DashboardPeriod, type DashboardSummary, type PlanActivity } from './dashboard'
-import { agentPresenceText } from './agentPresence'
-import type { CompletionState } from './processRecord'
+import {
+  lastUsedAt,
+  openQuestions,
+  planActivity,
+  type DashboardSummary,
+  type PlanActivity,
+} from './dashboard'
+import type { PlanRecord } from './processRecord'
 
-export type DashboardFilter = 'all' | PlanActivity
+/** `waiting`: an open plan with a question. `finished`: executed or interrupted. The rest is the row's status. */
+export type DashboardFilter = 'all' | 'waiting' | 'finished' | PlanActivity
 
+/** The tabs over the list, each with its count. Working is the Active status. */
+export const DASHBOARD_TABS: Array<{ id: DashboardFilter; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'waiting', label: 'Waiting' },
+  { id: 'active', label: 'Working' },
+  { id: 'finished', label: 'Finished' },
+]
+
+/** The status choices in the options beside the search field. */
 export const DASHBOARD_FILTERS: Array<{ id: DashboardFilter; label: string }> = [
   { id: 'all', label: 'All' },
   { id: 'active', label: 'Active' },
@@ -19,34 +34,13 @@ const ACTIVITY_LABEL: Record<PlanActivity, string> = {
   interrupted: 'Interrupted',
 }
 
-/** Completion of the plan's work. `idle` reads "Not started" so it is not confused with an Idle row. */
-const COMPLETION_LABEL: Record<CompletionState, string> = {
-  idle: 'Not started',
-  in_progress: 'In progress',
-  partial: 'Partial',
-  complete: 'Complete',
-}
-
 export function activityLabel(activity: PlanActivity): string {
   return ACTIVITY_LABEL[activity]
 }
 
-/** The row's pill: Active while an agent is connected, Idle while the plan is open without one. */
+/** A row's status: Active while an agent is connected, Idle while the plan is open without one. */
 export function statusLabel(plan: { status: string; agentConnected?: boolean | null }): string {
   return ACTIVITY_LABEL[planActivity(plan)]
-}
-
-/** The line under an open plan's pill. Empty for a finished run. */
-export function agentLine(plan: { status: string; agentConnected?: boolean | null; agentSeenAt?: number | null }, now = Date.now()): string {
-  if (plan.status !== 'running') return ''
-  return agentPresenceText({ connected: Boolean(plan.agentConnected), seenAt: plan.agentSeenAt ?? null }, now)
-}
-
-export function completionLabel(state: string): string {
-  if (state === 'idle' || state === 'in_progress' || state === 'partial' || state === 'complete') {
-    return COMPLETION_LABEL[state]
-  }
-  return COMPLETION_LABEL.idle
 }
 
 export function formatWhen(ms: number | null | undefined): string {
@@ -100,85 +94,57 @@ export function safeHttpUrl(value: string | null | undefined): string {
   }
 }
 
-export function visiblePlans<T extends { status: string; agentConnected?: boolean | null }>(plans: T[], filter: DashboardFilter): T[] {
-  if (filter === 'all') return plans
-  return plans.filter((plan) => planActivity(plan) === filter)
+/** How `listPlans` reads a row. The rules live in src/dashboard.ts. */
+export type PlanReader<T> = { activity: (plan: T) => PlanActivity; asking: (plan: T) => number; usedAt: (plan: T) => number }
+
+export function planReader(now: number): PlanReader<PlanRecord> {
+  return { activity: planActivity, asking: openQuestions, usedAt: (plan) => lastUsedAt(plan, now) }
 }
 
 /**
- * The empty table line for one period and status filter, such as "No idle plans this week."
- * Self-contained: the local dashboard script inlines it with `toString()`.
+ * The rows one filter shows, in the order the list draws them: plans waiting on the person, plans an
+ * agent works on, idle plans, then finished runs, each newest use first. Self-contained: the local
+ * dashboard script inlines it with `toString()`.
+ */
+export function listPlans<T>(plans: T[], filter: string, read: PlanReader<T>): T[] {
+  return plans
+    .map((plan) => {
+      const activity = read.activity(plan)
+      const finished = activity === 'executed' || activity === 'interrupted'
+      const waiting = !finished && read.asking(plan) > 0
+      const rank = waiting ? 0 : activity === 'active' ? 1 : finished ? 3 : 2
+      const shown =
+        filter === 'all' || filter === activity || (filter === 'waiting' && waiting) || (filter === 'finished' && finished)
+      return { plan, rank, shown, usedAt: read.usedAt(plan) }
+    })
+    .filter((row) => row.shown)
+    .sort((left, right) => left.rank - right.rank || right.usedAt - left.usedAt)
+    .map((row) => row.plan)
+}
+
+/**
+ * The empty list's line for one filter, such as "No executed plans this week." Open plans are listed
+ * whatever the period, so only a filter that can hold finished runs names it. Self-contained.
  */
 export function emptyPlansText(filter: string, period: string): string {
+  if (filter === 'waiting') return 'No plans are waiting on you.'
+  if (filter === 'active' || filter === 'idle') return `No ${filter} plans.`
   const when = period === 'week' ? 'this week' : period === 'month' ? 'this month' : 'today'
-  const kind =
-    filter === 'active' || filter === 'idle' || filter === 'executed' || filter === 'interrupted' ? `${filter} ` : ''
+  const kind = filter === 'finished' || filter === 'executed' || filter === 'interrupted' ? `${filter} ` : ''
   return `No ${kind}plans ${when}.`
 }
 
+/** The second line when there is no plan at all. */
+export const EMPTY_PLANS_HINT = 'When an agent serves a plan, it shows up here. Plans that need an answer come first.'
+
 /**
- * The status line beside the period tabs once plans have loaded: the period and its window,
+ * The status line under the period tabs once plans have loaded: the period and its window,
  * such as "Today · Nov 15, 12:00 AM – 9:24 PM". Loading, errors, and offline replace it.
  */
 export function dashboardStatusLine(summary: Pick<DashboardSummary, 'label' | 'from' | 'to'>): string {
   const range = summary.from ? rangeText(summary.from, summary.to) : ''
   const label = summary.label || 'Period'
   return range ? `${label} · ${range}` : label
-}
-
-/**
- * The table's groups in order: open plans, finished runs, then plans still open from before the
- * period, which the period's counts leave out. A lone group of the period's own plans needs no
- * heading. Self-contained: the local dashboard script inlines it with `toString()`.
- */
-export function planGroups<T extends { status: string; earlier?: boolean }>(plans: T[]): Array<{ label: string; plans: T[] }> {
-  const current = plans.filter((plan) => !plan.earlier)
-  const groups = [
-    { label: 'Open', plans: current.filter((plan) => plan.status === 'running') },
-    { label: 'Finished', plans: current.filter((plan) => plan.status !== 'running') },
-    { label: 'Open from earlier', plans: plans.filter((plan) => plan.earlier) },
-  ].filter((group) => group.plans.length > 0)
-  return groups.length === 1 && current.length > 0 ? [{ label: '', plans }] : groups
-}
-
-/** The count beside the table caption: "5", or "2 of 5" while a status filter hides some. */
-export function plansCountText(shown: number, total: number, filter: DashboardFilter): string {
-  return filter === 'all' ? String(total) : `${shown} of ${total}`
-}
-
-/**
- * The line under the plan count: how many of the period's plans started inside it.
- * Self-contained: the local dashboard script inlines it with `toString()`.
- */
-export function startedText(summary: { plans?: number; started?: number; period?: string }): string {
-  const when = summary.period === 'week' ? 'this week' : summary.period === 'month' ? 'this month' : 'today'
-  if (!summary.plans) return `No plans ${when}`
-  return `${Number(summary.started) || 0} started ${when}`
-}
-
-export type StatusSegment = { id: PlanActivity; label: string; count: number; share: number }
-
-/**
- * The status bar's parts in drawing order, open plans first, then finished runs. `share` is the
- * whole-number percent of the period's plans. Self-contained: the local dashboard script inlines it.
- */
-export function statusSegments(summary: {
-  active?: number
-  idle?: number
-  running?: number
-  executed?: number
-  interrupted?: number
-}): StatusSegment[] {
-  const active = Number(summary.active) || 0
-  const idle = summary.idle == null ? Math.max(0, (Number(summary.running) || 0) - active) : Number(summary.idle) || 0
-  const parts: Array<[PlanActivity, string, number]> = [
-    ['active', 'Active', active],
-    ['idle', 'Idle', idle],
-    ['executed', 'Executed', Number(summary.executed) || 0],
-    ['interrupted', 'Interrupted', Number(summary.interrupted) || 0],
-  ]
-  const total = parts.reduce((sum, part) => sum + part[2], 0)
-  return parts.map(([id, label, count]) => ({ id, label, count, share: total ? Math.round((count / total) * 100) : 0 }))
 }
 
 /** The review verdict a finished row reads. Empty when there was none. Self-contained. */
@@ -202,24 +168,30 @@ export function planPlace(plan: { directory?: string | null; planPath?: string |
   return { folder, file: inside ? path.slice(directory.length + 1) : path }
 }
 
-/** "1/3 phases · 3/4 answers", leaving out a part the plan does not have. Self-contained. */
-export function progressDetail(plan: {
-  phaseDone?: number
-  phaseTotal?: number
-  interactionDone?: number
-  interactionTotal?: number
-}): string {
-  const parts: string[] = []
-  const phases = Number(plan.phaseTotal) || 0
-  const asked = Number(plan.interactionTotal) || 0
-  if (phases > 0) parts.push(`${Number(plan.phaseDone) || 0}/${phases} phases`)
-  if (asked > 0) parts.push(`${Number(plan.interactionDone) || 0}/${asked} answers`)
-  return parts.length ? parts.join(' · ') : 'No phases or questions'
+/** "2 of 9 phases". Self-contained. */
+export function phasesText(plan: { phaseDone?: number; phaseTotal?: number }): string {
+  const total = Number(plan.phaseTotal) || 0
+  return total > 0 ? `${Number(plan.phaseDone) || 0} of ${total} phases` : 'No phases'
 }
 
-/** "1 question waiting", "3 questions waiting". Self-contained. */
+/** How much of a plan's ring is filled: its finished phases, or its overall progress when it has none. Self-contained. */
+export function ringFraction(plan: { phaseDone?: number; phaseTotal?: number; completionRatio?: number }): number {
+  const total = Number(plan.phaseTotal) || 0
+  return total > 0 ? (Number(plan.phaseDone) || 0) / total : (Number(plan.completionRatio) || 0) / 100
+}
+
+/** "1 question", "3 questions". Self-contained. */
 export function questionsText(count: number): string {
-  return count === 1 ? '1 question waiting' : `${count} questions waiting`
+  return count === 1 ? '1 question' : `${count} questions`
+}
+
+/** How long ago a plan was last used: "Now", "5m", "2h", "6d". A row adds "ago" where it has room. Self-contained. */
+export function usedAgo(usedAt: number, now: number): string {
+  const minutes = Math.floor(Math.max(0, now - (Number(usedAt) || 0)) / 60_000)
+  if (minutes < 1) return 'Now'
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`
 }
 
 /** How long a plan has been open, or how long its run took. `duration` is already formatted. Self-contained. */
@@ -229,7 +201,88 @@ export function durationPhrase(status: string, duration: string): string {
   return `Ran for ${duration}`
 }
 
-/** "1 file changed", "6 files changed". Self-contained. */
-export function filesText(count: number): string {
-  return count === 1 ? '1 file changed' : `${count} files changed`
+/** Label and value pairs. A value under a label in `MONO_FACTS` is a path or a branch. */
+export type Fact = [label: string, value: string]
+
+export const MONO_FACTS = ['Branch', 'Plan file']
+
+/**
+ * Everything an open row says about its plan, leaving out what the plan does not have. `words` holds
+ * the parts each page formats itself. Self-contained: the local dashboard script inlines it.
+ */
+export function planFacts(
+  plan: {
+    status: string
+    mode?: string | null
+    phaseDone?: number
+    phaseTotal?: number
+    interactionDone?: number
+    interactionTotal?: number
+    executionActive?: boolean
+    executionStep?: string | null
+    agentConnected?: boolean | null
+    filesModified?: number
+    git?: { isRepo?: boolean; branch?: string | null } | null
+  },
+  words: {
+    status: string
+    /** "6d ago", or empty when no agent was ever seen. */
+    agentSeen: string
+    verdict: string
+    started: string
+    duration: string
+    /** The published version a hosted row shows, such as "version 2". */
+    version?: string
+    folder?: string
+    file?: string
+  },
+): Fact[] {
+  const running = plan.status === 'running'
+  const phases = Number(plan.phaseTotal) || 0
+  const asked = Number(plan.interactionTotal) || 0
+  const files = Number(plan.filesModified) || 0
+  const mode = plan.mode || 'watch'
+  const agent = plan.agentConnected ? 'Connected' : words.agentSeen ? `Last seen ${words.agentSeen}` : 'Not connected'
+  const facts: Fact[] = [
+    ['Status', words.status],
+    ['Phases', phases ? `${Number(plan.phaseDone) || 0} of ${phases}` : 'None'],
+    ['Answers', asked ? `${Number(plan.interactionDone) || 0} of ${asked}` : ''],
+    ['Step', (running && plan.executionActive && plan.executionStep) || ''],
+    ['Agent', running ? agent : ''],
+    ['Review', running ? '' : words.verdict],
+    ['Started', words.started],
+    ['Time', words.duration],
+    ['Mode', mode.charAt(0).toUpperCase() + mode.slice(1) + (words.version ? `, ${words.version}` : '')],
+    ['Folder', words.folder || ''],
+    ['Branch', (plan.git && plan.git.isRepo && plan.git.branch) || ''],
+    ['Plan file', words.file || ''],
+    ['Files changed', files ? String(files) : ''],
+  ]
+  return facts.filter((fact) => fact[1])
+}
+
+/**
+ * The activity numbers. The first group is the period's, then what is open now. The hosted app has
+ * no folders or git changes, so it leaves those out. `workTime` is already formatted. Self-contained.
+ */
+export function summaryFacts(
+  summary: Partial<Omit<DashboardSummary, 'period' | 'label'>>,
+  workTime: string,
+  local: boolean,
+): Fact[] {
+  const count = (value: number | undefined) => (Number(value) || 0).toLocaleString()
+  const facts: Fact[] = [
+    ['Plans used', count(summary.plans)],
+    ['Plans started', count(summary.started)],
+    ['Work time', workTime],
+    ['Phases done', `${count(summary.phaseDone)} of ${count(summary.phaseTotal)}`],
+    ['Answers given', `${count(summary.interactionDone)} of ${count(summary.interactionTotal)}`],
+  ]
+  if (local) facts.push(['Files modified', count(summary.filesModified)], ['Folders', count(summary.folders)])
+  facts.push(
+    ['Open plans', count(summary.running)],
+    ['Questions waiting', count(summary.questions)],
+    ['Agents connected', `${count(summary.active)} of ${count(summary.running)}`],
+  )
+  return facts
 }

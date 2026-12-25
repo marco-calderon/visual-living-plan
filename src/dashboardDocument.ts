@@ -1,5 +1,5 @@
 import { dashboardClientScript } from './dashboardClientScript'
-import { dashboardDocumentCss, dashboardMainHtml } from './dashboardParts'
+import { dashboardDocumentCss, dashboardMainHtml, dashboardToolsHtml } from './dashboardParts'
 import { renderHostToolbar } from './hostToolbar'
 
 export type DashboardDocumentInput = {
@@ -15,7 +15,7 @@ export type DashboardDocumentInput = {
 }
 
 const defaultLede = 'Running plans and plans that have already executed. Summaries follow the local day, week, and month. Files modified is the largest git change set seen during the run. Each plan file is kept in the registry\'s plans folder.'
-const defaultToolbar = '<a class="titlebar-action" href="/">Running plans</a>'
+const defaultToolbar = '<a class="titlebar-action" href="/"><span>Running<span class="dash-running-word"> plans</span></span></a>'
 
 /** Control dashboard document. Loopback and the cloud host share this layout. */
 export function renderDashboardDocument(options: DashboardDocumentInput): string {
@@ -43,8 +43,8 @@ ${dashboardDocumentCss()}
   </style>
 </head>
 <body>
-  ${renderHostToolbar({ title: 'Dashboard', logoHref: input.logoHref, endHtml: input.toolbarHtml, host: options.host ?? 'local' })}
-${dashboardMainHtml(input.lede)}
+  ${renderHostToolbar({ title: 'Dashboard', logoHref: input.logoHref, endHtml: dashboardToolsHtml(input.lede) + input.toolbarHtml, host: options.host ?? 'local' })}
+${dashboardMainHtml()}
   <script>
 ${dashboardClientScript(input.apiPath)}
   </script>

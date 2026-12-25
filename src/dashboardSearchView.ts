@@ -52,21 +52,20 @@ export function dashboardSearchCss(): string {
     .dash-search {
       max-width: 100%;
       display: flex;
-      flex-wrap: wrap;
       align-items: center;
-      gap: var(--space-xs) var(--space-md);
+      gap: var(--space-xxs);
       margin: 0;
     }
     .dash-search-box {
       position: relative;
-      flex: 1 1 16rem;
+      flex: 1 1 auto;
       min-width: 0;
       max-width: 100%;
       display: flex;
     }
     .dash-search-icon {
       position: absolute;
-      left: 13px;
+      left: 16px;
       top: 50%;
       width: 16px;
       height: 16px;
@@ -83,25 +82,17 @@ export function dashboardSearchCss(): string {
       width: 100%;
       min-width: 0;
       max-width: 100%;
-      height: 36px;
-      padding: 0 14px 0 36px;
+      height: 44px;
+      padding: 0 16px 0 42px;
       border: 1px solid var(--hairline-strong, var(--line));
       border-radius: 999px;
       background: var(--canvas, transparent);
       color: var(--ink);
       font: inherit;
-      font-size: 14px;
+      /* Under 16px, iOS zooms the page when the field takes focus. */
+      font-size: 16px;
     }
     .dash-search-field:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-    .dash-search-option {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      color: var(--muted);
-      font-size: 14px;
-      white-space: nowrap;
-    }
-    .dash-search-option input { accent-color: var(--accent); margin: 0; }
     .dash-search-actions { display: inline-flex; gap: var(--space-xs); }
     .dash-search-note { margin: 0 0 12px; color: var(--muted); font-size: 14px; line-height: 1.5; }
     .dash-search-note-row { display: flex; align-items: center; gap: var(--space-xs); flex-wrap: wrap; margin: 0 0 12px; }

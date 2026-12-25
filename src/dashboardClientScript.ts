@@ -1,19 +1,25 @@
-import { agentIconSvg } from './agentPresence'
-import { openQuestions } from './dashboard'
+import { agentSeenAgo } from './agentPresence'
+import { lastUsedAt, openQuestions, planActivity } from './dashboard'
 import {
+  DASHBOARD_TABS,
   durationPhrase,
+  EMPTY_PLANS_HINT,
   emptyPlansText,
-  filesText,
+  formatDuration,
+  formatWhen,
+  listPlans,
+  MONO_FACTS,
   outcomeLabel,
-  planGroups,
+  phasesText,
+  planFacts,
   planPlace,
-  progressDetail,
   questionsText,
   rangeText,
-  startedText,
-  statusSegments,
+  ringFraction,
+  summaryFacts,
+  usedAgo,
 } from './dashboardFormat'
-import { ACTIVITY_GLYPH_SVG, BRANCH_ICON_SVG, FOLDER_ICON_SVG, progressTone } from './dashboardOverview'
+import { DASHBOARD_ICONS, placePopover, progressRing, ROWS_SHOWN } from './dashboardRows'
 import { rowSkeletonHtml, searchSkeletonHtml } from './dashboardLoading'
 import {
   highlightParts,
@@ -31,41 +37,53 @@ import {
 export function dashboardClientScript(apiPath: string): string {
   return `    (() => {
       const apiPath = ${JSON.stringify(apiPath)};
-      const agentIcons = ${JSON.stringify({ on: agentIconSvg(true), off: agentIconSvg(false) })};
       if (window.__livingPlanDashboardTimer) clearInterval(window.__livingPlanDashboardTimer);
-      const activityGlyphs = ${JSON.stringify(ACTIVITY_GLYPH_SVG)};
-      const placeIcons = ${JSON.stringify({ folder: FOLDER_ICON_SVG, branch: BRANCH_ICON_SVG })};
       const stats = document.getElementById('stats');
       const status = document.getElementById('status');
-      const plansCount = document.getElementById('plans-count');
+      const notice = document.getElementById('notice');
       const periodButtons = Array.from(document.querySelectorAll('[data-period]'));
-      const filterButtons = Array.from(document.querySelectorAll('[data-filter]'));
-      const tableWrap = document.querySelector('.table-wrap');
-      const headRow = document.querySelector('.table-wrap thead tr');
-      const table = tableWrap.querySelector('table');
-      const statusSpinner = document.getElementById('status-spinner');
+      const tabButtons = Array.from(document.querySelectorAll('.dash-tab[data-filter]'));
+      const statusChoices = Array.from(document.querySelectorAll('input[name="dash-status"]'));
+      const optionsButton = document.getElementById('options');
+      const list = document.getElementById('plans');
+      const listHead = document.getElementById('list-head');
+      const rows = document.getElementById('rows');
+      const empty = document.getElementById('empty');
+      const more = document.getElementById('more');
       const refreshButton = document.getElementById('refresh');
-      const refreshSpinner = document.getElementById('refresh-spinner');
-      const refreshLabel = document.getElementById('refresh-label');
-      const emptyPlansText = (${emptyPlansText.toString()});
+      const lastUsedAt = (${lastUsedAt.toString()});
       const openQuestions = (${openQuestions.toString()});
-      const startedText = (${startedText.toString()});
-      const statusSegments = (${statusSegments.toString()});
-      const outcomeLabel = (${outcomeLabel.toString()});
-      const planGroups = (${planGroups.toString()});
-      const planPlace = (${planPlace.toString()});
-      const progressDetail = (${progressDetail.toString()});
-      const questionsText = (${questionsText.toString()});
+      const planActivity = (${planActivity.toString()});
+      const agentSeenAgo = (${agentSeenAgo.toString()});
       const durationPhrase = (${durationPhrase.toString()});
-      const filesText = (${filesText.toString()});
+      const emptyPlansText = (${emptyPlansText.toString()});
+      const formatDuration = (${formatDuration.toString()});
+      const formatWhen = (${formatWhen.toString()});
+      const listPlans = (${listPlans.toString()});
+      const outcomeLabel = (${outcomeLabel.toString()});
+      const phasesText = (${phasesText.toString()});
+      const planFacts = (${planFacts.toString()});
+      const planPlace = (${planPlace.toString()});
+      const progressRing = (${progressRing.toString()});
+      const questionsText = (${questionsText.toString()});
       const rangeText = (${rangeText.toString()});
-      const progressTone = (${progressTone.toString()});
+      const ringFraction = (${ringFraction.toString()});
+      const summaryFacts = (${summaryFacts.toString()});
+      const usedAgo = (${usedAgo.toString()});
+      const placePopover = (${placePopover.toString()});
+      const chevron = ${JSON.stringify(DASHBOARD_ICONS.chevron)};
+      const monoFacts = ${JSON.stringify(MONO_FACTS)};
+      const tabFilters = ${JSON.stringify(DASHBOARD_TABS.map((tab) => tab.id))};
+      const rowsShown = ${JSON.stringify(ROWS_SHOWN)};
       const rowSkeleton = ${JSON.stringify(rowSkeletonHtml())};
       const periodPhrase = { day: 'today', week: 'this week', month: 'this month' };
       let period = 'day';
       let filter = 'all';
       let latest = null;
       let motion = 'enter';
+      // The one open row, by plan id, and whether "Show more" was pressed.
+      let openPlan = null;
+      let showAll = false;
       // True once real rows replaced the skeleton. Until then a failed read shows Try again.
       let painted = false;
       // A read that answered and has not been painted yet. Its paint ends the loading state.
@@ -82,20 +100,6 @@ export function dashboardClientScript(apiPath: string): string {
         return node;
       }
 
-      function pathNode(className, value) {
-        const node = document.createElement('span');
-        node.className = className;
-        const parts = String(value).split('/');
-        for (let index = 0; index < parts.length; index += 1) {
-          if (index > 0) {
-            node.append('/');
-            node.append(document.createElement('wbr'));
-          }
-          node.append(parts[index]);
-        }
-        return node;
-      }
-
       function safeUrl(value) {
         try {
           const url = new URL(value);
@@ -106,363 +110,126 @@ export function dashboardClientScript(apiPath: string): string {
         }
       }
 
-      function formatWhen(ms) {
-        if (!ms) return '';
-        return new Intl.DateTimeFormat(undefined, {
-          month: 'short',
-          day: 'numeric',
-          hour: 'numeric',
-          minute: '2-digit',
-        }).format(new Date(ms));
-      }
-
-      function formatDuration(ms) {
-        const seconds = Math.max(0, Math.round(Number(ms) / 1000));
-        if (seconds < 60) return seconds + 's';
-        const minutes = Math.floor(seconds / 60);
-        if (minutes < 60) return minutes + 'm';
-        const hours = Math.floor(minutes / 60);
-        if (hours < 48) return hours + 'h ' + (minutes % 60) + 'm';
-        return Math.floor(hours / 24) + 'd ' + (hours % 24) + 'h';
-      }
-
       const activityLabel = { active: 'Active', idle: 'Idle', executed: 'Executed', interrupted: 'Interrupted' };
 
-      // Same rule as planActivity in src/dashboard.ts: an open plan is active only while an agent is connected.
-      function activityOf(record) {
-        if (record.status === 'executed' || record.status === 'interrupted') return record.status;
-        return record.agentConnected ? 'active' : 'idle';
-      }
-
-      // How long ago the agent was last seen, as agentSeenAgo in src/agentPresence.ts reads it.
-      function seenAgo(record) {
-        const seen = Number(record.agentSeenAt) || 0;
-        if (!seen) return '';
-        const seconds = Math.max(0, Math.round((Date.now() - seen) / 1000));
-        if (seconds < 60) return 'just now';
-        const minutes = Math.floor(seconds / 60);
-        const hours = Math.floor(minutes / 60);
-        return minutes < 60 ? minutes + 'm ago' : hours < 48 ? hours + 'h ago' : Math.floor(hours / 24) + 'd ago';
-      }
-
-      // Same text as agentPresenceText in src/agentPresence.ts.
-      function agentText(record) {
-        if (record.agentConnected) return 'Agent connected';
-        const ago = seenAgo(record);
-        return ago ? 'No agent connected · last seen ' + ago : 'No agent connected';
-      }
-      const completionLabel = {
-        idle: 'Not started',
-        in_progress: 'In progress',
-        partial: 'Partial',
-        complete: 'Complete',
-      };
-
-      function count(value) {
-        return (Number(value) || 0).toLocaleString();
-      }
-
-      function ofCount(done, total) {
-        return count(done) + ' of ' + count(total);
-      }
-
-      function card(label, className) {
-        const node = text('article', className ? 'dash-card ' + className : 'dash-card');
-        node.append(text('h2', 'dash-eyebrow', label));
-        return node;
-      }
-
-      function figure(value, caption, hero) {
-        const node = text('p', hero ? 'dash-figure hero' : 'dash-figure');
-        node.append(text('strong', '', value), text('span', '', caption));
-        return node;
-      }
-
-      // Label and value rows under a card's figure.
-      function facts(entries) {
-        const list = text('dl', 'dash-facts');
+      // Label and value rows: the activity numbers and an open row's facts.
+      function factList(entries) {
+        const node = text('dl', 'dash-facts');
         for (const entry of entries) {
           const row = document.createElement('div');
-          row.append(text('dt', '', entry[0]), text('dd', '', entry[1]));
-          list.append(row);
+          row.append(text('dt', '', entry[0]), text('dd', monoFacts.includes(entry[0]) ? 'mono' : '', entry[1]));
+          node.append(row);
         }
-        return list;
+        return node;
       }
 
-      // The period's plans split by status, one part per status with any plans. The legend under it
-      // carries the names and counts, so the bar itself is a picture of the split.
-      function statusBar(segments, total) {
-        const bar = text('div', 'dash-seg');
-        bar.setAttribute('role', 'img');
-        bar.setAttribute('aria-label', total
-          ? 'Plans by status: ' + segments.map((part) => part.label + ' ' + part.count).join(', ')
-          : 'No plans');
-        const parts = segments.filter((part) => part.count > 0);
-        if (parts.length === 0) {
-          bar.append(text('span', 'dash-seg-part empty'));
-          return bar;
-        }
-        for (const part of parts) {
-          const node = text('span', 'dash-seg-part');
-          node.dataset.activity = part.id;
-          node.style.setProperty('--dash-count', String(part.count));
-          node.title = part.label + ' · ' + part.count + ' of ' + total + ' (' + part.share + '%)';
-          bar.append(node);
-        }
-        return bar;
-      }
-
-      function legend(segments) {
-        const list = text('ul', 'dash-legend');
-        for (const part of segments) {
-          const item = document.createElement('li');
-          item.dataset.activity = part.id;
-          const swatch = text('span', 'dash-swatch');
-          swatch.setAttribute('aria-hidden', 'true');
-          item.append(swatch, part.label + ' ', text('strong', '', count(part.count)));
-          list.append(item);
-        }
-        return list;
-      }
-
-      // Three cards: the period's plans by status, what is open and waiting on the person now, and
-      // the work the runs did.
-      function paintSummary(summary, animate) {
-        const segments = statusSegments(summary);
-        const total = segments.reduce((sum, part) => sum + part.count, 0);
-        const plansCard = card('Plans', 'dash-card-plans');
-        plansCard.append(
-          figure(count(summary.plans ?? total), startedText(summary), true),
-          statusBar(segments, total),
-          legend(segments),
-        );
-        const questions = Number(summary.questions) || 0;
-        const openCard = card('Open now');
-        openCard.append(
-          figure(count(questions), questions === 1 ? 'question waiting on you' : 'questions waiting on you'),
-          facts([
-            ['Open plans', count(summary.running)],
-            ['Plans waiting on you', count(summary.waiting)],
-            ['Agents connected', ofCount(summary.active, summary.running)],
-          ]),
-        );
-        const workCard = card('Work');
-        workCard.append(
-          figure(formatDuration(summary.durationMs), 'execution time'),
-          facts([
-            ['Phases done', ofCount(summary.phaseDone, summary.phaseTotal)],
-            ['Answers given', ofCount(summary.interactionDone, summary.interactionTotal)],
-            ['Files modified', count(summary.filesModified)],
-            ['Folders', count(summary.folders)],
-          ]),
-        );
-        stats.replaceChildren(plansCard, openCard, workCard);
-        if (!animate) return;
-        const cards = stats.querySelectorAll('.dash-card');
-        for (let index = 0; index < cards.length; index += 1) {
-          cards[index].classList.add('enter');
-          cards[index].style.animationDelay = Math.min(index, 6) * 40 + 'ms';
-        }
-      }
-
-      // A trusted icon string from src/dashboardOverview.ts in its own span.
-      function glyph(svg) {
-        const node = text('span', 'dash-glyph');
+      // A trusted icon string from src/dashboardRows.ts in its own span.
+      function icon(className, svg) {
+        const node = text('span', className);
         node.setAttribute('aria-hidden', 'true');
         node.innerHTML = svg;
         return node;
       }
 
-      function iconText(className, svg, value, title) {
-        const node = text('span', className);
-        node.append(glyph(svg), text('span', '', value));
-        if (title) node.title = title;
-        return node;
+      // One line per plan: ring, title, questions, phases, last used.
+      function rowHead(record, open, bodyId) {
+        const activity = planActivity(record);
+        const asking = openQuestions(record);
+        const now = Date.now();
+        const used = usedAgo(lastUsedAt(record, now), now);
+        const head = text('button', 'dash-row-head');
+        head.type = 'button';
+        head.dataset.focus = 'head';
+        head.setAttribute('aria-expanded', open ? 'true' : 'false');
+        head.setAttribute('aria-controls', bodyId);
+        const ask = text('span', 'dash-row-ask');
+        if (asking > 0) ask.append(text('span', 'dash-ask', questionsText(asking)));
+        const when = text('span', 'dash-row-when', used);
+        if (used !== 'Now') when.append(text('span', 'dash-wide', ' ago'));
+        head.append(
+          icon('dash-ring', progressRing(activity, asking, ringFraction(record))),
+          text('span', 'dash-row-title', record.title || 'Untitled plan'),
+          ask,
+          text('span', 'dash-row-phases', phasesText(record)),
+          when,
+          icon('dash-chevron', chevron),
+          text('span', 'dash-sr', activityLabel[activity]),
+        );
+        head.addEventListener('click', () => {
+          openPlan = openPlan === record.id ? null : record.id;
+          if (latest) drawRows(latest);
+        });
+        return head;
       }
 
-      // Title, then mode, folder, and branch, then the plan file inside its folder.
-      function planCell(record) {
-        const cell = text('td', 'plan-cell');
+      // Open plan at one end, Delete alone at the other. A finished plan has no page to open.
+      function rowActions(record) {
+        const node = text('div', 'dash-row-actions');
         const site = record.status === 'running' ? safeUrl(record.url || '') : '';
         if (site) {
-          const link = text('a', 'title title-link', record.title || 'Untitled plan');
+          const link = text('a', 'plan-btn plan-btn-primary', 'Open plan');
           link.href = site;
-          cell.append(link);
-        } else {
-          cell.append(text('span', 'title', record.title || 'Untitled plan'));
+          link.dataset.focus = 'open';
+          node.append(link);
         }
-        const meta = text('span', 'plan-meta');
-        meta.append(text('span', 'plan-mode', record.mode || 'watch'));
-        const place = planPlace(record);
-        if (place.folder) meta.append(iconText('plan-meta-item', placeIcons.folder, place.folder, record.directory));
-        const git = record.git || {};
-        if (git.isRepo && git.branch) meta.append(iconText('plan-meta-item mono', placeIcons.branch, git.branch, git.summary || 'Branch ' + git.branch));
-        cell.append(meta);
-        if (place.file) {
-          const file = pathNode('plan-file', place.file);
-          file.title = record.planPath;
-          cell.append(file);
+        if (record.id) {
+          const remove = text('button', 'dash-delete', 'Delete');
+          remove.type = 'button';
+          remove.dataset.focus = 'delete';
+          remove.addEventListener('click', () => askDelete(record));
+          node.append(remove);
         }
-        return cell;
-      }
-
-      // The status pill, then what an open plan waits on or the verdict a finished run got.
-      function statusCell(record) {
-        const cell = text('td', 'plan-status-cell');
-        const activity = activityOf(record);
-        const line = text('span', 'status-line');
-        const pill = text('span', 'dash-pill');
-        pill.dataset.activity = activity;
-        pill.append(glyph(activityGlyphs[activity]), activityLabel[activity]);
-        line.append(pill);
-        if (record.status === 'running') {
-          // A robot while an agent is connected, a struck-through robot while not. The words are the tooltip.
-          const label = agentText(record);
-          const icon = text('span', record.agentConnected ? 'agent-icon on' : 'agent-icon');
-          icon.setAttribute('role', 'img');
-          icon.setAttribute('aria-label', label);
-          icon.title = label;
-          icon.innerHTML = record.agentConnected ? agentIcons.on : agentIcons.off;
-          line.append(icon);
-        }
-        cell.append(line);
-        if (record.status === 'running') {
-          const asking = openQuestions(record);
-          if (asking > 0) cell.append(text('span', 'sub plan-ask', questionsText(asking)));
-          const ago = seenAgo(record);
-          if (record.executionActive && record.executionStep) cell.append(text('span', 'sub', 'Step · ' + record.executionStep));
-          else if (!record.agentConnected && ago) cell.append(text('span', 'sub', 'Agent last seen ' + ago));
-        } else {
-          const verdict = outcomeLabel(record.outcome);
-          if (verdict) cell.append(text('span', 'sub', 'Review · ' + verdict));
-        }
-        return cell;
-      }
-
-      function progressCell(record) {
-        const cell = text('td', 'plan-progress-cell');
-        const ratio = Math.max(0, Math.min(100, Number(record.completionRatio) || 0));
-        const row = text('span', 'plan-progress');
-        row.dataset.tone = progressTone(record);
-        const meter = text('span', 'plan-meter');
-        meter.setAttribute('aria-hidden', 'true');
-        const bar = document.createElement('span');
-        bar.style.width = ratio + '%';
-        meter.append(bar);
-        row.append(meter, text('span', 'plan-percent', ratio + '%'));
-        cell.append(row, text('span', 'sub', completionLabel[record.completionState] || 'Not started'), text('span', 'sub', progressDetail(record)));
-        return cell;
-      }
-
-      function timeCell(record) {
-        const cell = text('td', 'plan-time-cell');
-        const when = text('time', 'plan-time', formatWhen(record.startedAt));
-        if (record.startedAt) when.dateTime = new Date(Number(record.startedAt)).toISOString();
-        cell.append(when, text('span', 'sub', durationPhrase(record.status, formatDuration(record.durationMs))));
-        const files = Number(record.filesModified) || 0;
-        if (files > 0) cell.append(text('span', 'sub', filesText(files)));
-        return cell;
-      }
-
-      function actionIcon(kind) {
-        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-        svg.setAttribute('viewBox', '0 0 24 24');
-        svg.setAttribute('fill', 'none');
-        svg.setAttribute('stroke', 'currentColor');
-        svg.setAttribute('stroke-width', '2');
-        svg.setAttribute('stroke-linecap', 'round');
-        svg.setAttribute('stroke-linejoin', 'round');
-        svg.setAttribute('aria-hidden', 'true');
-        const paths = iconPaths[kind] || [];
-        for (let index = 0; index < paths.length; index += 1) {
-          const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-          path.setAttribute('d', paths[index]);
-          svg.append(path);
-        }
-        if (kind === 'more') {
-          for (const cx of ['5', '12', '19']) {
-            const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-            dot.setAttribute('cx', cx);
-            dot.setAttribute('cy', '12');
-            dot.setAttribute('r', '1');
-            svg.append(dot);
-          }
-        }
-        return svg;
-      }
-
-      // Lucide paths: file-text, trash-2. "more" adds three dots.
-      const iconPaths = {
-        trash: ['M3 6h18', 'M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6', 'M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2', 'M10 11v6', 'M14 11v6'],
-        more: [],
-      };
-
-      function menuLabel(label, kind) {
-        const node = text('span', 'plan-menu-label');
-        node.append(actionIcon(kind), label);
         return node;
       }
 
-      // The open row menu. Polling does not repaint the table while it is open.
-      let openMenu = null;
-      let pendingPaint = null;
-
-      function closeMenu(focusTrigger) {
-        if (!openMenu) return;
-        const menu = openMenu;
-        openMenu = null;
-        menu.popup.remove();
-        menu.trigger.setAttribute('aria-expanded', 'false');
-        if (focusTrigger) menu.trigger.focus();
-        if (pendingPaint) {
-          const payload = pendingPaint;
-          pendingPaint = null;
-          paint(payload);
+      function renderRow(record) {
+        const open = openPlan === record.id;
+        const row = text('li', 'dash-row');
+        row.dataset.plan = record.id;
+        if (openQuestions(record) > 0) row.dataset.asking = '';
+        const body = text('div', 'dash-row-body');
+        body.id = 'dash-plan-' + record.id;
+        body.hidden = !open;
+        row.append(rowHead(record, open, body.id), body);
+        if (open) {
+          const place = planPlace(record);
+          body.append(
+            factList(planFacts(record, {
+              status: activityLabel[planActivity(record)],
+              agentSeen: agentSeenAgo(record.agentSeenAt),
+              verdict: outcomeLabel(record.outcome),
+              started: formatWhen(record.startedAt),
+              duration: durationPhrase(record.status, formatDuration(record.durationMs)),
+              folder: place.folder,
+              file: place.file,
+            })),
+            rowActions(record),
+          );
         }
+        return row;
       }
 
-      function showMenu(trigger, record) {
-        const popup = text('div', 'plan-menu-popup plan-row-menu');
-        popup.setAttribute('role', 'menu');
-        const remove = text('button', 'plan-menu-item plan-menu-danger');
-        remove.type = 'button';
-        remove.setAttribute('role', 'menuitem');
-        remove.append(menuLabel('Delete', 'trash'));
-        remove.addEventListener('click', () => {
-          closeMenu(false);
-          askDelete(record);
-        });
-        popup.append(remove);
-        // Fixed to the trigger, so the scrolling table does not clip it.
-        const box = trigger.getBoundingClientRect();
-        popup.style.right = Math.round(document.documentElement.clientWidth - box.right) + 'px';
-        document.body.append(popup);
-        // Open upward when there is no room below.
-        const below = window.innerHeight - box.bottom - 4;
-        const top = popup.offsetHeight > below ? box.top - 4 - popup.offsetHeight : box.bottom + 4;
-        popup.style.top = Math.round(Math.max(4, top)) + 'px';
-        trigger.setAttribute('aria-expanded', 'true');
-        openMenu = { trigger, popup };
-        const first = popup.querySelector('.plan-menu-item');
-        if (first) first.focus({ preventScroll: true });
-      }
+      // The rows as last drawn, so a poll that changes nothing leaves the page alone.
+      const drawn = new WeakMap();
 
-      function moreButton(record) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'plan-btn plan-btn-ghost plan-action';
-        button.setAttribute('aria-label', 'More actions');
-        button.setAttribute('aria-haspopup', 'menu');
-        button.setAttribute('aria-expanded', 'false');
-        button.title = 'More actions';
-        button.append(actionIcon('more'));
-        button.addEventListener('click', (event) => {
-          event.stopPropagation();
-          const wasOpen = openMenu && openMenu.trigger === button;
-          closeMenu(false);
-          if (!wasOpen) showMenu(button, record);
+      // Replace only the rows that changed, and put focus back where it was.
+      function setRows(next, animated) {
+        const held = document.activeElement;
+        const heldRow = held && held.closest ? held.closest('.dash-row') : null;
+        const before = Array.from(rows.children);
+        const kept = new Map(before.map((node) => [node.dataset.plan, node]));
+        const nodes = next.map((node) => {
+          const html = node.outerHTML;
+          const old = kept.get(node.dataset.plan);
+          if (old && !animated && drawn.get(old) === html) return old;
+          drawn.set(node, html);
+          return node;
         });
-        return button;
+        if (nodes.length === before.length && nodes.every((node, index) => node === before[index])) return;
+        rows.replaceChildren(...nodes);
+        if (!heldRow || document.activeElement === held) return;
+        const target = rows.querySelector('[data-plan="' + CSS.escape(heldRow.dataset.plan || '') + '"] [data-focus="' + held.dataset.focus + '"]');
+        if (target) target.focus({ preventScroll: true });
       }
 
       // Confirmation dialog for Delete. Same look as the hosted dashboard's alert dialog.
@@ -527,111 +294,86 @@ export function dashboardClientScript(apiPath: string): string {
         return true;
       }
 
-      document.addEventListener('click', (event) => {
-        if (openMenu && !openMenu.popup.contains(event.target)) closeMenu(false);
-      });
-      document.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape') closeMenu(true);
-      });
-      window.addEventListener('resize', () => closeMenu(false));
-      document.addEventListener('scroll', () => closeMenu(false), true);
-
-      function actions(record) {
-        const cell = document.createElement('td');
-        cell.className = 'plan-actions-cell';
-        const row = document.createElement('div');
-        row.className = 'plan-actions';
-        if (record.id) row.append(moreButton(record));
-        if (row.childElementCount) cell.append(row);
-        return cell;
-      }
-
-      function renderRow(record) {
-        const row = document.createElement('tr');
-        row.dataset.activity = activityOf(record);
-        row.append(planCell(record), statusCell(record), progressCell(record), timeCell(record), actions(record));
-        return row;
-      }
-
-      // A group heading row: Open or Finished, and how many plans are in it.
-      function groupRow(label, size) {
-        const row = text('tr', 'plan-group');
-        const head = text('th', '', label);
-        head.scope = 'rowgroup';
-        head.colSpan = 5;
-        head.append(text('span', '', String(size)));
-        row.append(head);
-        return row;
-      }
-
-      function bodyOf(rowList) {
-        const body = document.createElement('tbody');
-        body.append(...rowList);
-        return body;
-      }
-
-      // The table holds one body per group. The first keeps the rows id.
-      function setBodies(bodies) {
-        for (const body of Array.from(table.tBodies)) body.remove();
-        if (bodies[0]) bodies[0].id = 'rows';
-        table.append(...bodies);
-      }
-
-      function skeletonBody() {
-        const body = document.createElement('tbody');
-        body.innerHTML = rowSkeleton;
-        return body;
-      }
-
-      function visiblePlans(plans) {
-        if (filter === 'all') return plans;
-        return plans.filter((plan) => activityOf(plan) === filter);
-      }
-
       function motionOff() {
         return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       }
 
       // A period switch keeps the last rows on screen, dimmed, until the new ones are painted.
       function setPending(on) {
-        for (const node of [stats, tableWrap]) {
+        for (const node of [stats, list]) {
           node.classList.toggle('dash-pending', on);
           if (on) node.setAttribute('aria-busy', 'true');
           else node.removeAttribute('aria-busy');
         }
-        statusSpinner.hidden = !on;
       }
 
       function setRefreshing(on) {
         refreshButton.disabled = on;
-        refreshSpinner.hidden = !on;
-        refreshLabel.textContent = on ? 'Refreshing…' : 'Refresh';
+        refreshButton.setAttribute('aria-label', on ? 'Refreshing' : 'Refresh');
         if (on) refreshButton.setAttribute('aria-busy', 'true');
         else refreshButton.removeAttribute('aria-busy');
       }
 
+      // A message in place of the rows, or nothing to show them again.
+      function showEmpty(nodes) {
+        empty.replaceChildren(...nodes);
+        empty.hidden = nodes.length === 0;
+        listHead.hidden = nodes.length > 0;
+        rows.hidden = nodes.length > 0;
+      }
+
       function showLoadError() {
-        const row = document.createElement('tr');
-        const cell = text('td', 'empty', 'Could not read the dashboard.');
-        cell.colSpan = 5;
-        const retry = text('button', 'plan-btn plan-btn-secondary dash-retry', 'Try again');
+        const retry = text('button', 'plan-btn plan-btn-secondary', 'Try again');
         retry.type = 'button';
         retry.addEventListener('click', () => {
-          setBodies([skeletonBody()]);
-          stats.setAttribute('aria-busy', 'true');
-          tableWrap.setAttribute('aria-busy', 'true');
-          statusSpinner.hidden = false;
+          rows.innerHTML = rowSkeleton;
+          showEmpty([]);
+          listHead.hidden = true;
+          list.setAttribute('aria-busy', 'true');
           status.textContent = 'Loading plans…';
           refresh('first');
         });
-        cell.append(retry);
-        row.append(cell);
-        setBodies([bodyOf([row])]);
+        showEmpty([text('p', '', 'Could not read the dashboard.'), retry]);
       }
 
       // reveal: the first rows rise in, staggered. fade: the new rows fade in place, all at once,
-      // while the caption, the counts, and the status line stay where they are.
-      function applyPaint(payload, reveal, fade) {
+      // while the tabs and the column headings stay where they are.
+      function drawRows(payload, reveal, fade) {
+        const plans = Array.isArray(payload.plans) ? payload.plans : [];
+        const now = Date.now();
+        const reader = { activity: planActivity, asking: openQuestions, usedAt: (plan) => lastUsedAt(plan, now) };
+        for (const button of tabButtons) {
+          button.querySelector('span').textContent = String(listPlans(plans, button.dataset.filter, reader).length);
+        }
+        const matching = listPlans(plans, filter, reader);
+        const limit = showAll ? matching.length : Math.max(rowsShown, listPlans(matching, 'waiting', reader).length);
+        const hidden = Math.max(0, matching.length - limit);
+        more.hidden = hidden === 0;
+        more.textContent = 'Show ' + hidden + ' more';
+        if (matching.length === 0) {
+          const lines = [text('p', '', emptyPlansText(filter, period))];
+          if (plans.length === 0) lines.push(text('p', '', ${JSON.stringify(EMPTY_PLANS_HINT)}));
+          showEmpty(lines);
+          rows.replaceChildren();
+          return;
+        }
+        showEmpty([]);
+        const next = matching.slice(0, limit).map((record, index) => {
+          const row = renderRow(record);
+          if (reveal || fade) row.classList.add('enter');
+          if (reveal) row.style.animationDelay = Math.min(index, 8) * 30 + 'ms';
+          return row;
+        });
+        setRows(next, reveal || fade);
+      }
+
+      // Nothing slides and nothing fades out first: the new rows replace the old ones in the same
+      // frame and fade in there. A new period also brightens the numbers and the list from their
+      // dimmed state as .dash-pending comes off (the transition is on the view itself).
+      function paint(payload) {
+        const kind = motion;
+        motion = 'quiet';
+        const still = motionOff();
         latest = payload;
         painted = true;
         if (awaitingPaint) {
@@ -639,56 +381,12 @@ export function dashboardClientScript(apiPath: string): string {
           setPending(false);
         }
         const summary = payload.summary || {};
-        const plans = Array.isArray(payload.plans) ? payload.plans : [];
-        paintSummary(summary, reveal);
-        const shown = visiblePlans(plans);
-        // The caption counts the period's plans, like the Plans card. The earlier group has its own count.
-        const inPeriod = (rows) => rows.filter((plan) => !plan.earlier).length;
-        // Same text as dashboardStatusLine and plansCountText in src/dashboardFormat.ts.
+        stats.replaceChildren(factList(summaryFacts(summary, formatDuration(summary.durationMs), true)));
+        // Same text as dashboardStatusLine in src/dashboardFormat.ts.
         const range = summary.from ? rangeText(summary.from, summary.to) : '';
         status.textContent = (summary.label || 'Period') + (range ? ' · ' + range : '');
-        plansCount.textContent = filter === 'all' ? String(inPeriod(plans)) : inPeriod(shown) + ' of ' + inPeriod(plans);
-        // The columns resize to fit the new rows, so the header fades with them rather than jump.
-        if (fade) {
-          for (const animation of headRow.getAnimations()) animation.cancel();
-          headRow.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
-        }
-        if (shown.length === 0) {
-          const row = document.createElement('tr');
-          const cell = text('td', 'empty', emptyPlansText(filter, period));
-          cell.colSpan = 5;
-          if (reveal || fade) row.classList.add('enter');
-          row.append(cell);
-          setBodies([bodyOf([row])]);
-          return;
-        }
-        let index = 0;
-        setBodies(planGroups(shown).map((group) => {
-          const rowList = group.label ? [groupRow(group.label, group.plans.length)] : [];
-          for (const record of group.plans) {
-            const row = renderRow(record);
-            if (reveal || fade) row.classList.add('enter');
-            if (reveal) row.style.animationDelay = Math.min(index, 8) * 30 + 'ms';
-            index += 1;
-            rowList.push(row);
-          }
-          return bodyOf(rowList);
-        }));
-      }
-
-      // Nothing slides and nothing fades out first: the new rows replace the old ones in the same
-      // frame and fade in there. A new period also brightens the counts and the table frame from
-      // their dimmed state as .dash-pending comes off (the transition is on the view itself).
-      function paint(payload) {
-        if (openMenu) {
-          pendingPaint = payload;
-          latest = payload;
-          return;
-        }
-        const kind = motion;
-        motion = 'quiet';
-        const still = motionOff();
-        applyPaint(payload, kind === 'enter' && !still, (kind === 'filter' || kind === 'period') && !still);
+        notice.hidden = true;
+        drawRows(payload, kind === 'enter' && !still, (kind === 'filter' || kind === 'period') && !still);
       }
 
       function followInternalPage(event) {
@@ -720,13 +418,22 @@ export function dashboardClientScript(apiPath: string): string {
         });
       }
 
+      // A dot on the options button while something only its popover shows is chosen.
+      function markOptions() {
+        const marked = !tabFilters.includes(filter) || searchVersions.checked || searchAny.checked;
+        if (marked) optionsButton.dataset.on = '';
+        else delete optionsButton.dataset.on;
+      }
+
       function syncPressed() {
         for (const button of periodButtons) {
           button.setAttribute('aria-pressed', button.getAttribute('data-period') === period ? 'true' : 'false');
         }
-        for (const button of filterButtons) {
-          button.setAttribute('aria-pressed', button.getAttribute('data-filter') === filter ? 'true' : 'false');
+        for (const button of tabButtons) {
+          button.setAttribute('aria-pressed', button.dataset.filter === filter ? 'true' : 'false');
         }
+        for (const choice of statusChoices) choice.checked = choice.value === filter;
+        markOptions();
       }
 
       // kind: 'first' (skeleton on screen), 'period' (dim the last rows), 'manual' (the Refresh
@@ -746,19 +453,14 @@ export function dashboardClientScript(apiPath: string): string {
           // A newer read is on the way. It paints instead.
           if (mine !== refreshToken) return;
           awaitingPaint = true;
-          stats.removeAttribute('aria-busy');
-          if (!painted) tableWrap.removeAttribute('aria-busy');
-          statusSpinner.hidden = !tableWrap.classList.contains('dash-pending');
+          if (!painted) list.removeAttribute('aria-busy');
           paint(payload);
         } catch (error) {
           if (mine !== refreshToken) return;
           setPending(false);
-          stats.removeAttribute('aria-busy');
           status.textContent = 'Could not read the dashboard.';
-          if (!painted) {
-            stats.replaceChildren();
-            showLoadError();
-          }
+          if (painted) notice.hidden = false;
+          else showLoadError();
         } finally {
           if (kind === 'manual') setRefreshing(false);
         }
@@ -776,14 +478,28 @@ export function dashboardClientScript(apiPath: string): string {
           refresh('period');
         });
       }
-      for (const button of filterButtons) {
-        button.addEventListener('click', () => {
-          const nextFilter = button.getAttribute('data-filter') || 'all';
-          if (nextFilter === filter) return;
-          filter = nextFilter;
-          motion = 'filter';
-          syncPressed();
-          if (latest) paint(latest);
+      function chooseFilter(next) {
+        if (next === filter) return;
+        filter = next;
+        showAll = false;
+        motion = 'filter';
+        syncPressed();
+        if (latest) paint(latest);
+      }
+      for (const button of tabButtons) button.addEventListener('click', () => chooseFilter(button.dataset.filter));
+      for (const choice of statusChoices) choice.addEventListener('change', () => chooseFilter(choice.value));
+      more.addEventListener('click', () => {
+        showAll = true;
+        const from = rows.children.length;
+        if (latest) drawRows(latest);
+        // The button is gone. Continue from the first row it added.
+        const next = rows.children[from];
+        if (next) next.querySelector('.dash-row-head').focus({ preventScroll: true });
+      });
+      for (const button of document.querySelectorAll('[popovertarget]')) {
+        const popover = document.getElementById(button.getAttribute('popovertarget'));
+        popover.addEventListener('beforetoggle', (event) => {
+          if (event.newState === 'open') placePopover(button, popover, Boolean(button.closest('.titlebar')));
         });
       }
       refreshButton.addEventListener('click', () => {
@@ -834,12 +550,12 @@ export function dashboardClientScript(apiPath: string): string {
         searchResults.removeAttribute('aria-busy');
       }
 
-      function showTable() {
+      function showList() {
         stopSearch();
         searchView.hidden = true;
         searchActions.hidden = true;
         searchRetry.hidden = true;
-        tableWrap.hidden = false;
+        list.hidden = false;
         searchResults.replaceChildren();
         shownResult = null;
       }
@@ -914,7 +630,7 @@ export function dashboardClientScript(apiPath: string): string {
       async function runSearch(value) {
         const query = (typeof value === 'string' ? value : searchQuery.value).trim();
         if (!query) {
-          showTable();
+          showList();
           return;
         }
         stopSearch();
@@ -924,7 +640,7 @@ export function dashboardClientScript(apiPath: string): string {
         const params = new URLSearchParams({ q: query, fuzzy: 'on' });
         if (searchVersions.checked) params.set('version', 'all');
         if (searchAny.checked) params.set('match', 'any');
-        tableWrap.hidden = true;
+        list.hidden = true;
         searchView.hidden = false;
         searchActions.hidden = false;
         searchRetry.hidden = true;
@@ -964,7 +680,7 @@ export function dashboardClientScript(apiPath: string): string {
       searchQuery.addEventListener('input', () => {
         const value = searchQuery.value.trim();
         if (!value) {
-          if (!searchView.hidden) showTable();
+          if (!searchView.hidden) showList();
           else typedSearch.cancel();
           return;
         }
@@ -977,6 +693,7 @@ export function dashboardClientScript(apiPath: string): string {
       // A changed option reruns a search that is already shown.
       for (const option of [searchVersions, searchAny]) {
         option.addEventListener('change', () => {
+          markOptions();
           if (!searchView.hidden) {
             typedSearch.cancel();
             runSearch();
@@ -986,18 +703,18 @@ export function dashboardClientScript(apiPath: string): string {
       searchRetry.addEventListener('click', () => runSearch());
       searchClear.addEventListener('click', () => {
         searchQuery.value = '';
-        showTable();
+        showList();
         searchQuery.focus();
       });
       searchQuery.addEventListener('keydown', (event) => {
         if (event.key === 'Escape' && (!searchView.hidden || searchQuery.value)) {
           event.stopPropagation();
           searchQuery.value = '';
-          showTable();
+          showList();
         }
       });
       searchQuery.addEventListener('search', () => {
-        if (!searchQuery.value.trim()) showTable();
+        if (!searchQuery.value.trim()) showList();
       });
       // Poll only while this tab is on screen. A hidden tab sends no dashboard requests.
       function startPolling() {
