@@ -125,3 +125,38 @@ test.describe('a tall workflow', () => {
     })
   }
 })
+
+test('Fit View after a jump to a step shows the whole diagram, each time', async ({ page }) => {
+  await page.goto('/')
+  await page.locator('[data-workflow-jump="implement"]').first().click()
+  const steps = page.locator('.execution-canvas .react-flow__node')
+  await expect(page.locator('.react-flow__node.workflow-focus')).toBeVisible()
+  const allInView = async () => {
+    const boxes = await steps.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON() as DOMRect))
+    return boxes.length > 1 && boxes.every((step) => step.left >= 0 && step.right <= 1440)
+  }
+  await expect.poll(allInView).toBe(false)
+  for (let press = 0; press < 3; press += 1) {
+    await page.getByRole('button', { name: 'Fit View' }).click()
+    // Longer than the 200 ms move, so a view that goes back to the step shows.
+    await page.waitForTimeout(500)
+    expect(await allInView(), `press ${press + 1}`).toBe(true)
+  }
+})
+
+test('the Messages button leaves the zoom buttons free on a small phone held sideways', async ({ page }) => {
+  await page.setViewportSize({ width: 568, height: 320 })
+  await page.goto('http://127.0.0.1:9479/')
+  // The space of the tray beside its button reaches over the zoom buttons without a review bar.
+  await page.evaluate(() => document.body.classList.remove('has-review-bar'))
+  await page.getByRole('tab', { name: 'Workflow' }).click()
+  await expect(page.locator('.execution-canvas .react-flow__node').first()).toBeVisible()
+  const messages = page.locator('.plan-agent-toggle')
+  await expect(messages).toBeVisible()
+  expect(await onTop(messages)).toBe(true)
+  for (const control of ['Zoom In', 'Zoom Out', 'Fit View']) {
+    expect(await onTop(page.getByRole('button', { name: control })), control).toBe(true)
+  }
+  await messages.click()
+  await expect(page.locator('.plan-agent-tray')).toHaveClass(/is-open/)
+})

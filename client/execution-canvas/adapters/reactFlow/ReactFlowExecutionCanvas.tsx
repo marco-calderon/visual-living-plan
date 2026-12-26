@@ -448,6 +448,8 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
         onFitView={() => {
           userMoved.current = false
           chosenViewport = null
+          // The step a jump asked for is behind the reader now. Without this, fit() goes back to it.
+          ;(window as WorkflowFocusWindow).livingPlanPendingWorkflowFocus = null
           fit()
         }}
       />

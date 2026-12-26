@@ -271,6 +271,13 @@ body.has-review-bar .execution-canvas .react-flow__panel.bottom.react-flow__cont
   }
 }
 
+/* Too short for the map: it would cover the last steps. */
+@media (max-height: 360px) {
+  .execution-canvas .react-flow__minimap {
+    display: none;
+  }
+}
+
 .react-flow__controls {
   border: 1px solid var(--line);
   border-radius: 12px;
