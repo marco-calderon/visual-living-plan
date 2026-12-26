@@ -33,8 +33,16 @@ function edges(canvas: Locator) {
   })
 }
 
-// The shared servers: 9478 watches, 9479 reviews and has the review buttons at the bottom.
-for (const mode of [{ name: 'watch', url: 'http://127.0.0.1:9478/' }, { name: 'review', url: 'http://127.0.0.1:9479/' }]) {
+// A review of this file's own. Other specs decide the shared one, which takes its buttons off the page.
+const REVIEW_PORT = 9498
+const REVIEW_URL = `http://127.0.0.1:${REVIEW_PORT}/`
+let reviewServer: ChildProcess | undefined
+test.beforeAll(async () => {
+  reviewServer = await startPlanServer(REVIEW_PORT, 'review')
+})
+test.afterAll(() => stopPlanServer(reviewServer))
+
+for (const mode of [{ name: 'watch', url: 'http://127.0.0.1:9478/' }, { name: 'review', url: REVIEW_URL }]) {
   for (const { name, viewport } of sizes) {
     test(`the workflow diagram fills the ${name} window under the title bar, in ${mode.name}`, async ({ page }) => {
       await page.setViewportSize(viewport)
@@ -146,7 +154,7 @@ test('Fit View after a jump to a step shows the whole diagram, each time', async
 
 test('the Messages button leaves the zoom buttons free on a small phone held sideways', async ({ page }) => {
   await page.setViewportSize({ width: 568, height: 320 })
-  await page.goto('http://127.0.0.1:9479/')
+  await page.goto(REVIEW_URL)
   // The space of the tray beside its button reaches over the zoom buttons without a review bar.
   await page.evaluate(() => document.body.classList.remove('has-review-bar'))
   await page.getByRole('tab', { name: 'Workflow' }).click()
