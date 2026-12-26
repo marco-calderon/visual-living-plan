@@ -192,6 +192,7 @@ Flat by default. Hairline border, no shadow, on documentation cards. Level 2 sha
 - **text-input**: canvas fill, hairline border, 8px radius, 36px height. Focus ring is 2px `#0094fc` and appears on `:focus-visible` with no delay.
 - **badge-success**, **badge-new**, **badge-beta** as specified, pill shaped.
 - **view-bar**: Plan and Workflow, in a 44px full pill that floats 8px under the title bar, centered. Canvas at 65% with a 16px background blur, hairline border, level 2 shadow. Each tab is a 36px pill with a 16px icon and its label; the selected one is the black pill. Page content starts below it and scrolls under it. Solid canvas under reduced transparency; hidden in print and behind a maximized diagram.
+- **workflow-canvas**: on the Workflow tab the diagram fills the window under the title bar, edge to edge, with no frame, and the page does not scroll. The view-bar floats over it. The zoom buttons (left) and the small map (right) sit 72px above the bottom, over the corner buttons. The contents are a drawer there at every width.
 - Tabs: underline segmented tabs or black pill tabs. Settings on the local page is an icon pill in the title bar.
 
 ## Do

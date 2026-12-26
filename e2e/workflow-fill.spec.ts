@@ -1,0 +1,95 @@
+import { devices, expect, test, type Locator } from '@playwright/test'
+
+const phone = devices['iPhone 13'].viewport
+const sizes = [
+  { name: 'desktop', viewport: { width: 1440, height: 900 } },
+  { name: 'wide desktop', viewport: { width: 1920, height: 1080 } },
+  { name: 'phone', viewport: phone },
+  { name: 'phone on its side', viewport: { width: phone.height, height: phone.width } },
+]
+
+/** Whether a press in the middle of the element reaches it, not something drawn over it. */
+function onTop(target: Locator): Promise<boolean> {
+  return target.evaluate((node) => {
+    const box = node.getBoundingClientRect()
+    const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+    // A zoom button at its limit is disabled and lets the press through to its own group.
+    const owner = node.matches(':disabled') ? node.parentElement : node
+    return hit !== null && owner !== null && owner.contains(hit)
+  })
+}
+
+/** The diagram's edges, and the space it has: the window under the title bar. */
+function edges(canvas: Locator) {
+  return canvas.evaluate((node) => {
+    const { left, top, right, bottom } = node.getBoundingClientRect()
+    const bar = document.querySelector('.titlebar')?.getBoundingClientRect().bottom
+    return {
+      canvas: { left, top, right, bottom },
+      space: { left: 0, top: bar, right: document.documentElement.clientWidth, bottom: window.innerHeight },
+    }
+  })
+}
+
+// The shared servers: 9478 watches, 9479 reviews and has the review buttons at the bottom.
+for (const mode of [{ name: 'watch', url: 'http://127.0.0.1:9478/' }, { name: 'review', url: 'http://127.0.0.1:9479/' }]) {
+  for (const { name, viewport } of sizes) {
+    test(`the workflow diagram fills the ${name} window under the title bar, in ${mode.name}`, async ({ page }) => {
+      await page.setViewportSize(viewport)
+      await page.goto(mode.url)
+      await page.getByRole('tab', { name: 'Workflow' }).click()
+      const canvas = page.locator('.execution-canvas')
+      const steps = canvas.locator('.react-flow__node')
+      await expect(steps.first()).toBeVisible()
+
+      const { canvas: box, space } = await edges(canvas)
+      expect(box).toEqual(space)
+      expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeLessThanOrEqual(0)
+
+      // The first view keeps every step clear of the floating bar. A long workflow can still pass the
+      // sides of a phone held upright, where the smallest zoom does not fit it.
+      await expect
+        .poll(async () => {
+          const bar = await page.locator('.view-bar').boundingBox()
+          const boxes = await steps.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON() as DOMRect))
+          return boxes.every(
+            (step) =>
+              step.top >= (bar?.y ?? 0) + (bar?.height ?? 0) &&
+              step.bottom <= viewport.height &&
+              (name === 'phone' || (step.left >= 0 && step.right <= viewport.width)),
+          )
+        })
+        .toBe(true)
+
+      for (const control of ['Zoom In', 'Zoom Out', 'Fit View']) {
+        expect(await onTop(canvas.getByRole('button', { name: control })), control).toBe(true)
+      }
+      expect(await onTop(canvas.locator('.react-flow__minimap')), 'small map').toBe(true)
+      expect(await onTop(page.getByRole('tab', { name: 'Plan', exact: true })), 'Plan tab').toBe(true)
+      const contents = page.locator('[data-toc-toggle]')
+      expect(await onTop(contents), 'Contents button').toBe(true)
+    })
+  }
+}
+
+test('the diagram follows the window, and the contents dock again on the Plan tab', async ({ page }) => {
+  await page.goto('/')
+  const contents = page.locator('#plan-toc')
+  await expect(contents).not.toHaveAttribute('inert')
+  await page.getByRole('tab', { name: 'Workflow' }).click()
+  const canvas = page.locator('.execution-canvas')
+  // The canvas code replaces its placeholder before the steps show.
+  await expect(canvas.locator('.react-flow__node').first()).toBeVisible()
+  await expect(contents).toHaveAttribute('inert')
+
+  await page.setViewportSize({ width: 1300, height: 600 })
+  const { canvas: box, space } = await edges(canvas)
+  expect(box).toEqual(space)
+
+  await page.locator('[data-toc-toggle]').click()
+  await expect(contents).toBeInViewport()
+  await contents.locator('a[data-toc="section"]').first().click()
+  await expect(page.getByRole('tab', { name: 'Plan', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(contents).not.toHaveAttribute('inert')
+  await expect(contents).toBeInViewport()
+})

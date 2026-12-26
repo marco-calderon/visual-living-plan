@@ -61,6 +61,8 @@ function activateTab(target: string): void {
   if (previous !== target) {
     scrollGeneration += 1
     window.scrollTo({ left: 0, top: target === 'plan' ? planScrollY : 0, behavior: 'instant' })
+    // The contents dock beside the plan, and are a drawer over the diagram.
+    syncTocDock()
   }
   const win = window as PlanWindow
   if (target !== 'workflow') win.livingPlanPendingWorkflowFocus = null
@@ -123,6 +125,10 @@ function setTocOpen(open: boolean): void {
   }
   if (toggle) toggle.setAttribute('aria-expanded', open && !docked ? 'true' : 'false')
   if (backdrop instanceof HTMLElement) backdrop.hidden = docked || !open
+}
+
+function syncTocDock(): void {
+  setTocOpen(document.getElementById('plan-toc')?.dataset.open === 'true')
 }
 
 /** Says that a jump found nothing to show. */
@@ -430,7 +436,7 @@ export function bindPlanChrome(): void {
     window.setTimeout(() => window.removeEventListener('living-plan-document', onDocument), 10_000)
   }
   window.addEventListener('scroll', () => updateTocCurrent(), { passive: true })
-  window.addEventListener('resize', () => setTocOpen(document.getElementById('plan-toc')?.dataset.open === 'true'))
+  window.addEventListener('resize', syncTocDock)
   setTocOpen(false)
   updateTocCurrent()
 }

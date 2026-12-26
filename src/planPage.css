@@ -385,9 +385,10 @@ body.has-review-bar .plan-toc-toggle { bottom: 5.5rem; }
   border-radius: 8px;
 }
 /* Default 720px column: dock when the left gutter fits 220px + 20px gap + 12px inset.
-   (viewport - 720) / 2 >= 252 → 1224px. Wide 1120px needs 1624px. Full never docks. */
+   (viewport - 720) / 2 >= 252 → 1224px. Wide 1120px needs 1624px. Full never docks.
+   On the Workflow tab the diagram takes the gutters too, so the contents are a drawer there. */
 @media (min-width: 1224px) {
-  body.layout-default .plan-toc {
+  body.layout-default:not(:has([data-tab-panel="workflow"]:not([hidden]))) .plan-toc {
     --toc-dock: 1;
     top: calc(var(--titlebar-offset) + var(--space-md));
     bottom: var(--space-md);
@@ -400,11 +401,11 @@ body.has-review-bar .plan-toc-toggle { bottom: 5.5rem; }
     transform: none;
     z-index: 4;
   }
-  body.layout-default .plan-toc-toggle,
-  body.layout-default .plan-toc-backdrop { display: none !important; }
+  body.layout-default:not(:has([data-tab-panel="workflow"]:not([hidden]))) .plan-toc-toggle,
+  body.layout-default:not(:has([data-tab-panel="workflow"]:not([hidden]))) .plan-toc-backdrop { display: none !important; }
 }
 @media (min-width: 1624px) {
-  body.layout-wide .plan-toc {
+  body.layout-wide:not(:has([data-tab-panel="workflow"]:not([hidden]))) .plan-toc {
     --toc-dock: 1;
     top: calc(var(--titlebar-offset) + var(--space-md));
     bottom: var(--space-md);
@@ -417,8 +418,8 @@ body.has-review-bar .plan-toc-toggle { bottom: 5.5rem; }
     transform: none;
     z-index: 4;
   }
-  body.layout-wide .plan-toc-toggle,
-  body.layout-wide .plan-toc-backdrop { display: none !important; }
+  body.layout-wide:not(:has([data-tab-panel="workflow"]:not([hidden]))) .plan-toc-toggle,
+  body.layout-wide:not(:has([data-tab-panel="workflow"]:not([hidden]))) .plan-toc-backdrop { display: none !important; }
 }
 .stack,
 .tab-panel,
@@ -1377,6 +1378,13 @@ html.js .plan-card[data-closed] {
   outline-offset: 2px;
 }
 .tab-panel[hidden] { display: none !important; }
+/* The diagram takes the whole window under the title bar. The shell keeps no height, so the page does not scroll. */
+[data-tab-panel="workflow"] {
+  position: fixed;
+  inset: var(--titlebar-offset) 0 0;
+}
+body:has([data-tab-panel="workflow"]:not([hidden])) .shell { padding-block: 0; }
+#execution-root { height: 100%; }
 /* Plan and Workflow, floating over the page under the title bar. Below the contents drawer (z-index 7). */
 .view-bar {
   position: fixed;
@@ -2100,7 +2108,7 @@ textarea { min-height: 88px; resize: vertical; }
 .execution-empty {
   display: grid;
   place-items: center;
-  min-height: 58vh;
+  height: 100%;
   padding: var(--space-xxl);
   text-align: center;
   color: var(--muted);
