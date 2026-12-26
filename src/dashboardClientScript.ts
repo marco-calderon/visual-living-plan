@@ -18,7 +18,7 @@ import {
   summaryFacts,
   usedAgo,
 } from './dashboardFormat'
-import { DASHBOARD_ICONS, phaseBar, placePopover, progressRing, ROWS_SHOWN } from './dashboardRows'
+import { DASHBOARD_ICONS, keepDismissOffRows, phaseBar, placePopover, progressRing, ROWS_SHOWN } from './dashboardRows'
 import { rowSkeletonHtml, searchSkeletonHtml } from './dashboardLoading'
 import {
   highlightParts,
@@ -71,7 +71,10 @@ export function dashboardClientScript(apiPath: string): string {
       const summaryFacts = (${summaryFacts.toString()});
       const usedAgo = (${usedAgo.toString()});
       const placePopover = (${placePopover.toString()});
+      const keepDismissOffRows = (${keepDismissOffRows.toString()});
       const chevron = ${JSON.stringify(DASHBOARD_ICONS.chevron)};
+      const openIcon = ${JSON.stringify(DASHBOARD_ICONS.open)};
+      const removeIcon = ${JSON.stringify(DASHBOARD_ICONS.remove)};
       const tabFilters = ${JSON.stringify(DASHBOARD_TABS.map((tab) => tab.id))};
       const rowsShown = ${JSON.stringify(ROWS_SHOWN)};
       const rowSkeleton = ${JSON.stringify(rowSkeletonHtml())};
@@ -143,7 +146,7 @@ export function dashboardClientScript(apiPath: string): string {
         const used = usedAgo(lastUsedAt(record, now), now);
         const head = text('div', 'dash-row-head');
         const name = record.title || 'Untitled plan';
-        // The name opens the plan. A finished plan has no page to open, so its name is plain text.
+        // The name's link covers the row and opens the plan. A finished plan has no page to open, so its name is plain text.
         const site = openUrl(record);
         const title = text(site ? 'a' : 'span', 'dash-row-title', name);
         if (site) {
@@ -203,18 +206,27 @@ export function dashboardClientScript(apiPath: string): string {
         return node;
       }
 
+      // An icon is a button's whole face, so its name is the label and the tooltip.
+      function iconAction(tag, className, label, svg) {
+        const node = text(tag, className);
+        node.innerHTML = svg;
+        node.title = label;
+        node.setAttribute('aria-label', label);
+        return node;
+      }
+
       // Open plan at one end, Delete alone at the other. A finished plan has no page to open.
       function rowActions(record) {
         const node = text('div', 'dash-row-actions');
         const site = openUrl(record);
         if (site) {
-          const link = text('a', 'plan-btn plan-btn-primary', 'Open plan');
+          const link = iconAction('a', 'plan-btn plan-btn-primary', 'Open plan', openIcon);
           link.href = site;
           link.dataset.focus = 'open';
           node.append(link);
         }
         if (record.id) {
-          const remove = text('button', 'dash-delete', 'Delete');
+          const remove = iconAction('button', 'dash-delete', 'Delete', removeIcon);
           remove.type = 'button';
           remove.dataset.focus = 'delete';
           remove.addEventListener('click', () => askDelete(record));
@@ -526,6 +538,7 @@ export function dashboardClientScript(apiPath: string): string {
         const next = rows.children[from];
         if (next) next.querySelector('.dash-row-head a, .dash-row-head button').focus({ preventScroll: true });
       });
+      keepDismissOffRows();
       for (const button of document.querySelectorAll('[popovertarget]')) {
         const popover = document.getElementById(button.getAttribute('popovertarget'));
         popover.addEventListener('beforetoggle', (event) => {

@@ -27,7 +27,7 @@ import {
   type Fact,
 } from "../dashboardFormat.ts";
 import { agentSeenAgo } from "../agentPresence.ts";
-import { dashboardRowsCss, phaseBar, progressRing, ROWS_SHOWN } from "../dashboardRows.ts";
+import { dashboardRowsCss, keepDismissOffRows, phaseBar, progressRing, ROWS_SHOWN } from "../dashboardRows.ts";
 import { Button } from "../../client/ui/button.tsx";
 import { HostBar } from "../HostBar.tsx";
 import { loadAccount, type AccountPayload } from "../planFns.ts";
@@ -151,6 +151,8 @@ function DashboardPage() {
     // A new period keeps the last numbers on screen, dimmed, until its own arrive.
     placeholderData: keepPreviousData,
   });
+
+  useEffect(keepDismissOffRows, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -529,7 +531,7 @@ function Summary({ plan }: { plan: DashboardPlan }) {
   );
 }
 
-/** One line per plan. The name opens the plan. The chevron opens the full title, every fact, and the actions in place. */
+/** One line per plan. A click on the row opens the plan. The chevron opens the full title, every fact, and the actions in place. */
 function PlanRow({
   plan,
   now,
