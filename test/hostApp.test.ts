@@ -228,7 +228,7 @@ test('a saved version is a page for the owner and its raw file is a separate dow
   assert.equal(body.title, 'First')
   assert.equal(body.source, '# First\n')
   assert.equal(body.createdAt, 10)
-  assert.equal((await page('1', 'other-token')).status, 401)
+  assert.equal((await page('1', 'other-token')).status, 403)
   assert.equal((await page('9', 'owner-token')).status, 404)
   assert.equal((await page('abc', 'owner-token')).status, 404)
 

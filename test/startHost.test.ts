@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { planIdFromPath, tanstackPage } from '../src/pageRoutes.ts'
+import { isServerFunctionPath, planIdFromPath, tanstackPage } from '../src/pageRoutes.ts'
 
 test('TanStack Start renders every page', () => {
   assert.equal(tanstackPage('/plans/rate-limit-sample/', 'GET'), 'plan')
@@ -21,6 +21,12 @@ test('TanStack Start renders every page', () => {
   assert.equal(tanstackPage('/plans/rate-limit-sample/history/', 'HEAD'), 'app')
   assert.equal(tanstackPage('/plans/rate-limit-sample/versions/3', 'GET'), 'app')
   assert.equal(tanstackPage('/plans/rate-limit-sample/versions/3/', 'GET'), 'app')
+})
+
+test('TanStack Start answers the calls its pages make', () => {
+  assert.equal(isServerFunctionPath('/_serverFn/abc123'), true)
+  assert.equal(isServerFunctionPath('/api/account'), false)
+  assert.equal(isServerFunctionPath('/plans/rate-limit-sample/_serverFn/abc'), false)
 })
 
 test('the Worker keeps the session, downloads, and plan writes', () => {
