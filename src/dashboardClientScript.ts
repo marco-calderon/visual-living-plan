@@ -18,7 +18,7 @@ import {
   summaryFacts,
   usedAgo,
 } from './dashboardFormat'
-import { DASHBOARD_ICONS, phaseBar, placePopover, progressRing, ROWS_SHOWN } from './dashboardRows'
+import { DASHBOARD_ICONS, keepDismissOffRows, phaseBar, placePopover, progressRing, ROWS_SHOWN } from './dashboardRows'
 import { rowSkeletonHtml, searchSkeletonHtml } from './dashboardLoading'
 import {
   highlightParts,
@@ -71,6 +71,7 @@ export function dashboardClientScript(apiPath: string): string {
       const summaryFacts = (${summaryFacts.toString()});
       const usedAgo = (${usedAgo.toString()});
       const placePopover = (${placePopover.toString()});
+      const keepDismissOffRows = (${keepDismissOffRows.toString()});
       const chevron = ${JSON.stringify(DASHBOARD_ICONS.chevron)};
       const openIcon = ${JSON.stringify(DASHBOARD_ICONS.open)};
       const removeIcon = ${JSON.stringify(DASHBOARD_ICONS.remove)};
@@ -537,6 +538,7 @@ export function dashboardClientScript(apiPath: string): string {
         const next = rows.children[from];
         if (next) next.querySelector('.dash-row-head a, .dash-row-head button').focus({ preventScroll: true });
       });
+      keepDismissOffRows();
       for (const button of document.querySelectorAll('[popovertarget]')) {
         const popover = document.getElementById(button.getAttribute('popovertarget'));
         popover.addEventListener('beforetoggle', (event) => {

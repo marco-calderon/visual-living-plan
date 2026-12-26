@@ -90,6 +90,29 @@ export function placePopover(button: Element, popover: HTMLElement, fixed: boole
 }
 
 /**
+ * A press outside an open popover or menu closes it. When that press lands on a row it must not
+ * open the row's plan as well. Returns a function that removes the listeners.
+ */
+export function keepDismissOffRows(): () => void {
+  let dismissing = false
+  function onPress() {
+    dismissing = document.querySelector(':popover-open, [aria-haspopup][aria-expanded="true"]') !== null
+  }
+  function onClick(event: MouseEvent) {
+    // A click from the keyboard has no press before it, and a detail of 0.
+    if (!dismissing || event.detail === 0) return
+    dismissing = false
+    if (event.target instanceof Element && event.target.closest('a.dash-row-title')) event.preventDefault()
+  }
+  document.addEventListener('pointerdown', onPress, true)
+  document.addEventListener('click', onClick, true)
+  return () => {
+    document.removeEventListener('pointerdown', onPress, true)
+    document.removeEventListener('click', onClick, true)
+  }
+}
+
+/**
  * The status colors are the design system's status tokens, stepped for the dark theme so each
  * keeps 3:1 against the canvas. The question pill is the change-tag blue pair (4.5:1 text).
  */

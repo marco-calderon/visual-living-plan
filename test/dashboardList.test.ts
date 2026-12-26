@@ -197,6 +197,30 @@ for (const size of WIDTHS) {
     }
   })
 
+  test(`${size.name}: a press that closes a popover does not open the plan under it`, async () => {
+    const { page } = await open(size)
+    try {
+      await page.route('**/plans/bike/', (route) => route.fulfill({ contentType: 'text/html', body: 'Bike plan' }))
+      const popover = page.locator('#dash-activity')
+      await page.getByRole('button', { name: 'Activity numbers' }).click()
+      assert.equal(await popover.isVisible(), true)
+      // The row's left end is clear of the popover at both widths.
+      const row = await page.locator('[data-plan="bike"]').boundingBox()
+      assert.ok(row)
+      const press = () => page.mouse.click(row.x + 4, row.y + row.height - 4)
+      await press()
+      await popover.waitFor({ state: 'hidden' })
+      await page.waitForTimeout(200)
+      assert.match(page.url(), /\/dashboard$/)
+
+      // The next press opens it.
+      await press()
+      await page.waitForURL('**/plans/bike/')
+    } finally {
+      await page.close()
+    }
+  })
+
   test(`${size.name}: Delete asks first`, async () => {
     const { page, deleted } = await open(size)
     try {

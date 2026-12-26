@@ -13,10 +13,13 @@ A click anywhere on a dashboard row opens the plan, and an open row shows its ac
 ### Improvements
 
 - The whole row opens the plan, its open part included. Only the chevron expands or collapses it, and Versions and Delete keep their own actions. A finished plan has no page, so its row opens nothing.
+- A press on a row that only closes an open menu or popover does not open the plan.
 - Open plan is an arrow, Versions is a clock with a chevron, and Delete is a red bin at the far end. This is the same on both dashboards, though the local one has no Versions.
 - Each icon keeps its name for screen readers and shows it on hover.
 
 ### Notes
+
+Text in an open plan's row can't be selected with the mouse any more, because the row is a link.
 
 No registry restart is needed.
 

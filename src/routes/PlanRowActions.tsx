@@ -11,6 +11,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '../../client/ui/alert-dialog.tsx'
+import { Tooltip, TooltipContent, TooltipTrigger } from '../../client/ui/tooltip.tsx'
 
 type PlanRowActionsProps = {
   /** The plan page. Empty for a finished plan, which has none to open. */
@@ -85,25 +86,28 @@ export function PlanRowActions({ openUrl, planId, title, offline, showVersions =
   return (
     <div className="dash-row-actions">
       {openUrl ? (
-        <a className="plan-btn plan-btn-primary" href={openUrl} aria-label="Open plan" title="Open plan">
-          <ArrowUpRight aria-hidden="true" />
-        </a>
+        <Tooltip>
+          <TooltipTrigger render={<a className="plan-btn plan-btn-primary" href={openUrl} aria-label="Open plan" />}>
+            <ArrowUpRight aria-hidden="true" />
+          </TooltipTrigger>
+          <TooltipContent>Open plan</TooltipContent>
+        </Tooltip>
       ) : null}
       {versions ? (
         <PlanVersionsMenuMount planId={planId} label="Versions" triggerClassName="" iconOnly />
       ) : null}
       {onDelete ? (
         <>
-          <button
-            type="button"
-            className="dash-delete"
-            aria-label="Delete"
-            title="Delete"
-            disabled={offline}
-            onClick={() => setConfirming(true)}
-          >
-            <Trash2 aria-hidden="true" />
-          </button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button type="button" className="dash-delete" aria-label="Delete" disabled={offline} onClick={() => setConfirming(true)} />
+              }
+            >
+              <Trash2 aria-hidden="true" />
+            </TooltipTrigger>
+            <TooltipContent>Delete</TooltipContent>
+          </Tooltip>
           <DeleteDialog open={confirming} onOpenChange={setConfirming} title={title || 'Untitled plan'} onDelete={onDelete} />
         </>
       ) : null}
