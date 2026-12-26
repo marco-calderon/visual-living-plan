@@ -13,11 +13,10 @@ import {
   formatDuration,
   formatWhen,
   listPlans,
-  MONO_FACTS,
   outcomeLabel,
   phasesText,
-  planFacts,
   planReader,
+  planSummary,
   questionsText,
   ringFraction,
   safeHttpUrl,
@@ -28,7 +27,7 @@ import {
   type Fact,
 } from "../dashboardFormat.ts";
 import { agentSeenAgo } from "../agentPresence.ts";
-import { dashboardRowsCss, progressRing, ROWS_SHOWN } from "../dashboardRows.ts";
+import { dashboardRowsCss, phaseBar, progressRing, ROWS_SHOWN } from "../dashboardRows.ts";
 import { Button } from "../../client/ui/button.tsx";
 import { HostBar } from "../HostBar.tsx";
 import { loadAccount, type AccountPayload } from "../planFns.ts";
@@ -493,14 +492,44 @@ function Facts({ entries }: { entries: Fact[] }) {
       {entries.map(([label, value]) => (
         <div key={label}>
           <dt>{label}</dt>
-          <dd className={MONO_FACTS.includes(label) ? "mono" : undefined}>{value}</dd>
+          <dd>{value}</dd>
         </div>
       ))}
     </dl>
   );
 }
 
-/** One line per plan. Pressing it opens the full title, every fact, and the actions in place. */
+/** An open row's summary: the phase bar with its counts, then a few quiet lines. */
+function Summary({ plan }: { plan: DashboardPlan }) {
+  const asking = openQuestions(plan);
+  const summary = planSummary(plan, {
+    phases: phasesText(plan),
+    asking,
+    agentSeen: agentSeenAgo(plan.agentSeenAt),
+    verdict: outcomeLabel(plan.outcome),
+    started: formatWhen(plan.startedAt),
+    duration: durationPhrase(plan.status, formatDuration(plan.durationMs)),
+    // On the hosted app the step slot names the published version.
+    version: (!plan.executionActive && plan.executionStep) || "",
+  });
+  const bar = phaseBar(planActivity(plan), asking, plan.phaseDone, plan.phaseTotal, plan.completionState === "in_progress");
+  return (
+    <div className="dash-summary">
+      {bar ? <div dangerouslySetInnerHTML={{ __html: bar }} /> : null}
+      <p className="dash-counts">
+        <span>{summary.phases}</span>
+        <span>{summary.answers}</span>
+      </p>
+      <div className="dash-quiet">
+        {summary.lines.map((line) => (
+          <p key={line}>{line}</p>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** One line per plan. The name opens the plan. The chevron opens the full title, every fact, and the actions in place. */
 function PlanRow({
   plan,
   now,
@@ -520,43 +549,48 @@ function PlanRow({
   const asking = openQuestions(plan);
   const title = plan.title || "Untitled plan";
   const used = usedAgo(lastUsedAt(plan, now), now);
+  // A finished plan has no page to open, so its name is plain text.
+  const openUrl = plan.status === "running" ? safeHttpUrl(plan.url) : "";
   const bodyId = `dash-plan-${plan.id}`;
   return (
-    <li className="dash-row" data-asking={asking > 0 ? "" : undefined}>
-      <button type="button" className="dash-row-head" aria-expanded={open} aria-controls={bodyId} onClick={onToggle}>
+    <li className="dash-row" data-asking={asking > 0 ? "" : undefined} data-open={open ? "" : undefined}>
+      <div className="dash-row-head">
         <span
           className="dash-ring"
           aria-hidden="true"
           dangerouslySetInnerHTML={{ __html: progressRing(activity, asking, ringFraction(plan)) }}
         />
-        <span className="dash-row-title">{title}</span>
+        {openUrl ? (
+          <a className="dash-row-title" href={openUrl}>
+            {title}
+          </a>
+        ) : (
+          <span className="dash-row-title">{title}</span>
+        )}
         <span className="dash-row-ask">{asking > 0 ? <span className="dash-ask">{questionsText(asking)}</span> : null}</span>
         <span className="dash-row-phases">{phasesText(plan)}</span>
         <span className="dash-row-when">
           {used}
           {used === "Now" ? null : <span className="dash-wide"> ago</span>}
         </span>
-        <span className="dash-chevron" aria-hidden="true">
-          <ChevronDown />
-        </span>
         <span className="dash-sr">{statusLabel(plan)}</span>
-      </button>
+        <button
+          type="button"
+          className="dash-chevron"
+          aria-label={`Details for ${title}`}
+          aria-expanded={open}
+          aria-controls={bodyId}
+          onClick={onToggle}
+        >
+          <ChevronDown />
+        </button>
+      </div>
       <div className="dash-row-body" id={bodyId} hidden={!open}>
         {open ? (
           <>
-            <Facts
-              entries={planFacts(plan, {
-                status: statusLabel(plan),
-                agentSeen: agentSeenAgo(plan.agentSeenAt),
-                verdict: outcomeLabel(plan.outcome),
-                started: formatWhen(plan.startedAt),
-                duration: durationPhrase(plan.status, formatDuration(plan.durationMs)),
-                // On the hosted app the step slot names the published version.
-                version: (!plan.executionActive && plan.executionStep) || "",
-              })}
-            />
+            <Summary plan={plan} />
             <PlanRowActions
-              openUrl={plan.status === "running" ? safeHttpUrl(plan.url) : ""}
+              openUrl={openUrl}
               title={title}
               offline={offline}
               planId={plan.id}

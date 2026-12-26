@@ -8,18 +8,17 @@ import {
   formatDuration,
   formatWhen,
   listPlans,
-  MONO_FACTS,
   outcomeLabel,
   phasesText,
-  planFacts,
   planPlace,
+  planSummary,
   questionsText,
   rangeText,
   ringFraction,
   summaryFacts,
   usedAgo,
 } from './dashboardFormat'
-import { DASHBOARD_ICONS, placePopover, progressRing, ROWS_SHOWN } from './dashboardRows'
+import { DASHBOARD_ICONS, phaseBar, placePopover, progressRing, ROWS_SHOWN } from './dashboardRows'
 import { rowSkeletonHtml, searchSkeletonHtml } from './dashboardLoading'
 import {
   highlightParts,
@@ -62,8 +61,9 @@ export function dashboardClientScript(apiPath: string): string {
       const listPlans = (${listPlans.toString()});
       const outcomeLabel = (${outcomeLabel.toString()});
       const phasesText = (${phasesText.toString()});
-      const planFacts = (${planFacts.toString()});
+      const phaseBar = (${phaseBar.toString()});
       const planPlace = (${planPlace.toString()});
+      const planSummary = (${planSummary.toString()});
       const progressRing = (${progressRing.toString()});
       const questionsText = (${questionsText.toString()});
       const rangeText = (${rangeText.toString()});
@@ -72,7 +72,6 @@ export function dashboardClientScript(apiPath: string): string {
       const usedAgo = (${usedAgo.toString()});
       const placePopover = (${placePopover.toString()});
       const chevron = ${JSON.stringify(DASHBOARD_ICONS.chevron)};
-      const monoFacts = ${JSON.stringify(MONO_FACTS)};
       const tabFilters = ${JSON.stringify(DASHBOARD_TABS.map((tab) => tab.id))};
       const rowsShown = ${JSON.stringify(ROWS_SHOWN)};
       const rowSkeleton = ${JSON.stringify(rowSkeletonHtml())};
@@ -112,12 +111,12 @@ export function dashboardClientScript(apiPath: string): string {
 
       const activityLabel = { active: 'Active', idle: 'Idle', executed: 'Executed', interrupted: 'Interrupted' };
 
-      // Label and value rows: the activity numbers and an open row's facts.
+      // Label and value rows: the activity numbers.
       function factList(entries) {
         const node = text('dl', 'dash-facts');
         for (const entry of entries) {
           const row = document.createElement('div');
-          row.append(text('dt', '', entry[0]), text('dd', monoFacts.includes(entry[0]) ? 'mono' : '', entry[1]));
+          row.append(text('dt', '', entry[0]), text('dd', '', entry[1]));
           node.append(row);
         }
         return node;
@@ -131,41 +130,83 @@ export function dashboardClientScript(apiPath: string): string {
         return node;
       }
 
+      // The plan page. Empty for a finished plan, which has none to open.
+      function openUrl(record) {
+        return record.status === 'running' ? safeUrl(record.url || '') : '';
+      }
+
       // One line per plan: ring, title, questions, phases, last used.
       function rowHead(record, open, bodyId) {
         const activity = planActivity(record);
         const asking = openQuestions(record);
         const now = Date.now();
         const used = usedAgo(lastUsedAt(record, now), now);
-        const head = text('button', 'dash-row-head');
-        head.type = 'button';
-        head.dataset.focus = 'head';
-        head.setAttribute('aria-expanded', open ? 'true' : 'false');
-        head.setAttribute('aria-controls', bodyId);
+        const head = text('div', 'dash-row-head');
+        const name = record.title || 'Untitled plan';
+        // The name opens the plan. A finished plan has no page to open, so its name is plain text.
+        const site = openUrl(record);
+        const title = text(site ? 'a' : 'span', 'dash-row-title', name);
+        if (site) {
+          title.href = site;
+          title.dataset.focus = 'title';
+        }
+        const toggle = text('button', 'dash-chevron');
+        toggle.type = 'button';
+        toggle.dataset.focus = 'toggle';
+        toggle.setAttribute('aria-label', 'Details for ' + name);
+        toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        toggle.setAttribute('aria-controls', bodyId);
+        toggle.innerHTML = chevron;
         const ask = text('span', 'dash-row-ask');
         if (asking > 0) ask.append(text('span', 'dash-ask', questionsText(asking)));
         const when = text('span', 'dash-row-when', used);
         if (used !== 'Now') when.append(text('span', 'dash-wide', ' ago'));
         head.append(
           icon('dash-ring', progressRing(activity, asking, ringFraction(record))),
-          text('span', 'dash-row-title', record.title || 'Untitled plan'),
+          title,
           ask,
           text('span', 'dash-row-phases', phasesText(record)),
           when,
-          icon('dash-chevron', chevron),
           text('span', 'dash-sr', activityLabel[activity]),
+          toggle,
         );
-        head.addEventListener('click', () => {
+        toggle.addEventListener('click', () => {
           openPlan = openPlan === record.id ? null : record.id;
           if (latest) drawRows(latest);
         });
         return head;
       }
 
+      // An open row's summary: the phase bar with its counts, then a few quiet lines.
+      function summaryBlock(record) {
+        const activity = planActivity(record);
+        const asking = openQuestions(record);
+        const place = planPlace(record);
+        const summary = planSummary(record, {
+          phases: phasesText(record),
+          asking,
+          agentSeen: agentSeenAgo(record.agentSeenAt),
+          verdict: outcomeLabel(record.outcome),
+          started: formatWhen(record.startedAt),
+          duration: durationPhrase(record.status, formatDuration(record.durationMs)),
+          folder: place.folder,
+          file: place.file,
+        });
+        const node = text('div', 'dash-summary');
+        node.innerHTML = phaseBar(activity, asking, record.phaseDone, record.phaseTotal, record.completionState === 'in_progress');
+        const counts = text('p', 'dash-counts');
+        counts.append(text('span', '', summary.phases), text('span', '', summary.answers));
+        const quiet = text('div', 'dash-quiet');
+        for (const line of summary.lines) quiet.append(text('p', '', line));
+        if (summary.place) quiet.append(text('p', 'dash-place', summary.place));
+        node.append(counts, quiet);
+        return node;
+      }
+
       // Open plan at one end, Delete alone at the other. A finished plan has no page to open.
       function rowActions(record) {
         const node = text('div', 'dash-row-actions');
-        const site = record.status === 'running' ? safeUrl(record.url || '') : '';
+        const site = openUrl(record);
         if (site) {
           const link = text('a', 'plan-btn plan-btn-primary', 'Open plan');
           link.href = site;
@@ -187,24 +228,13 @@ export function dashboardClientScript(apiPath: string): string {
         const row = text('li', 'dash-row');
         row.dataset.plan = record.id;
         if (openQuestions(record) > 0) row.dataset.asking = '';
+        if (open) row.dataset.open = '';
         const body = text('div', 'dash-row-body');
         body.id = 'dash-plan-' + record.id;
         body.hidden = !open;
         row.append(rowHead(record, open, body.id), body);
         if (open) {
-          const place = planPlace(record);
-          body.append(
-            factList(planFacts(record, {
-              status: activityLabel[planActivity(record)],
-              agentSeen: agentSeenAgo(record.agentSeenAt),
-              verdict: outcomeLabel(record.outcome),
-              started: formatWhen(record.startedAt),
-              duration: durationPhrase(record.status, formatDuration(record.durationMs)),
-              folder: place.folder,
-              file: place.file,
-            })),
-            rowActions(record),
-          );
+          body.append(summaryBlock(record), rowActions(record));
         }
         return row;
       }
@@ -494,7 +524,7 @@ export function dashboardClientScript(apiPath: string): string {
         if (latest) drawRows(latest);
         // The button is gone. Continue from the first row it added.
         const next = rows.children[from];
-        if (next) next.querySelector('.dash-row-head').focus({ preventScroll: true });
+        if (next) next.querySelector('.dash-row-head a, .dash-row-head button').focus({ preventScroll: true });
       });
       for (const button of document.querySelectorAll('[popovertarget]')) {
         const popover = document.getElementById(button.getAttribute('popovertarget'));
