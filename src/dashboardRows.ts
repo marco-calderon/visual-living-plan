@@ -50,6 +50,26 @@ export function progressRing(activity: PlanActivity, asking: number, fraction: n
 }
 
 /**
+ * An open row's phases as one bar: a part for each phase, filled when it is done, in the ring's
+ * color. The phase an agent works on now is half lit. Many phases draw as one part, since theirs
+ * would be too thin to see. The text under it says the same, so screen readers skip the bar.
+ */
+export function phaseBar(activity: PlanActivity, asking: number, done: number, total: number, phaseActive: boolean): string {
+  const count = Math.max(0, Math.floor(Number(total) || 0))
+  if (count === 0) return ''
+  const finished = Math.max(0, Math.min(count, Math.floor(Number(done) || 0)))
+  const tone =
+    activity === 'executed' ? 'done' : activity === 'interrupted' ? 'stopped' : activity === 'active' || asking > 0 ? 'on' : 'idle'
+  const parts =
+    count > 24
+      ? `<i data-part="done" style="flex-grow:${finished}"></i><i style="flex-grow:${count - finished}"></i>`
+      : Array.from({ length: count }, (_, index) =>
+          index < finished ? '<i data-part="done"></i>' : index === finished && activity === 'active' && phaseActive ? '<i data-part="now"></i>' : '<i></i>',
+        ).join('')
+  return `<span class="dash-phase-bar" data-tone="${tone}"${count > 24 ? ' data-whole' : ''} aria-hidden="true">${parts}</span>`
+}
+
+/**
  * Put an opening popover under its button, right edges level, inside the window. The title bar
  * stays put while the page scrolls, so its popover is fixed. The other moves with the page.
  */
@@ -222,12 +242,11 @@ export function dashboardRowsCss(): string {
     .dash-pop .dash-facts dd { font-weight: 600; }
     .dash-footnote { margin: var(--space-md) 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
 
-    /* Label and value rows: the activity numbers, and an open row on a phone. */
+    /* Label and value rows: the activity numbers. */
     .dash-facts { display: grid; gap: var(--space-xs); margin: 0; font-size: 14px; line-height: 1.4; }
     .dash-facts > div { display: flex; justify-content: space-between; gap: var(--space-md); min-width: 0; }
     .dash-facts dt { flex: none; color: var(--muted); }
     .dash-facts dd { min-width: 0; margin: 0; color: var(--ink); text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-    .dash-facts dd.mono { font-family: var(--font-mono); font-size: 0.92em; }
 
     .dash-notice { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-xs); margin: 0 0 var(--space-sm); color: var(--muted); font-size: 14px; line-height: 1.5; }
 
@@ -249,9 +268,16 @@ export function dashboardRowsCss(): string {
     .dash-rows { margin: 0; padding: 0; list-style: none; }
     .dash-row { border-bottom: 1px solid var(--line); }
     .dash-row-head {
+      box-sizing: border-box;
+      align-items: start;
       min-height: 52px;
+      padding: 3px 0;
       color: var(--ink);
     }
+    /* Everything on the line is as tall as the title's first line, so it stays level with that line
+       when a long title wraps. */
+    .dash-row-head > .dash-ring,
+    .dash-row-head > .dash-row-ask { display: flex; align-items: center; height: 45px; }
     .dash-ring svg { display: block; width: 22px; height: 22px; }
     .dash-ring-track { stroke: var(--dash-track); }
     .dash-ring-on { stroke: var(--dash-on); }
@@ -288,13 +314,13 @@ export function dashboardRowsCss(): string {
       white-space: nowrap;
     }
     .dash-row-phases,
-    .dash-row-when { color: var(--muted); font-size: 14px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .dash-row-when { color: var(--muted); font-size: 14px; line-height: 45px; white-space: nowrap; font-variant-numeric: tabular-nums; }
     /* The tap area reaches 15px past the list's edge, so the icon itself lines up with that edge. */
     .dash-chevron {
       display: grid;
       place-items: center;
       width: 48px;
-      height: 44px;
+      height: 45px;
       padding: 0;
       border: 0;
       border-radius: 999px;
@@ -307,16 +333,23 @@ export function dashboardRowsCss(): string {
     .dash-chevron:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
     .dash-chevron svg { display: block; width: 18px; height: 18px; transition: transform 150ms var(--ease-out); }
     .dash-chevron[aria-expanded="true"] svg { transform: rotate(180deg); }
-    .dash-row-body { display: grid; gap: var(--space-md); padding: 4px 0 20px 36px; }
-    .dash-row-body .dash-facts {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 14px var(--space-xl);
-      max-width: 720px;
-      font-size: 15px;
-    }
-    .dash-row-body .dash-facts > div { display: block; }
-    .dash-row-body .dash-facts dt { font-size: 13px; }
-    .dash-row-body .dash-facts dd { text-align: left; }
+    .dash-row-body { display: grid; grid-template-columns: minmax(0, 560px); gap: var(--space-md); padding: 4px 0 20px 36px; }
+    .dash-summary { display: grid; gap: var(--space-xs); font-size: 14px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+    .dash-summary p { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+    .dash-summary .dash-counts { display: flex; justify-content: space-between; gap: var(--space-md); }
+    .dash-counts > span:first-child { color: var(--ink); }
+    .dash-quiet { margin-top: var(--space-xxs); }
+    .dash-summary .dash-place { font-family: var(--font-mono); font-size: 13px; }
+    .dash-phase-bar { display: flex; gap: 4px; }
+    .dash-phase-bar[data-whole] { gap: 0; overflow: hidden; border-radius: 3px; }
+    .dash-phase-bar i { flex: 1 1 0; min-width: 0; height: 6px; border-radius: 3px; background: var(--dash-track); }
+    .dash-phase-bar[data-whole] i { border-radius: 0; }
+    .dash-phase-bar { --bar-tone: var(--dash-on); }
+    .dash-phase-bar[data-tone="idle"] { --bar-tone: var(--dash-idle); }
+    .dash-phase-bar[data-tone="done"] { --bar-tone: var(--dash-done); }
+    .dash-phase-bar[data-tone="stopped"] { --bar-tone: var(--dash-stopped); }
+    .dash-phase-bar i[data-part="done"] { background: var(--bar-tone); }
+    .dash-phase-bar i[data-part="now"] { background: color-mix(in srgb, var(--bar-tone) 50%, transparent); }
     .dash-row-body[hidden], .dash-list[hidden] { display: none; }
     .dash-row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-xs); }
     .dash-row-actions .plan-btn { height: 44px; padding: 0 18px; font-size: 15px; }
@@ -354,15 +387,14 @@ export function dashboardRowsCss(): string {
       .dash-list-head { display: none; }
       .dash-rows { border-top: 1px solid var(--line); }
       .dash-row-head { grid-template-columns: 22px minmax(0, 1fr) auto 33px; gap: 0 12px; }
+      /* The open row counts its questions itself, so the title takes the pill's place. */
+      .dash-row[data-open][data-asking] .dash-row-head { grid-template-columns: 22px minmax(0, 1fr) 33px; }
       .dash-row-head > .dash-row-phases,
       .dash-row-when .dash-wide,
       .dash-row[data-asking] .dash-row-head > .dash-row-when,
+      .dash-row[data-open] .dash-row-head > .dash-row-ask,
       .dash-row:not([data-asking]) .dash-row-head > .dash-row-ask { display: none; }
       .dash-row-body { padding-left: 34px; }
-      .dash-row-body .dash-facts { grid-template-columns: minmax(0, 1fr); gap: 6px; font-size: 14px; }
-      .dash-row-body .dash-facts > div { display: flex; }
-      .dash-row-body .dash-facts dt { font-size: inherit; }
-      .dash-row-body .dash-facts dd { text-align: right; }
       .dash-row-actions .plan-btn { padding: 0 14px; }
       .dash-row-actions .plan-btn-primary { min-width: 112px; }
       .dash-running-word { display: none; }

@@ -13,11 +13,10 @@ import {
   formatDuration,
   formatWhen,
   listPlans,
-  MONO_FACTS,
   outcomeLabel,
   phasesText,
-  planFacts,
   planReader,
+  planSummary,
   questionsText,
   ringFraction,
   safeHttpUrl,
@@ -28,7 +27,7 @@ import {
   type Fact,
 } from "../dashboardFormat.ts";
 import { agentSeenAgo } from "../agentPresence.ts";
-import { dashboardRowsCss, progressRing, ROWS_SHOWN } from "../dashboardRows.ts";
+import { dashboardRowsCss, phaseBar, progressRing, ROWS_SHOWN } from "../dashboardRows.ts";
 import { Button } from "../../client/ui/button.tsx";
 import { HostBar } from "../HostBar.tsx";
 import { loadAccount, type AccountPayload } from "../planFns.ts";
@@ -493,10 +492,40 @@ function Facts({ entries }: { entries: Fact[] }) {
       {entries.map(([label, value]) => (
         <div key={label}>
           <dt>{label}</dt>
-          <dd className={MONO_FACTS.includes(label) ? "mono" : undefined}>{value}</dd>
+          <dd>{value}</dd>
         </div>
       ))}
     </dl>
+  );
+}
+
+/** An open row's summary: the phase bar with its counts, then a few quiet lines. */
+function Summary({ plan }: { plan: DashboardPlan }) {
+  const asking = openQuestions(plan);
+  const summary = planSummary(plan, {
+    phases: phasesText(plan),
+    asking,
+    agentSeen: agentSeenAgo(plan.agentSeenAt),
+    verdict: outcomeLabel(plan.outcome),
+    started: formatWhen(plan.startedAt),
+    duration: durationPhrase(plan.status, formatDuration(plan.durationMs)),
+    // On the hosted app the step slot names the published version.
+    version: (!plan.executionActive && plan.executionStep) || "",
+  });
+  const bar = phaseBar(planActivity(plan), asking, plan.phaseDone, plan.phaseTotal, plan.completionState === "in_progress");
+  return (
+    <div className="dash-summary">
+      {bar ? <div dangerouslySetInnerHTML={{ __html: bar }} /> : null}
+      <p className="dash-counts">
+        <span>{summary.phases}</span>
+        <span>{summary.answers}</span>
+      </p>
+      <div className="dash-quiet">
+        {summary.lines.map((line) => (
+          <p key={line}>{line}</p>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -559,17 +588,7 @@ function PlanRow({
       <div className="dash-row-body" id={bodyId} hidden={!open}>
         {open ? (
           <>
-            <Facts
-              entries={planFacts(plan, {
-                status: statusLabel(plan),
-                agentSeen: agentSeenAgo(plan.agentSeenAt),
-                verdict: outcomeLabel(plan.outcome),
-                started: formatWhen(plan.startedAt),
-                duration: durationPhrase(plan.status, formatDuration(plan.durationMs)),
-                // On the hosted app the step slot names the published version.
-                version: (!plan.executionActive && plan.executionStep) || "",
-              })}
-            />
+            <Summary plan={plan} />
             <PlanRowActions
               openUrl={openUrl}
               title={title}

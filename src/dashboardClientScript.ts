@@ -8,18 +8,17 @@ import {
   formatDuration,
   formatWhen,
   listPlans,
-  MONO_FACTS,
   outcomeLabel,
   phasesText,
-  planFacts,
   planPlace,
+  planSummary,
   questionsText,
   rangeText,
   ringFraction,
   summaryFacts,
   usedAgo,
 } from './dashboardFormat'
-import { DASHBOARD_ICONS, placePopover, progressRing, ROWS_SHOWN } from './dashboardRows'
+import { DASHBOARD_ICONS, phaseBar, placePopover, progressRing, ROWS_SHOWN } from './dashboardRows'
 import { rowSkeletonHtml, searchSkeletonHtml } from './dashboardLoading'
 import {
   highlightParts,
@@ -62,8 +61,9 @@ export function dashboardClientScript(apiPath: string): string {
       const listPlans = (${listPlans.toString()});
       const outcomeLabel = (${outcomeLabel.toString()});
       const phasesText = (${phasesText.toString()});
-      const planFacts = (${planFacts.toString()});
+      const phaseBar = (${phaseBar.toString()});
       const planPlace = (${planPlace.toString()});
+      const planSummary = (${planSummary.toString()});
       const progressRing = (${progressRing.toString()});
       const questionsText = (${questionsText.toString()});
       const rangeText = (${rangeText.toString()});
@@ -72,7 +72,6 @@ export function dashboardClientScript(apiPath: string): string {
       const usedAgo = (${usedAgo.toString()});
       const placePopover = (${placePopover.toString()});
       const chevron = ${JSON.stringify(DASHBOARD_ICONS.chevron)};
-      const monoFacts = ${JSON.stringify(MONO_FACTS)};
       const tabFilters = ${JSON.stringify(DASHBOARD_TABS.map((tab) => tab.id))};
       const rowsShown = ${JSON.stringify(ROWS_SHOWN)};
       const rowSkeleton = ${JSON.stringify(rowSkeletonHtml())};
@@ -112,12 +111,12 @@ export function dashboardClientScript(apiPath: string): string {
 
       const activityLabel = { active: 'Active', idle: 'Idle', executed: 'Executed', interrupted: 'Interrupted' };
 
-      // Label and value rows: the activity numbers and an open row's facts.
+      // Label and value rows: the activity numbers.
       function factList(entries) {
         const node = text('dl', 'dash-facts');
         for (const entry of entries) {
           const row = document.createElement('div');
-          row.append(text('dt', '', entry[0]), text('dd', monoFacts.includes(entry[0]) ? 'mono' : '', entry[1]));
+          row.append(text('dt', '', entry[0]), text('dd', '', entry[1]));
           node.append(row);
         }
         return node;
@@ -178,6 +177,32 @@ export function dashboardClientScript(apiPath: string): string {
         return head;
       }
 
+      // An open row's summary: the phase bar with its counts, then a few quiet lines.
+      function summaryBlock(record) {
+        const activity = planActivity(record);
+        const asking = openQuestions(record);
+        const place = planPlace(record);
+        const summary = planSummary(record, {
+          phases: phasesText(record),
+          asking,
+          agentSeen: agentSeenAgo(record.agentSeenAt),
+          verdict: outcomeLabel(record.outcome),
+          started: formatWhen(record.startedAt),
+          duration: durationPhrase(record.status, formatDuration(record.durationMs)),
+          folder: place.folder,
+          file: place.file,
+        });
+        const node = text('div', 'dash-summary');
+        node.innerHTML = phaseBar(activity, asking, record.phaseDone, record.phaseTotal, record.completionState === 'in_progress');
+        const counts = text('p', 'dash-counts');
+        counts.append(text('span', '', summary.phases), text('span', '', summary.answers));
+        const quiet = text('div', 'dash-quiet');
+        for (const line of summary.lines) quiet.append(text('p', '', line));
+        if (summary.place) quiet.append(text('p', 'dash-place', summary.place));
+        node.append(counts, quiet);
+        return node;
+      }
+
       // Open plan at one end, Delete alone at the other. A finished plan has no page to open.
       function rowActions(record) {
         const node = text('div', 'dash-row-actions');
@@ -209,19 +234,7 @@ export function dashboardClientScript(apiPath: string): string {
         body.hidden = !open;
         row.append(rowHead(record, open, body.id), body);
         if (open) {
-          const place = planPlace(record);
-          body.append(
-            factList(planFacts(record, {
-              status: activityLabel[planActivity(record)],
-              agentSeen: agentSeenAgo(record.agentSeenAt),
-              verdict: outcomeLabel(record.outcome),
-              started: formatWhen(record.startedAt),
-              duration: durationPhrase(record.status, formatDuration(record.durationMs)),
-              folder: place.folder,
-              file: place.file,
-            })),
-            rowActions(record),
-          );
+          body.append(summaryBlock(record), rowActions(record));
         }
         return row;
       }

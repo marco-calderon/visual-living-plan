@@ -8,11 +8,13 @@
 
 ### Summary
 
-On the dashboard, a plan's name now opens the plan, and the chevron opens the row's details.
+On the dashboard, a plan's name now opens the plan, the chevron opens the row's details, and the details are a short summary instead of a list of labels.
 
 ### Improvements
 
 - Press a plan's name to go straight to the plan. Before, any press on the line only opened its details.
+- An open row shows a bar with a part for each phase, then how many phases are done and questions answered. The agent, the start time and the version follow in quiet text. On a phone the title gets the full width while its row is open.
+- The chevron stays level with the first line of a long title. Before, it moved to the middle.
 - The chevron is its own button, 48px wide, so it is easier to tap. It is the only part of the line that opens or closes the details.
 
 ### Notes

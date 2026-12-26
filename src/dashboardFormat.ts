@@ -201,21 +201,29 @@ export function durationPhrase(status: string, duration: string): string {
   return `Ran for ${duration}`
 }
 
-/** Label and value pairs. A value under a label in `MONO_FACTS` is a path or a branch. */
+/** Label and value pairs. */
 export type Fact = [label: string, value: string]
 
-export const MONO_FACTS = ['Branch', 'Plan file']
+/** What an open row says about its plan, most useful first. */
+export type PlanSummary = {
+  /** "2 of 9 phases", under the phase bar. */
+  phases: string
+  /** "1 of 3 answered". Empty when a finished plan asked nothing. */
+  answers: string
+  /** Quiet lines under it: the agent or the result, then when it started. */
+  lines: string[]
+  /** Where a local plan lives: folder, branch, and file. Empty on the hosted app. */
+  place: string
+}
 
 /**
- * Everything an open row says about its plan, leaving out what the plan does not have. `words` holds
- * the parts each page formats itself. Self-contained: the local dashboard script inlines it.
+ * An open row's summary, leaving out what the plan does not have. `words` holds the parts each page
+ * formats itself. Self-contained: the local dashboard script inlines it.
  */
-export function planFacts(
+export function planSummary(
   plan: {
     status: string
     mode?: string | null
-    phaseDone?: number
-    phaseTotal?: number
     interactionDone?: number
     interactionTotal?: number
     executionActive?: boolean
@@ -225,40 +233,51 @@ export function planFacts(
     git?: { isRepo?: boolean; branch?: string | null } | null
   },
   words: {
-    status: string
+    phases: string
+    /** Questions still waiting on the person. */
+    asking: number
     /** "6d ago", or empty when no agent was ever seen. */
     agentSeen: string
     verdict: string
     started: string
+    /** How long a finished run took, such as "Ran for 2h 5m". */
     duration: string
     /** The published version a hosted row shows, such as "version 2". */
     version?: string
     folder?: string
     file?: string
   },
-): Fact[] {
+): PlanSummary {
   const running = plan.status === 'running'
-  const phases = Number(plan.phaseTotal) || 0
   const asked = Number(plan.interactionTotal) || 0
   const files = Number(plan.filesModified) || 0
   const mode = plan.mode || 'watch'
-  const agent = plan.agentConnected ? 'Connected' : words.agentSeen ? `Last seen ${words.agentSeen}` : 'Not connected'
-  const facts: Fact[] = [
-    ['Status', words.status],
-    ['Phases', phases ? `${Number(plan.phaseDone) || 0} of ${phases}` : 'None'],
-    ['Answers', asked ? `${Number(plan.interactionDone) || 0} of ${asked}` : ''],
-    ['Step', (running && plan.executionActive && plan.executionStep) || ''],
-    ['Agent', running ? agent : ''],
-    ['Review', running ? '' : words.verdict],
-    ['Started', words.started],
-    ['Time', words.duration],
-    ['Mode', mode.charAt(0).toUpperCase() + mode.slice(1) + (words.version ? `, ${words.version}` : '')],
-    ['Folder', words.folder || ''],
-    ['Branch', (plan.git && plan.git.isRepo && plan.git.branch) || ''],
-    ['Plan file', words.file || ''],
-    ['Files changed', files ? String(files) : ''],
-  ]
-  return facts.filter((fact) => fact[1])
+  const join = (parts: Array<string | false | null | undefined>) => parts.filter(Boolean).join(' · ')
+  const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+  // The local service can count a question before it counts answers.
+  const answers = asked
+    ? `${Number(plan.interactionDone) || 0} of ${asked} answered`
+    : words.asking > 0
+      ? `${words.asking} to answer`
+      : running
+        ? 'Nothing to answer'
+        : ''
+  const agent = plan.agentConnected ? 'Agent connected now' : `No agent connected${words.agentSeen ? `, last seen ${words.agentSeen}` : ''}`
+  return {
+    phases: words.phases,
+    answers,
+    lines: [
+      running && plan.executionActive && plan.executionStep ? `Working on: ${plan.executionStep}` : '',
+      running ? agent : join([words.verdict, words.duration]),
+      join([
+        words.started && `Started ${words.started}`,
+        words.version && capital(words.version),
+        mode !== 'watch' && `${capital(mode)} mode`,
+        files > 0 && (files === 1 ? '1 file changed' : `${files} files changed`),
+      ]),
+    ].filter(Boolean),
+    place: join([words.folder, plan.git && plan.git.isRepo && plan.git.branch, words.file]),
+  }
 }
 
 /**

@@ -117,7 +117,17 @@ for (const size of WIDTHS) {
       await toggle(page, 'library').click()
       assert.equal(await cut(), false)
       const body = page.locator('[data-plan="library"] .dash-row-body')
-      assert.match(await body.innerText(), /Answers\s+1 of 3/)
+      assert.match(await body.innerText(), /0 of 6 phases\s+1 of 3 answered/)
+      assert.equal(await body.locator('.dash-phase-bar i').count(), 6)
+      // The chevron and the ring stay level with the title's first line, however far it wraps.
+      const [titleBox, chevronBox, ringBox] = await Promise.all(
+        [title, toggle(page, 'library'), page.locator('[data-plan="library"] .dash-ring')].map((part) => part.boundingBox()),
+      )
+      assert.ok(titleBox && chevronBox && ringBox)
+      if (size.name === 'phone') assert.ok(titleBox.height > 80)
+      for (const box of [chevronBox, ringBox]) assert.ok(Math.abs(box.y + box.height / 2 - (titleBox.y + 22.6)) < 1.5)
+      // It keeps its place at the end of the line, under the other rows' chevrons.
+      assert.equal(chevronBox.x, (await toggle(page, 'recipe').boundingBox())?.x)
       const link = body.getByRole('link', { name: 'Open plan' })
       assert.equal(await link.getAttribute('href'), 'http://127.0.0.1:9477/plans/library/')
       const [openBox, deleteBox] = [await link.boundingBox(), await body.getByRole('button', { name: 'Delete' }).boundingBox()]
@@ -246,7 +256,7 @@ test('a refresh keeps the open row and focus, and a long list shows the rest on 
     Object.assign(rows[3]!, { phaseTotal: 2, phaseDone: 1 })
     const before = polls()
     await page.locator('#refresh').dispatchEvent('click')
-    await page.getByText('1 of 2 phases').waitFor()
+    await page.locator('[data-plan="many-3"] .dash-counts').getByText('1 of 2 phases').waitFor()
     assert.ok(polls() > before)
     assert.equal(await toggle(page, 'many-3').getAttribute('aria-expanded'), 'true')
     assert.equal(await page.evaluate(() => document.activeElement?.className), 'dash-delete')
