@@ -35,7 +35,7 @@ The dashboards are an app screen, not a document. They are one quiet list, so a 
 
 - **Bar.** Tabs (All, Waiting, Working, Finished) with counts, then search and one options button. The options popover holds the status choices and the search options; a blue dot on its button says a choice is on. The period and its numbers sit in the Activity popover in the title bar, not on the page.
 - **Rows.** One line per plan, split by hairlines: a progress ring, the title, the question pill, the phases, and when it was last used. Order is waiting, working, idle, finished, with the newest use first. A title is cut with an ellipsis until its row opens. Below 720px a row keeps the ring, the title, and either the question or the time.
-- **Open row.** A press opens the row in place, one at a time, with the facts and then the actions. Open plan leads. Delete sits at the opposite end as red text, and asks first.
+- **Open row.** The name is a link to the plan. The chevron, a 48px wide button, opens the row in place, one at a time, and stays level with the title's first line when the title wraps. The row opens with a phase bar, one part per phase in the ring's color, with the phase and answer counts under it. Muted lines follow: the agent or the result, then the start and version, then where a local plan lives. The actions come last. Open plan leads. Delete sits at the opposite end as red text, and asks first.
 - **Color.** Blue marks only what needs the person or is live: a waiting question, a connected agent. An idle ring is gray `#71717a` (dark `#949494`), a finished one is a green check `#0a7a38` (dark `#4ade80`), an interrupted one is amber `#8a5300` (dark `#f5c451`). The ring changes shape too, so color never carries the status alone.
 - **Touch.** Every control is at least 44px high, and fields use 16px text so iOS does not zoom.
 
@@ -192,7 +192,7 @@ Flat by default. Hairline border, no shadow, on documentation cards. Level 2 sha
 - **text-input**: canvas fill, hairline border, 8px radius, 36px height. Focus ring is 2px `#0094fc` and appears on `:focus-visible` with no delay.
 - **badge-success**, **badge-new**, **badge-beta** as specified, pill shaped.
 - **view-bar**: Plan and Workflow, in a 44px full pill that floats 8px under the title bar, centered. Canvas at 65% with a 16px background blur, hairline border, level 2 shadow. Each tab is a 36px pill with a 16px icon and its label; the selected one is the black pill. Page content starts below it and scrolls under it. Solid canvas under reduced transparency; hidden in print and behind a maximized diagram.
-- **workflow-canvas**: on the Workflow tab the diagram fills the window under the title bar, edge to edge, with no frame, and the page does not scroll. The view-bar floats over it. The zoom buttons (left) and the small map (right) sit 72px above the bottom, over the corner buttons. The contents are a drawer there at every width.
+- **workflow-canvas**: on the Workflow tab the diagram fills the window under the title bar, edge to edge, with no frame, and the page does not scroll. The view-bar floats over it. The zoom buttons (left) and the small map (right) sit 72px above the bottom, over the corner buttons; in a window under 480px tall the zoom buttons are a row beside Contents. The contents are a drawer there at every width.
 - Tabs: underline segmented tabs or black pill tabs. Settings on the local page is an icon pill in the title bar.
 
 ## Do

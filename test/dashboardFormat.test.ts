@@ -8,9 +8,9 @@ import {
   listPlans,
   outcomeLabel,
   phasesText,
-  planFacts,
   planPlace,
   planReader,
+  planSummary,
   questionsText,
   rangeText,
   ringFraction,
@@ -19,7 +19,7 @@ import {
   summaryFacts,
   usedAgo,
 } from '../src/dashboardFormat.ts'
-import { progressRing } from '../src/dashboardRows.ts'
+import { phaseBar, progressRing } from '../src/dashboardRows.ts'
 import type { PlanRecord } from '../src/processRecord.ts'
 import { renderDashboardPage } from '../src/dashboardPage.ts'
 
@@ -127,30 +127,43 @@ test('the ring fills with the finished phases and changes shape when a run is ov
   assert.match(progressRing('interrupted', 0, 0), /dash-ring-stopped/)
 })
 
-test('an open row lists what its plan has and leaves out the rest', () => {
-  const words = { status: 'Idle', agentSeen: '2h ago', verdict: '', started: 'Dec 19, 8:14 AM', duration: 'Open for 5d 3h' }
-  assert.deepEqual(planFacts({ status: 'running', phaseDone: 2, phaseTotal: 9, interactionTotal: 1 }, { ...words, version: 'version 2' }), [
-    ['Status', 'Idle'],
-    ['Phases', '2 of 9'],
-    ['Answers', '0 of 1'],
-    ['Agent', 'Last seen 2h ago'],
-    ['Started', 'Dec 19, 8:14 AM'],
-    ['Time', 'Open for 5d 3h'],
-    ['Mode', 'Watch, version 2'],
-  ])
-  const local = Object.fromEntries(
-    planFacts(
-      { status: 'executed', mode: 'review', filesModified: 4, git: { isRepo: true, branch: 'main' } },
-      { ...words, status: 'Executed', verdict: 'Approved', folder: 'api', file: 'plans/rate.plan.md' },
-    ),
+test('an open row sums up its plan and leaves out what the plan does not have', () => {
+  const words = { phases: '2 of 9 phases', asking: 0, agentSeen: '2h ago', verdict: '', started: 'Dec 19, 8:14 AM', duration: 'Open for 5d 3h' }
+  assert.deepEqual(planSummary({ status: 'running', interactionTotal: 1 }, { ...words, asking: 1, version: 'version 2' }), {
+    phases: '2 of 9 phases',
+    answers: '0 of 1 answered',
+    lines: ['No agent connected, last seen 2h ago', 'Started Dec 19, 8:14 AM · Version 2'],
+    place: '',
+  })
+  const local = planSummary(
+    { status: 'executed', mode: 'review', filesModified: 4, git: { isRepo: true, branch: 'main' } },
+    { ...words, verdict: 'Approved', duration: 'Ran for 2h 5m', folder: 'api', file: 'plans/rate.plan.md' },
   )
-  assert.equal(local.Phases, 'None')
-  assert.equal(local.Agent, undefined)
-  assert.equal(local.Review, 'Approved')
-  assert.equal(local.Mode, 'Review')
-  assert.deepEqual([local.Folder, local.Branch, local['Plan file'], local['Files changed']], ['api', 'main', 'plans/rate.plan.md', '4'])
-  const live = Object.fromEntries(planFacts({ status: 'running', agentConnected: true, executionActive: true, executionStep: 'Alerts' }, words))
-  assert.deepEqual([live.Agent, live.Step], ['Connected', 'Alerts'])
+  assert.equal(local.answers, '')
+  assert.deepEqual(local.lines, ['Approved · Ran for 2h 5m', 'Started Dec 19, 8:14 AM · Review mode · 4 files changed'])
+  assert.equal(local.place, 'api · main · plans/rate.plan.md')
+  const live = planSummary({ status: 'running', agentConnected: true, executionActive: true, executionStep: 'Alerts' }, words)
+  assert.equal(live.answers, 'Nothing to answer')
+  assert.deepEqual(live.lines.slice(0, 2), ['Working on: Alerts', 'Agent connected now'])
+  // The local service can count a question before any answer count.
+  assert.equal(planSummary({ status: 'running' }, { ...words, asking: 2 }).answers, '2 to answer')
+  assert.equal(planSummary({ status: 'running' }, { ...words, agentSeen: '' }).lines[0], 'No agent connected')
+})
+
+test('the phase bar has a part per phase, in the color of the ring', () => {
+  const parts = (html: string, part: string) => html.split(`data-part="${part}"`).length - 1
+  const working = phaseBar('active', 0, 2, 4, true)
+  assert.deepEqual([working.split('<i').length - 1, parts(working, 'done'), parts(working, 'now')], [4, 2, 1])
+  assert.match(working, /data-tone="on"/)
+  assert.match(phaseBar('idle', 1, 0, 4, false), /data-tone="on"/)
+  // Without an agent nothing is being worked on.
+  assert.equal(parts(phaseBar('idle', 0, 2, 4, true), 'now'), 0)
+  assert.match(phaseBar('idle', 0, 2, 4, false), /data-tone="idle"/)
+  assert.match(phaseBar('executed', 0, 4, 4, false), /data-tone="done"/)
+  assert.equal(phaseBar('idle', 0, 0, 0, false), '')
+  const many = phaseBar('idle', 0, 10, 40, false)
+  assert.equal(many.split('<i').length - 1, 2)
+  assert.match(many, /flex-grow:10.*flex-grow:30/)
 })
 
 test('the activity numbers leave out files and folders on the hosted app', () => {
@@ -163,7 +176,7 @@ test('the activity numbers leave out files and folders on the hosted app', () =>
 
 test('the local dashboard inlines the shared row helpers', () => {
   const html = renderDashboardPage()
-  for (const name of ['openQuestions', 'planActivity', 'lastUsedAt', 'listPlans', 'planFacts', 'planPlace', 'progressRing', 'summaryFacts', 'rangeText']) {
+  for (const name of ['openQuestions', 'planActivity', 'lastUsedAt', 'listPlans', 'planSummary', 'phaseBar', 'planPlace', 'progressRing', 'summaryFacts', 'rangeText']) {
     assert.match(html, new RegExp(`const ${name} = \\((async )?function`), name)
   }
 })

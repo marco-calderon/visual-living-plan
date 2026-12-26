@@ -125,6 +125,8 @@ function setTocOpen(open: boolean): void {
   }
   if (toggle) toggle.setAttribute('aria-expanded', open && !docked ? 'true' : 'false')
   if (backdrop instanceof HTMLElement) backdrop.hidden = docked || !open
+  if (open && !docked) nav.focus()
+  else if (!open && !docked && toggle instanceof HTMLElement && nav.contains(document.activeElement)) toggle.focus()
 }
 
 function syncTocDock(): void {
@@ -421,6 +423,10 @@ export function bindPlanChrome(): void {
       return
     }
     followTocLink(tocLink)
+  })
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || document.getElementById('plan-toc')?.dataset.open !== 'true') return
+    setTocOpen(false)
   })
   // Capture, so a plan link is handled before the router or the browser follows it.
   document.addEventListener('click', onJumpClick, true)

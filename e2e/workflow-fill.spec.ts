@@ -1,4 +1,6 @@
+import type { ChildProcess } from 'node:child_process'
 import { devices, expect, test, type Locator } from '@playwright/test'
+import { startPlanServer, stopPlanServer } from './fixtures/ownServer.ts'
 
 const phone = devices['iPhone 13'].viewport
 const sizes = [
@@ -92,4 +94,34 @@ test('the diagram follows the window, and the contents dock again on the Plan ta
   await expect(page.getByRole('tab', { name: 'Plan', exact: true })).toHaveAttribute('aria-selected', 'true')
   await expect(contents).not.toHaveAttribute('inert')
   await expect(contents).toBeInViewport()
+})
+
+test.describe('a tall workflow', () => {
+  let server: ChildProcess
+  test.beforeAll(async () => {
+    server = await startPlanServer(9497, 'watch', 'e2e/fixtures/tall-workflow.plan.md')
+  })
+  test.afterAll(() => stopPlanServer(server))
+
+  for (const viewport of [{ width: 844, height: 390 }, { width: 750, height: 342 }, { width: 390, height: 664 }]) {
+    test(`stays clear of the floating bar at ${viewport.width}x${viewport.height}, on opening and on Fit View`, async ({ page }) => {
+      await page.setViewportSize(viewport)
+      await page.goto('http://127.0.0.1:9497/')
+      await page.getByRole('tab', { name: 'Workflow' }).click()
+      const steps = page.locator('.execution-canvas .react-flow__node')
+      await expect(steps).toHaveCount(14)
+      const clear = async () => {
+        const bar = await page.locator('.view-bar').boundingBox()
+        const boxes = await steps.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON() as DOMRect))
+        return boxes.every((step) => step.top >= (bar?.y ?? 0) + (bar?.height ?? 0) && step.bottom <= viewport.height)
+      }
+      await expect.poll(clear).toBe(true)
+
+      const zoomIn = page.getByRole('button', { name: 'Zoom In' })
+      for (let press = 0; press < 5; press += 1) await zoomIn.click()
+      await expect.poll(clear).toBe(false)
+      await page.getByRole('button', { name: 'Fit View' }).click()
+      await expect.poll(clear).toBe(true)
+    })
+  }
 })

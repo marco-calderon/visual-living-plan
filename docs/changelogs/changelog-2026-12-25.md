@@ -1,6 +1,6 @@
 # Changelog — 2026-12-25
 
-## 2.44.0
+## 2.45.0
 
 **PR:** [#232](https://github.com/marco-calderon/visual-living-plan/pull/232)
 
@@ -14,11 +14,33 @@ The workflow diagram now fills the window under the title bar, on phones and des
 
 - On the Workflow tab the diagram reaches the window's edges, and the page no longer scrolls behind it. The Plan and Workflow switch floats over it, and the first view keeps the steps clear of the switch.
 - The contents list opens from its button at the bottom left while the diagram is showing, at every window width. On the Plan tab it stays beside the plan as before.
-- The zoom buttons and the small map sit above the page's corner buttons.
+- The zoom buttons and the small map sit clear of the page's corner buttons.
+- On a hosted plan, Escape closes the open contents list, and the keyboard focus moves into the list and back to its button, as on the local page.
 
 ### Notes
 
 No registry restart is needed.
+
+## 2.44.0
+
+**PR:** [#231](https://github.com/marco-calderon/visual-living-plan/pull/231)
+
+**Bump:** minor
+
+### Summary
+
+On the dashboard, a plan's name now opens the plan, the chevron opens the row's details, and the details are a short summary instead of a list of labels.
+
+### Improvements
+
+- Press a plan's name to go straight to the plan. Before, any press on the line only opened its details.
+- An open row shows a bar with a part for each phase, then how many phases are done and questions answered. The agent, the start time and the version follow in quiet text. On a phone the open title also takes the place of the question count, which the summary repeats.
+- The chevron stays level with the first line of a long title. Before, it moved to the middle.
+- The chevron is its own button, 48px wide, so it is easier to tap. It is the only part of the line that opens or closes the details.
+
+### Notes
+
+A finished plan has no page to open, so its name stays plain text. No registry restart is needed.
 
 ## 2.43.3
 

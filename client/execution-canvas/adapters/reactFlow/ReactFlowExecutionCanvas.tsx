@@ -44,6 +44,10 @@ const FIT_ALL = {
   maxZoom: 1.15,
 } satisfies FitViewOptions
 
+/** The canvas height that FIT_ALL keeps free, above and below the graph. */
+const FIT_ALL_MARGIN_Y = 2 * 88
+const MIN_ZOOM = 0.05
+
 function useResolvedTheme(): { mode: 'light' | 'dark'; accent: string } {
   const [state, setState] = useState(() => ({
     mode: (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light') as 'light' | 'dark',
@@ -186,7 +190,7 @@ function pendingWorkflowFocus(): string | null {
 }
 
 function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: ExecutionCanvasProps) {
-  const { fitView, flowToScreenPosition, getViewport, setCenter } = useReactFlow()
+  const { fitView, flowToScreenPosition, getNodesBounds, getViewport, setCenter } = useReactFlow()
   const theme = useResolvedTheme()
   const edgeColors = useMemo<EdgeColors>(
     () => ({
@@ -293,8 +297,12 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
       return
     }
     if (userMoved.current) return
-    void fitView({ ...FIT_ALL, duration: reduce ? 0 : 200 })
-  }, [fitView, focusStep])
+    // A long row may pass the sides and stay legible. A tall graph zooms out further, or its top goes under the bar.
+    const graphHeight = getNodesBounds(nodesRef.current).height
+    const zoomForHeight = graphHeight > 0 ? (host.clientHeight - FIT_ALL_MARGIN_Y) / graphHeight : FIT_ALL.minZoom
+    const minZoom = Math.max(MIN_ZOOM, Math.min(FIT_ALL.minZoom, zoomForHeight))
+    void fitView({ ...FIT_ALL, minZoom, duration: reduce ? 0 : 200 })
+  }, [fitView, focusStep, getNodesBounds])
 
   useEffect(() => {
     const shape = shapeKey(model)
@@ -412,7 +420,7 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
       elementsSelectable
       panOnDrag
       zoomOnScroll
-      minZoom={0.2}
+      minZoom={MIN_ZOOM}
       maxZoom={1.5}
       colorMode={theme.mode}
       fitView={chosenViewport === null}
@@ -440,6 +448,7 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
         onFitView={() => {
           userMoved.current = false
           chosenViewport = null
+          fit()
         }}
       />
       <MiniMap

@@ -248,8 +248,27 @@ button.rf-step-ref:hover {
 }
 
 /* A review bar at the bottom lifts the Contents button, so the zoom buttons go higher too. */
-body.has-review-bar .execution-canvas .react-flow__controls {
+body.has-review-bar .execution-canvas .react-flow__panel.bottom.react-flow__controls {
   margin-bottom: 144px;
+}
+
+/* On a phone held sideways the steps sit just above the bottom, so the zoom buttons go beside Contents and the map lower. */
+@media (max-height: 480px) {
+  .execution-canvas .react-flow__controls {
+    flex-direction: row;
+  }
+
+  .execution-canvas .react-flow__panel.bottom.react-flow__controls {
+    margin: 0 0 22px 68px;
+  }
+
+  body.has-review-bar .execution-canvas .react-flow__panel.bottom.react-flow__controls {
+    margin-bottom: 94px;
+  }
+
+  .execution-canvas .react-flow__panel.bottom.react-flow__minimap {
+    margin-bottom: 56px;
+  }
 }
 
 .react-flow__controls {
@@ -263,6 +282,16 @@ body.has-review-bar .execution-canvas .react-flow__controls {
   background: var(--panel-strong);
   border-bottom-color: var(--line);
   fill: var(--ink);
+}
+
+@media (max-height: 480px) {
+  .react-flow__controls button {
+    border-bottom: 0;
+  }
+
+  .react-flow__controls button:not(:last-child) {
+    border-right: 1px solid var(--line);
+  }
 }
 
 .react-flow__controls button:hover {

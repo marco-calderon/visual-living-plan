@@ -100,3 +100,23 @@ test('the Workflow tab opens at its top, and the Plan tab opens where the reader
   assert.equal(await scrollY(), 700)
   await page.close()
 })
+
+test('the contents drawer takes the focus, and Escape closes it and gives the focus back', async () => {
+  await open()
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      '<button data-toc-toggle aria-expanded="false">Contents</button><nav id="plan-toc" tabindex="-1" inert><a href="#plan-design" data-toc="section" data-toc-target="design">Design</a></nav>',
+    )
+  })
+  const drawer = () =>
+    page.evaluate(() => {
+      const nav = document.getElementById('plan-toc')
+      return { open: nav?.dataset.open, inert: nav?.hasAttribute('inert'), focus: document.activeElement?.id || document.activeElement?.textContent }
+    })
+  await page.click('[data-toc-toggle]')
+  assert.deepEqual(await drawer(), { open: 'true', inert: false, focus: 'plan-toc' })
+  await page.keyboard.press('Escape')
+  assert.deepEqual(await drawer(), { open: 'false', inert: true, focus: 'Contents' })
+  await page.close()
+})
