@@ -91,7 +91,9 @@ export function placePopover(button: Element, popover: HTMLElement, fixed: boole
 
 /**
  * A press outside an open popover or menu closes it. When that press lands on a row it must not
- * open the row's plan as well. Returns a function that removes the listeners.
+ * open the plan, or expand or collapse the row, as well: its click is marked `defaultPrevented`,
+ * which `rowClicks` reads. Delete and a menu's own button still act. Returns a function that
+ * removes the listeners.
  */
 export function keepDismissOffRows(): () => void {
   let dismissing = false
@@ -102,13 +104,58 @@ export function keepDismissOffRows(): () => void {
     // A click from the keyboard has no press before it, and a detail of 0.
     if (!dismissing || event.detail === 0) return
     dismissing = false
-    if (event.target instanceof Element && event.target.closest('a.dash-row-title')) event.preventDefault()
+    if (!(event.target instanceof Element) || !event.target.closest('.dash-row')) return
+    if (!event.target.closest('.dash-delete, [aria-haspopup]')) event.preventDefault()
   }
   document.addEventListener('pointerdown', onPress, true)
   document.addEventListener('click', onClick, true)
   return () => {
     document.removeEventListener('pointerdown', onPress, true)
     document.removeEventListener('click', onClick, true)
+  }
+}
+
+/**
+ * Expands or collapses a row on a click anywhere but its links and action buttons. The chevron is
+ * one of those places, so the keyboard comes through here too. A click that ends a text selection
+ * in the expanded area does nothing, and with a mouse a click on that text waits a moment, since it
+ * may be the first half of a double-click that selects a word.
+ */
+export function rowClicks(): (event: MouseEvent, row: Element, toggle: () => void) => void {
+  let waiting: ReturnType<typeof setTimeout> | undefined
+  function onSecondPress(event: MouseEvent) {
+    if (event.detail > 1) clearTimeout(waiting)
+  }
+  return (event, row, toggle) => {
+    const target = event.target
+    // React also sends clicks from a row's menus and dialogs, which are elsewhere in the page.
+    if (event.defaultPrevented || !(target instanceof Element) || !row.contains(target)) return
+    clearTimeout(waiting)
+    if (!target.closest('.dash-chevron')) {
+      if (target.closest('a, button')) return
+      const body = row.querySelector('.dash-row-body')
+      const selection = window.getSelection()
+      // The line itself cannot be selected, so a click there never ends a selection.
+      if (body && selection && !selection.isCollapsed && !target.closest('.dash-row-head') && selection.containsNode(body, true)) return
+      if (target.closest('.dash-summary p') && event.detail === 1 && window.matchMedia('(pointer: fine)').matches) {
+        document.addEventListener('mousedown', onSecondPress, { capture: true, once: true })
+        waiting = setTimeout(toggle, 300)
+        return
+      }
+    }
+    toggle()
+  }
+}
+
+/**
+ * Resolves once no row in the list grows or shrinks. A read that answers while one does is shown
+ * after it: new or reordered elements would cut the movement short.
+ */
+export async function rowsStill(list: Element): Promise<void> {
+  for (;;) {
+    const moving = Array.from(list.querySelectorAll('.dash-row-fold')).flatMap((fold) => fold.getAnimations())
+    if (moving.length === 0) return
+    await Promise.allSettled(moving.map((animation) => animation.finished))
   }
 }
 
@@ -206,7 +253,7 @@ export function dashboardRowsCss(): string {
     .dash-tab:focus-visible,
     .dash-icon-btn:focus-visible,
     .dash-delete:focus-visible,
-    .dash-row-title:focus-visible,
+    .dash-row-title:has(a:focus-visible),
     .dash-chevron:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     /* Scrolling tabs clip an outline outside the pill. */
     .dash-tab:focus-visible { outline-offset: -2px; }
@@ -277,7 +324,7 @@ export function dashboardRowsCss(): string {
 
     .dash-notice { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-xs); margin: 0 0 var(--space-sm); color: var(--muted); font-size: 14px; line-height: 1.5; }
 
-    /* The list. One line per plan. A click on the row opens the plan. The chevron opens the row's facts and actions under it. */
+    /* The list. One line per plan. The title opens the plan. A click anywhere else on the row, or its chevron, opens the row's facts and actions under it. */
     .dash-list-head,
     .dash-row-head {
       display: grid;
@@ -293,13 +340,15 @@ export function dashboardRowsCss(): string {
       font-weight: 600;
     }
     .dash-rows { margin: 0; padding: 0; list-style: none; }
-    .dash-row { position: relative; border-bottom: 1px solid var(--line); }
+    .dash-row { border-bottom: 1px solid var(--line); cursor: pointer; -webkit-tap-highlight-color: transparent; }
     .dash-row-head {
       box-sizing: border-box;
       align-items: start;
       min-height: 52px;
       padding: 3px 0;
       color: var(--ink);
+      -webkit-user-select: none;
+      user-select: none;
     }
     /* Everything on the line is as tall as the title's first line, so it stays level with that line
        when a long title wraps. */
@@ -312,26 +361,38 @@ export function dashboardRowsCss(): string {
     .dash-ring-done { stroke: var(--dash-done); }
     .dash-ring-stopped { stroke: var(--dash-stopped); }
     .dash-ring-dot { fill: var(--dash-on); }
+    /* A row grows and shrinks in two places, both a grid track from 0fr to 1fr: the title's lines
+       after its first, and the expanded area. data-open is empty while the row is open and "closing"
+       until it has shrunk, so the open layout and its contents stay to the end. */
+    .dash-row-name,
+    .dash-row-fold { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 200ms var(--ease-out); }
+    .dash-row[data-open=""] :is(.dash-row-name, .dash-row-fold) { grid-template-rows: 1fr; }
+    .dash-row-fold { grid-template-columns: minmax(0, 1fr); }
+    /* Clips only downward, so the bin's tap area may still pass the side. */
+    .dash-row-clip { min-height: 0; overflow-y: clip; opacity: 0; transition: opacity 200ms var(--ease-out); }
+    .dash-row[data-open=""] .dash-row-clip { opacity: 1; }
+    /* The first line is padding here and a negative margin on the title, so the track holds only the other lines. */
+    .dash-row-name { --title-line: 23px; min-width: 0; grid-template-columns: minmax(0, 1fr); padding: calc(11px + var(--title-line)) 0 11px; }
     .dash-row-title {
-      min-width: 0;
-      padding: 11px 0;
-      overflow: hidden;
-      border-radius: 8px;
+      justify-self: start;
+      max-width: 100%;
+      min-height: 0;
+      margin-top: calc(-1 * var(--title-line));
+      overflow-x: clip;
+      border-radius: 4px;
       color: inherit;
       font-size: 16px;
       font-weight: 500;
-      line-height: 1.45;
-      text-decoration: none;
+      line-height: var(--title-line);
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    /* The name's link covers the whole row, open or not. The chevron and the actions sit above it. */
-    a.dash-row-title::after { content: ""; position: absolute; inset: 0; }
-    .dash-chevron,
-    .dash-row-actions > :is(a, button, span) { position: relative; z-index: 1; }
-    a.dash-row-title:hover { text-decoration: underline; text-underline-offset: 3px; }
+    /* The link is only as wide as its text. On a closed row it is as tall as the line. */
+    .dash-row-title a { padding: 13px 0; color: inherit; text-decoration: none; outline: none; }
+    .dash-row[data-open] .dash-row-title a { padding: 0; }
+    .dash-row-title a:hover { text-decoration: underline; text-underline-offset: 3px; }
     .dash-row[data-asking] .dash-row-title { font-weight: 600; }
-    .dash-row[data-open] .dash-row-title { white-space: normal; overflow-wrap: anywhere; }
+    .dash-row[data-open] .dash-row-title { overflow-y: clip; white-space: normal; overflow-wrap: anywhere; }
     .dash-ask {
       display: inline-flex;
       align-items: center;
@@ -362,7 +423,7 @@ export function dashboardRowsCss(): string {
       -webkit-tap-highlight-color: transparent;
     }
     .dash-chevron:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
-    .dash-chevron svg { display: block; width: 18px; height: 18px; transition: transform 150ms var(--ease-out); }
+    .dash-chevron svg { display: block; width: 18px; height: 18px; transition: transform 200ms var(--ease-out); }
     .dash-chevron[aria-expanded="true"] svg { transform: rotate(180deg); }
     .dash-row-body { display: grid; grid-template-columns: minmax(0, 560px); gap: var(--space-md); padding: 4px 0 20px 36px; }
     .dash-summary { display: grid; gap: var(--space-xs); font-size: 14px; line-height: 1.5; font-variant-numeric: tabular-nums; }
@@ -381,7 +442,7 @@ export function dashboardRowsCss(): string {
     .dash-phase-bar[data-tone="stopped"] { --bar-tone: var(--dash-stopped); }
     .dash-phase-bar i[data-part="done"] { background: var(--bar-tone); }
     .dash-phase-bar i[data-part="now"] { background: color-mix(in srgb, var(--bar-tone) 50%, transparent); }
-    .dash-row-body[hidden], .dash-list[hidden] { display: none; }
+    .dash-list[hidden] { display: none; }
     .dash-row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-xs); }
     /* Icons only: each button's name is its label for screen readers and its tooltip. */
     .dash-row-actions .plan-btn { width: 44px; height: 44px; padding: 0; }
@@ -433,7 +494,7 @@ export function dashboardRowsCss(): string {
       .dash-running-word { display: none; }
     }
     @media (prefers-reduced-motion: reduce) {
-      .dash-chevron svg { transition: none; }
+      .dash-chevron svg, .dash-row-name, .dash-row-fold, .dash-row-clip { transition: none; }
       .dash-icon-btn[aria-busy="true"] svg { animation-duration: 1.6s; }
     }
   `
