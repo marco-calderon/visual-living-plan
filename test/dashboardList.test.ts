@@ -201,8 +201,8 @@ for (const size of WIDTHS) {
     const { page } = await open(size)
     try {
       await page.route('**/plans/bike/', (route) => route.fulfill({ contentType: 'text/html', body: 'Bike plan' }))
-      const popover = page.locator('#dash-activity')
-      await page.getByRole('button', { name: 'Activity numbers' }).click()
+      const popover = page.locator('#dash-options')
+      await page.getByRole('button', { name: 'Filter and search options' }).click()
       assert.equal(await popover.isVisible(), true)
       // The row's left end is clear of the popover at both widths.
       const row = await page.locator('[data-plan="bike"]').boundingBox()
