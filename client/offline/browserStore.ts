@@ -69,14 +69,23 @@ type QueuedMutation = {
   baseRevision?: number
 }
 
-export async function openBrowserStore(): Promise<OfflineHandle> {
-  const database = await openBrowserWASQLiteOPFSDatabase({ databaseName: 'living-plan.sqlite' })
+const NOT_KEPT = 'Could not send this change, and it is not saved on this device. Try again.'
+
+/**
+ * Opens the device store of this page. Aborting `signal` closes it: it stops sending, writing and
+ * painting, and leaves the outbox to the next store. `returning` is for a page that came back.
+ */
+export async function openBrowserStore(signal: AbortSignal, returning = false): Promise<OfflineHandle> {
+  const database = await openBrowserWASQLiteOPFSDatabase({ databaseName: 'living-plan.sqlite', signal })
+  signal.throwIfAborted()
   const coordinator = new BrowserCollectionCoordinator({ dbName: 'living-plan' })
   const persistence = createBrowserWASQLitePersistence({ database, coordinator })
   const listeners = new Set<() => void>()
   let failed = 0
   let reachable = navigator.onLine
   const results = new Map<string, unknown>()
+  /** Writes made while another tab sends the outbox. They go out at once and are not kept for later. */
+  const unkept = new Set<string>()
   const writers: {
     plans: RowWriter<PlanRow>
     comments: RowWriter<CommentRow>
@@ -137,22 +146,33 @@ export async function openBrowserStore(): Promise<OfflineHandle> {
     mutationFns: {
       submit: async ({ transaction, idempotencyKey }) => {
         const meta = transaction.metadata as QueuedMutation
-        const result = await sendMutation(meta, idempotencyKey)
+        const result = await sendMutation(meta, idempotencyKey, !unkept.has(idempotencyKey)).finally(async () => {
+          // The next store sends this row. Settling it here too would change the outbox under that store.
+          if (signal.aborted && !unkept.has(idempotencyKey)) await new Promise<never>(() => undefined)
+        })
         results.set(idempotencyKey, result)
         return result
       },
     },
     shouldRetry: (error) => (error instanceof NonRetriableError ? false : undefined),
     // Without Web Locks, TanStack picks its own fallback.
-    ...(navigator.locks ? { leaderElection: createOutboxLeader(navigator.locks, window) } : {}),
+    ...(navigator.locks ? { leaderElection: createOutboxLeader(navigator.locks, window, returning) } : {}),
+  })
+
+  signal.addEventListener('abort', () => {
+    executor.dispose()
+    coordinator.dispose()
+    // The database closes itself on `pagehide`, which can cut this short.
+    void Promise.resolve(database.close?.()).catch(() => undefined)
   })
 
   function notify(): void {
+    if (signal.aborted) return
     paintOfflineStatus(handle, executor.getPendingCount(), failed, !reachable)
     for (const listener of listeners) listener()
   }
 
-  async function sendMutation(meta: QueuedMutation, idempotencyKey: string): Promise<unknown> {
+  async function sendMutation(meta: QueuedMutation, idempotencyKey: string, kept: boolean): Promise<unknown> {
     const plan = latestPlan(meta.planId)
     if (meta.kind === 'comment') {
       const partId = String((meta.body as { partId?: unknown } | null)?.partId ?? '')
@@ -176,7 +196,9 @@ export async function openBrowserStore(): Promise<OfflineHandle> {
       }
       if (response.status === 401) {
         reachable = true
-        await waitUntilAuthed(meta.basePath)
+        if (!kept) throw new NonRetriableError('Sign in again, then send this change once more.')
+        await waitUntilAuthed(meta.basePath, signal)
+        signal.throwIfAborted()
         continue
       }
       if (response.status === 409) {
@@ -197,15 +219,27 @@ export async function openBrowserStore(): Promise<OfflineHandle> {
     }
   }
 
+  /** Resolves once the outbox holds the write. Never resolves for a write that settled first. */
+  async function waitUntilStored(idempotencyKey: string, settled: () => boolean): Promise<void> {
+    while (!settled()) {
+      const rows = await executor.peekOutbox().catch(() => [])
+      if (rows.some((row) => row.idempotencyKey === idempotencyKey)) return
+      await wait(20)
+      // The next store owns the outbox now, and may have sent and removed the row already.
+      if (signal.aborted && !settled()) return
+    }
+    await new Promise<never>(() => undefined)
+  }
+
   /** Send one write without the outbox. It is not kept for later if it fails. */
   async function sendNow(meta: QueuedMutation, idempotencyKey: string): Promise<PlanPostResult> {
     try {
-      const body = await sendMutation(meta, idempotencyKey)
+      const body = await sendMutation(meta, idempotencyKey, false)
       notify()
       return { ok: true, status: 200, body, text: '' }
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Could not send'
-      return { ok: false, status: error instanceof NonRetriableError ? 409 : 0, body: null, text: message }
+      const refused = error instanceof NonRetriableError
+      return { ok: false, status: refused ? 409 : 0, body: null, text: refused ? error.message : NOT_KEPT }
     }
   }
 
@@ -217,7 +251,7 @@ export async function openBrowserStore(): Promise<OfflineHandle> {
     try {
       const response = await fetch(`${context.basePath}/api/snapshot`, { cache: 'no-store' })
       if (response.status === 401) {
-        await waitUntilAuthed(context.basePath)
+        await waitUntilAuthed(context.basePath, signal)
         return
       }
       if (!response.ok) return
@@ -400,6 +434,10 @@ export async function openBrowserStore(): Promise<OfflineHandle> {
       const write = optimisticWrite(plans, comments, context.id, kind, body, idempotencyKey, path)
       // Nothing on this device to change, so the outbox would drop it unsent. Send it now instead.
       if (!write) return sendNow(metadata, idempotencyKey)
+      // Until it has started, the executor counts as not leading and would not keep the write.
+      if (!executor.isOfflineEnabled) await Promise.race([executor.waitForInit().catch(() => undefined), wait(2500)])
+      const kept = executor.isOfflineEnabled
+      if (!kept) unkept.add(idempotencyKey)
       // autoCommit stays off: mutate() would commit, and the commit() below would then throw.
       const transaction = executor.createOfflineTransaction({
         mutationFnName: 'submit',
@@ -407,24 +445,45 @@ export async function openBrowserStore(): Promise<OfflineHandle> {
         idempotencyKey,
         metadata,
       })
-      transaction.mutate(write)
+      try {
+        transaction.mutate(write)
+      } catch {
+        // The device copy cannot take the change, for example after its database failed.
+        return sendNow(metadata, idempotencyKey)
+      }
+      let done = false
       const settled = transaction
         .commit()
         .then(() => ({ ok: true as const, status: 200, body: results.get(idempotencyKey) ?? null, text: '' }))
         .catch((error: unknown) => {
           failed += 1
           notify()
-          const message = error instanceof Error ? error.message : 'Could not send'
+          const message = error instanceof NonRetriableError ? error.message : NOT_KEPT
           return { ok: false as const, status: 409, body: null, text: message }
         })
-      if (!navigator.onLine) {
+        .finally(() => {
+          done = true
+          unkept.delete(idempotencyKey)
+        })
+      const offline = !navigator.onLine
+      if (offline) {
         reachable = false
         notify()
-        return { ok: true, status: 202, body: optimisticBody(kind, body, idempotencyKey), text: '', queued: true }
       }
+      // Another tab leads, so only the answer tells whether this change went out.
+      if (!kept) return settled
+      // Queued means the outbox holds it. Online, look only once the answer is late: reading the
+      // outbox right away would hold up the write that has to land there before it is sent.
+      const stored = (offline ? Promise.resolve() : wait(2500)).then(() => waitUntilStored(idempotencyKey, () => done))
       return Promise.race([
         settled,
-        wait(2500).then(() => ({ ok: true as const, status: 202, body: optimisticBody(kind, body, idempotencyKey), text: '', queued: true })),
+        stored.then(() => ({
+          ok: true as const,
+          status: 202,
+          body: optimisticBody(kind, body, idempotencyKey),
+          text: '',
+          queued: true,
+        })),
       ])
     },
     rememberCatalog: (rows) => {
@@ -569,6 +628,7 @@ export async function openBrowserStore(): Promise<OfflineHandle> {
   }
 
   await Promise.all([plans.preload(), comments.preload(), catalog.preload(), settings.preload(), account.preload(), dashboards.preload(), versions.preload()].map((job) => job.catch(() => undefined)))
+  signal.throwIfAborted()
   handle.hydrated = true
   seedFromDocument()
   void refreshPlan()
@@ -577,20 +637,21 @@ export async function openBrowserStore(): Promise<OfflineHandle> {
   window.addEventListener('offline', () => {
     reachable = false
     notify()
-  })
+  }, { signal })
   window.addEventListener('online', () => {
     reachable = true
     void refreshPlan()
     void flushSettings()
     void loadCatalog()
     notify()
-  })
+  }, { signal })
   navigator.serviceWorker?.addEventListener('controllerchange', () => {
     void loadCatalog()
-  })
-  window.setInterval(() => {
+  }, { signal })
+  const refresh = window.setInterval(() => {
     if (navigator.onLine && document.visibilityState !== 'hidden') void loadCatalog()
   }, 60_000)
+  signal.addEventListener('abort', () => window.clearInterval(refresh))
   comments.subscribeChanges(() => notify())
   versions.subscribeChanges(() => notify())
   plans.subscribeChanges(() => notify())
@@ -719,8 +780,8 @@ function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-async function waitUntilAuthed(basePath: string): Promise<void> {
-  for (;;) {
+async function waitUntilAuthed(basePath: string, signal: AbortSignal): Promise<void> {
+  while (!signal.aborted) {
     if (!navigator.onLine) {
       await new Promise<void>((resolve) => window.addEventListener('online', () => resolve(), { once: true }))
     }

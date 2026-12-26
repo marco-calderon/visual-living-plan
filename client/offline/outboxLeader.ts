@@ -15,8 +15,15 @@ type OutboxPage = Pick<Window, 'addEventListener' | 'removeEventListener'> & {
  * TanStack's `WebLocksLeader` does not handle that request, so coming back was an unhandled
  * DOMException, and the page still counted itself as leader without the lock. Here a lost lock ends
  * the leadership and the page queues for it again, behind any tab that took it meanwhile.
+ *
+ * `queueWhenTaken` is for a page that came back: its store is new, and it takes its turn after a tab
+ * that leads now.
  */
-export function createOutboxLeader(locks: Pick<LockManager, 'request'>, page: OutboxPage): LeaderElection & { dispose: () => void } {
+export function createOutboxLeader(
+  locks: Pick<LockManager, 'request'>,
+  page: OutboxPage,
+  queueWhenTaken = false,
+): LeaderElection & { dispose: () => void } {
   const listeners = new Set<(isLeader: boolean) => void>()
   let leader = false
   /** The request that holds the lock or waits for it. Aborting it gives up either. */
@@ -39,8 +46,10 @@ export function createOutboxLeader(locks: Pick<LockManager, 'request'>, page: Ou
       locks
         .request(OUTBOX_LOCK, options, (lock) => {
           if (!lock || current !== mine) {
-            if (current === mine) current = null
+            const taken = current === mine
+            if (taken) current = null
             resolve(false)
+            if (taken && queueWhenTaken) void request(true)
             return undefined
           }
           const held = new Promise<void>((done) => {

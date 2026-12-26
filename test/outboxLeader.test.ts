@@ -144,3 +144,18 @@ test('a refused request is not repeated until the page is shown', async () => {
   await settle()
   assert.equal(requests, 2)
 })
+
+test('a new leader on a page that came back takes its turn after the tab that leads', async () => {
+  const shared = sharedLock()
+  const other = createOutboxLeader(shared.forPage().locks, fakePage())
+  await other.requestLeadership()
+  const plain = createOutboxLeader(shared.forPage().locks, fakePage())
+  const back = createOutboxLeader(shared.forPage().locks, fakePage(), true)
+  assert.equal(await plain.requestLeadership(), false)
+  assert.equal(await back.requestLeadership(), false)
+
+  other.releaseLeadership()
+  await settle()
+  assert.equal(plain.isLeader(), false)
+  assert.equal(back.isLeader(), true)
+})

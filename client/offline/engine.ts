@@ -10,6 +10,7 @@ import {
   type UserMutationKind,
   type VersionRow,
 } from '../../src/offlineSync.ts'
+import { openLastingStore } from './lastingStore.ts'
 
 export type PlanPostResult = {
   ok: boolean
@@ -114,15 +115,24 @@ async function boot(win: OfflineWindow): Promise<OfflineHandle | null> {
     win.__livingPlanOffline = { available: false }
     return null
   }
-  try {
-    const store = await import('./browserStore.ts')
-    const handle = await store.openBrowserStore()
-    win.__livingPlanOffline = handle
-    return handle
-  } catch {
-    win.__livingPlanOffline = { available: false }
-    return null
+  const handle = await openLastingStore(
+    async (signal, returning) => (await import('./browserStore.ts')).openBrowserStore(signal, returning),
+    ({ path, body }) => postDirect(path, body),
+  )
+  win.__livingPlanOffline = handle ?? { available: false }
+  if (!handle) bootOnReturn(win)
+  return handle
+}
+
+/** Leaving a page cancels its script loads before `pagehide`, which looks like a store that cannot open. */
+function bootOnReturn(win: OfflineWindow): void {
+  const returned = (event: PageTransitionEvent) => {
+    if (!event.persisted) return
+    window.removeEventListener('pageshow', returned)
+    delete win.__livingPlanOffline
+    win.__livingPlanOfflinePromise = boot(win)
   }
+  window.addEventListener('pageshow', returned)
 }
 
 async function postDirect(path: string, body: unknown): Promise<PlanPostResult> {
