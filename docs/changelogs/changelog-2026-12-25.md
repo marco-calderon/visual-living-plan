@@ -2,7 +2,7 @@
 
 ## 2.47.0
 
-**PR:** #PRNUM
+**PR:** [#234](https://github.com/marco-calderon/visual-living-plan/pull/234)
 
 **Bump:** minor
 
