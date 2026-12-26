@@ -268,6 +268,7 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
   const placedKey = useRef('')
   /** The new places are set but not rendered yet, so `nodesRef` still has the old ones. */
   const placing = useRef(false)
+  const [placements, setPlacements] = useState(0)
   const shapeRef = useRef<string | null>(null)
   // Once the person zooms or pans, updates stop fitting the whole graph. Fit view hands control back.
   const userMoved = useRef(chosenView !== null)
@@ -451,7 +452,7 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
       zoom: getViewport().zoom,
       duration: reduce ? 0 : 300,
     })
-  }, [activeId, measureKey, nodes, flowToScreenPosition, getViewport, setCenter])
+  }, [activeId, measureKey, placements, flowToScreenPosition, getViewport, setCenter])
 
   // Card height follows the label, so the first positions are an estimate.
   // Once React Flow measures the cards, ELK runs again and the edge router
@@ -462,7 +463,10 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
     }
     const key = `${direction}|${measureKey}|${edgeKey}`
     if (placedKey.current === key) {
-      placing.current = false
+      if (placing.current) {
+        placing.current = false
+        setPlacements((count) => count + 1)
+      }
       return
     }
     placedKey.current = key
@@ -573,6 +577,8 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
           userMoved.current = false
           keptStep.current = undefined
           chosenView = null
+          // The running step is in this view. Later updates do not go to it again.
+          followed.current = activeId
           framing.current = 'whole'
           // The step a jump asked for is behind the reader now. Without this, fit() goes back to it.
           ;(window as WorkflowFocusWindow).livingPlanPendingWorkflowFocus = null

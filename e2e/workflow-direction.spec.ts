@@ -228,6 +228,33 @@ test.describe('branches and loops', () => {
     expect(running.bottom).toBeLessThanOrEqual(720)
   })
 
+  for (const [name, size] of [['a desktop', desktop], ['an upright phone', upright]] as const) {
+    test(`Fit View after a jump holds on ${name} when the run sends an update`, async ({ page }) => {
+      const push = async (id: string, status: string, detail: string) => {
+        const response = await page.request.post('/api/execution/push', {
+          data: { graph: { nodes: [{ id, label: id, status, detail }] } },
+        })
+        expect(response.ok()).toBe(true)
+        await expect(page.locator(`.react-flow__node[data-id="${id}"] .rf-step-detail`)).toHaveText(detail)
+      }
+      await open(page, size)
+      await push('start', 'active', 'First')
+      await page.getByRole('button', { name: 'Zoom In' }).click()
+      await page.getByRole('tab', { name: 'Plan', exact: true }).click()
+      await page.locator('[data-workflow-jump]').first().click()
+      await expect(page.locator('.react-flow__node.workflow-focus')).toBeVisible()
+      await settled(page)
+      await push('release', 'active', 'Second')
+      await page.getByRole('button', { name: 'Fit View' }).click()
+      expect(whole(await settled(page), size)).toBe(true)
+
+      await push('release', 'active', 'Third')
+      expect(whole(await settled(page), size)).toBe(true)
+      await page.locator('.react-flow__pane').click({ position: { x: size.width / 2, y: 80 } })
+      expect(whole(await settled(page), size)).toBe(true)
+    })
+  }
+
   test('a plan that shrinks to one step shows it in the middle', async ({ page }) => {
     await open(page, upright)
     await writeFile(
