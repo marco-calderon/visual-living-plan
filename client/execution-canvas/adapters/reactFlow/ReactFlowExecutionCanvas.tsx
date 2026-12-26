@@ -10,6 +10,7 @@ import {
   useNodesState,
   useReactFlow,
   type Edge,
+  type FitViewOptions,
   type EdgeTypes,
   type NodeTypes,
   type Viewport,
@@ -35,6 +36,17 @@ const edgeTypes = {
   loop: LoopEdge,
   routed: RoutedEdge,
 } satisfies EdgeTypes
+
+/** The whole graph, clear of the floating Plan and Workflow bar above and the corner buttons below. */
+const FIT_ALL = {
+  padding: { top: '88px', bottom: '88px', x: '24px' },
+  minZoom: 0.2,
+  maxZoom: 1.15,
+} satisfies FitViewOptions
+
+/** The canvas height that FIT_ALL keeps free, above and below the graph. */
+const FIT_ALL_MARGIN_Y = 2 * 88
+const MIN_ZOOM = 0.05
 
 function useResolvedTheme(): { mode: 'light' | 'dark'; accent: string } {
   const [state, setState] = useState(() => ({
@@ -71,6 +83,12 @@ function cssVar(name: string, fallback: string): string {
 type EdgeColors = {
   accent: string
   muted: string
+}
+
+/** The part of the canvas a step can be read in. The floating Plan and Workflow bar covers its top. */
+function readableBounds(host: HTMLElement): { top: number; left: number; right: number; bottom: number } {
+  const { top, left, right, bottom } = host.getBoundingClientRect()
+  return { top: top + (Number.parseFloat(cssVar('--view-bar-space', '0')) || 0), left, right, bottom }
 }
 
 function toFlowNodes(model: ExecutionCanvasProps['model']): ExecutionStepNodeType[] {
@@ -172,7 +190,7 @@ function pendingWorkflowFocus(): string | null {
 }
 
 function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: ExecutionCanvasProps) {
-  const { fitView, flowToScreenPosition, getViewport, setCenter } = useReactFlow()
+  const { fitView, flowToScreenPosition, getNodesBounds, getViewport, setCenter } = useReactFlow()
   const theme = useResolvedTheme()
   const edgeColors = useMemo<EdgeColors>(
     () => ({
@@ -235,7 +253,7 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
         x: node.position.x + width,
         y: node.position.y + height,
       })
-      const bounds = host.getBoundingClientRect()
+      const bounds = readableBounds(host)
       if (
         stepNeedsFrame({
           top: topLeft.y,
@@ -244,7 +262,7 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
           bottom: bottomRight.y,
           width,
           zoom: getViewport().zoom,
-          bounds: { top: bounds.top, left: bounds.left, right: bounds.right, bottom: bounds.bottom },
+          bounds,
         })
       ) {
         const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -279,8 +297,12 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
       return
     }
     if (userMoved.current) return
-    void fitView({ padding: 0.28, duration: reduce ? 0 : 200, minZoom: 0.2, maxZoom: 1.15 })
-  }, [fitView, focusStep])
+    // A long row may pass the sides and stay legible. A tall graph zooms out further, or its top goes under the bar.
+    const graphHeight = getNodesBounds(nodesRef.current).height
+    const zoomForHeight = graphHeight > 0 ? (host.clientHeight - FIT_ALL_MARGIN_Y) / graphHeight : FIT_ALL.minZoom
+    const minZoom = Math.max(MIN_ZOOM, Math.min(FIT_ALL.minZoom, zoomForHeight))
+    void fitView({ ...FIT_ALL, minZoom, duration: reduce ? 0 : 200 })
+  }, [fitView, focusStep, getNodesBounds])
 
   useEffect(() => {
     const shape = shapeKey(model)
@@ -319,9 +341,9 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
     followed.current = activeId
     const topLeft = flowToScreenPosition(node.position)
     const bottomRight = flowToScreenPosition({ x: node.position.x + width, y: node.position.y + height })
-    const bounds = host.getBoundingClientRect()
-    const marginX = bounds.width * 0.08
-    const marginY = bounds.height * 0.08
+    const bounds = readableBounds(host)
+    const marginX = (bounds.right - bounds.left) * 0.08
+    const marginY = (bounds.bottom - bounds.top) * 0.08
     const inView =
       topLeft.x >= bounds.left + marginX &&
       bottomRight.x <= bounds.right - marginX &&
@@ -398,10 +420,11 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
       elementsSelectable
       panOnDrag
       zoomOnScroll
-      minZoom={0.2}
+      minZoom={MIN_ZOOM}
       maxZoom={1.5}
       colorMode={theme.mode}
       fitView={chosenViewport === null}
+      fitViewOptions={FIT_ALL}
       defaultViewport={chosenViewport ?? undefined}
       onMoveStart={(event) => {
         // A gesture carries an event. Fitting and following do not.
@@ -415,6 +438,7 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
       <Background gap={18} size={1} color={canvasColors.dot} />
       <Controls
         showInteractive={false}
+        fitViewOptions={FIT_ALL}
         onZoomIn={() => {
           userMoved.current = true
         }}
@@ -424,6 +448,9 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
         onFitView={() => {
           userMoved.current = false
           chosenViewport = null
+          // The step a jump asked for is behind the reader now. Without this, fit() goes back to it.
+          ;(window as WorkflowFocusWindow).livingPlanPendingWorkflowFocus = null
+          fit()
         }}
       />
       <MiniMap

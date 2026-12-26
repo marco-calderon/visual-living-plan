@@ -1,5 +1,26 @@
 # Changelog — 2026-12-25
 
+## 2.45.0
+
+**PR:** [#232](https://github.com/marco-calderon/visual-living-plan/pull/232)
+
+**Bump:** minor
+
+### Summary
+
+The workflow diagram now fills the window under the title bar, on phones and desktops.
+
+### Improvements
+
+- On the Workflow tab the diagram reaches the window's edges, and the page no longer scrolls behind it. The Plan and Workflow switch floats over it, and the first view keeps the steps clear of the switch.
+- The contents list opens from its button at the bottom left while the diagram is showing, at every window width. On the Plan tab it stays beside the plan as before.
+- The zoom buttons and the small map sit clear of the page's corner buttons.
+- On a hosted plan, Escape closes the open contents list, and the keyboard focus moves into the list and back to its button, as on the local page.
+
+### Notes
+
+No registry restart is needed.
+
 ## 2.44.0
 
 **PR:** [#231](https://github.com/marco-calderon/visual-living-plan/pull/231)

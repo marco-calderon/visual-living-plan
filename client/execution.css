@@ -1,9 +1,7 @@
 /* Hallmark · checked: 2026-11-01 · genre: modern-minimal (inferred) · shape: app screen
  * built: the project · redesign: polish · v2.0.0 */
 .execution-shell {
-  display: grid;
-  gap: 0.85rem;
-  min-height: 68vh;
+  height: 100%;
   color: var(--ink);
 }
 
@@ -21,9 +19,7 @@
 }
 
 .execution-stage {
-  min-height: 58vh;
-  border: 1px solid var(--line);
-  border-radius: 16px;
+  height: 100%;
   overflow: hidden;
   background: var(--stage-bg);
 }
@@ -31,7 +27,7 @@
 .execution-canvas {
   position: relative;
   width: 100%;
-  height: 58vh;
+  height: 100%;
 }
 
 .execution-canvas-host {
@@ -51,7 +47,7 @@
 .execution-empty {
   display: grid;
   place-items: center;
-  min-height: 58vh;
+  height: 100%;
   padding: 2rem;
   text-align: center;
   color: var(--muted);
@@ -246,6 +242,42 @@ button.rf-step-ref:hover {
   pointer-events: none;
 }
 
+/* Both sit above the page's own corner buttons: Contents at the left, comments and approval at the right. */
+.execution-canvas .react-flow__panel.bottom {
+  margin: 0 16px 72px;
+}
+
+/* A review bar at the bottom lifts the Contents button, so the zoom buttons go higher too. */
+body.has-review-bar .execution-canvas .react-flow__panel.bottom.react-flow__controls {
+  margin-bottom: 144px;
+}
+
+/* On a phone held sideways the steps sit just above the bottom, so the zoom buttons go beside Contents and the map lower. */
+@media (max-height: 480px) {
+  .execution-canvas .react-flow__controls {
+    flex-direction: row;
+  }
+
+  .execution-canvas .react-flow__panel.bottom.react-flow__controls {
+    margin: 0 0 22px 68px;
+  }
+
+  body.has-review-bar .execution-canvas .react-flow__panel.bottom.react-flow__controls {
+    margin-bottom: 94px;
+  }
+
+  .execution-canvas .react-flow__panel.bottom.react-flow__minimap {
+    margin-bottom: 56px;
+  }
+}
+
+/* Too short for the map: it would cover the last steps. */
+@media (max-height: 360px) {
+  .execution-canvas .react-flow__minimap {
+    display: none;
+  }
+}
+
 .react-flow__controls {
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -257,6 +289,16 @@ button.rf-step-ref:hover {
   background: var(--panel-strong);
   border-bottom-color: var(--line);
   fill: var(--ink);
+}
+
+@media (max-height: 480px) {
+  .react-flow__controls button {
+    border-bottom: 0;
+  }
+
+  .react-flow__controls button:not(:last-child) {
+    border-right: 1px solid var(--line);
+  }
 }
 
 .react-flow__controls button:hover {

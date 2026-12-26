@@ -458,6 +458,8 @@ function clientScript(
     if (previous !== target) {
       scrollGeneration += 1;
       window.scrollTo({ left: 0, top: target === 'plan' ? planScrollY : 0, behavior: 'instant' });
+      // The contents dock beside the plan, and are a drawer over the diagram.
+      syncTocDock();
     }
     try { localStorage.setItem('living-plan-tab', target || 'plan'); } catch {}
     if (target !== 'workflow') window.livingPlanPendingWorkflowFocus = null;
