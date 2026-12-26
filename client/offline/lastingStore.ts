@@ -5,6 +5,9 @@ export type OpenStore = (signal: AbortSignal, returning: boolean) => Promise<Off
 
 type StorePage = Pick<Window, 'addEventListener' | 'removeEventListener'>
 
+/** Leaving a page cancels its loads a moment before `pagehide`, so a failure this close to it is not final. */
+const LEAVE_MS = 400
+
 type Opening = { promise: Promise<OfflineHandle | null>; resolve: (store: OfflineHandle | null) => void; settled: boolean }
 
 function newOpening(): Opening {
@@ -47,6 +50,7 @@ export async function openLastingStore(
     const mine = new AbortController()
     current = mine
     const store = await open(mine.signal, returning).catch(() => null)
+    if (!store && returning) await new Promise((resolve) => setTimeout(resolve, LEAVE_MS))
     // The page was left meanwhile. Coming back starts another one.
     if (mine.signal.aborted) return
     usable = Boolean(store)

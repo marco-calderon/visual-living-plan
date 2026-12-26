@@ -131,6 +131,8 @@ test('every change made after coming back is sent once, each time the page comes
         .sort(),
     )
   await expect.poll(saved).toEqual(texts)
+  // A row shows a moment before it is on disk, and a reload in between drops it.
+  await page.waitForTimeout(1000)
   // The store that opened again saves on this device: a reload without the plan's data still has them.
   await page.route('**/api/snapshot', (route) => route.abort())
   await page.reload()
@@ -140,8 +142,12 @@ test('every change made after coming back is sent once, each time the page comes
 
 test('a change is not called queued when another tab sends the outbox and the network is down', async ({ page, context }) => {
   const other = await context.newPage()
-  await other.goto('/')
-  await other.waitForFunction(async (name) => (await navigator.locks.query()).held?.some((lock) => lock.name === name) ?? false, OUTBOX_LOCK)
+  // A page without a store of its own, so nothing there gives the lock up again.
+  await other.goto('/api/plan')
+  await other.evaluate(
+    (name) => new Promise<void>((held) => void navigator.locks.request(name, () => (held(), new Promise(() => undefined)))),
+    OUTBOX_LOCK,
+  )
   await page.goto('/')
   await page.waitForFunction(() => Boolean((window as LeaveWindow).__livingPlanOffline?.hydrated))
   await context.route('**/api/comments', (route) => route.abort())

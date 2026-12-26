@@ -113,6 +113,25 @@ test('a page left while its store is opening gets one when it comes back', async
   assert.deepEqual(opened.map((entry) => entry.sent), [[], [], ['one']])
 })
 
+test('a change waits through a return that ends before its store opens', async () => {
+  const direct: unknown[] = []
+  const { page, opened, handle } = await openPage(direct)
+  opened[0]!.finish()
+  const store = (await handle)!
+  leave(page)
+  comeBack(page)
+  const sent = store.submit(comment('one'))
+  // The loads of a page that is being left fail before the page hears of it.
+  opened[1]!.fail()
+  await settle()
+  leave(page)
+  comeBack(page)
+  opened[2]!.finish()
+  await sent
+  assert.deepEqual(direct, [])
+  assert.deepEqual(opened[2]!.sent, ['one'])
+})
+
 test('a store that does not open again sends straight away, and the next return tries again', async () => {
   const direct: unknown[] = []
   const { page, opened, handle } = await openPage(direct)
