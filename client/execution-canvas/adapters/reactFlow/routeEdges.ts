@@ -26,6 +26,8 @@ export type WorkflowRoute = {
   path: string
   labelX: number
   labelY: number
+  /** The side of labelX the label is on. Centered when absent. */
+  labelAnchor?: 'left' | 'right'
 }
 
 const DIR: Record<PortSide, Point> = {

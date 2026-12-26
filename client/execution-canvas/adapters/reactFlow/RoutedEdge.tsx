@@ -1,4 +1,5 @@
 import { BaseEdge, EdgeLabelRenderer, useStore, type Edge, type EdgeProps } from '@xyflow/react'
+import { railSide, routeRails, type RailEdge } from './downEdges.ts'
 import {
   portPoint,
   routeWorkflowEdges,
@@ -11,6 +12,8 @@ import {
 
 export type RoutedEdgeData = {
   label?: string
+  /** The steps run from top to bottom. A return to an earlier step goes beside them. */
+  down?: boolean
 }
 
 type RoutedEdgeType = Edge<RoutedEdgeData, 'routed'>
@@ -30,14 +33,19 @@ type StoreEdge = {
   type?: string
   sourceHandle?: string | null
   targetHandle?: string | null
+  data?: { down?: boolean }
 }
+
+type Geometry = { nodes: RoutedNode[]; edges: RoutedEdgeInput[]; rails: RailEdge[] }
 
 let routeCache: { key: string; routes: Map<string, WorkflowRoute> } | null = null
 
-function routesFor(nodes: RoutedNode[], edges: RoutedEdgeInput[]): Map<string, WorkflowRoute> {
-  const key = JSON.stringify({ nodes, edges })
+function routesFor({ nodes, edges, rails }: Geometry): Map<string, WorkflowRoute> {
+  const key = JSON.stringify({ nodes, edges, rails })
   if (routeCache?.key === key) return routeCache.routes
-  const routes = new Map(routeWorkflowEdges(nodes, edges).map((route) => [route.id, route]))
+  const routes = new Map(
+    [...routeWorkflowEdges(nodes, edges), ...routeRails(nodes, rails)].map((route) => [route.id, route]),
+  )
   routeCache = { key, routes }
   return routes
 }
@@ -45,7 +53,7 @@ function routesFor(nodes: RoutedNode[], edges: RoutedEdgeInput[]): Map<string, W
 function geometryFrom(
   nodeLookup: Map<string, MeasuredNode>,
   edges: StoreEdge[],
-): { nodes: RoutedNode[]; edges: RoutedEdgeInput[] } | null {
+): Geometry | null {
   const routed = edges.filter((edge) => edge.type === 'routed' && edge.source !== edge.target)
   if (routed.length === 0) return null
 
@@ -60,12 +68,18 @@ function geometryFrom(
 
   const nodeById = new Map(nodes.map((node) => [node.id, node]))
   const inputs: RoutedEdgeInput[] = []
+  const rails: RailEdge[] = []
   for (const edge of routed) {
     const sourceBox = nodeById.get(edge.source)
     const targetBox = nodeById.get(edge.target)
     if (!sourceBox || !targetBox) return null
     const sourceSide = sideFromHandle(edge.sourceHandle, 'right')
     const targetSide = sideFromHandle(edge.targetHandle, 'left')
+    const rail = edge.data?.down ? railSide(sourceBox, targetBox, sourceSide, targetSide) : undefined
+    if (rail) {
+      rails.push({ id: edge.id, source: edge.source, target: edge.target, side: rail })
+      continue
+    }
     inputs.push({
       id: edge.id,
       source: edge.source,
@@ -77,8 +91,11 @@ function geometryFrom(
     })
   }
 
-  return { nodes, edges: inputs }
+  return { nodes, edges: inputs, rails }
 }
+
+/** A label beside the stack grows away from the cards. */
+const LABEL_ANCHOR = { middle: '-50%', left: '-100%', right: '0%' }
 
 export function RoutedEdge({
   id,
@@ -98,7 +115,7 @@ export function RoutedEdge({
   const route = useStore((state) => {
     const geometry = geometryFrom(state.nodeLookup as Map<string, MeasuredNode>, state.edges as StoreEdge[])
     if (!geometry) return undefined
-    return routesFor(geometry.nodes, geometry.edges).get(id)
+    return routesFor(geometry).get(id)
   }, sameRoute)
 
   const path =
@@ -116,7 +133,7 @@ export function RoutedEdge({
           <div
             className="rf-edge-label nodrag nopan"
             style={{
-              transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
+              transform: `translate(${LABEL_ANCHOR[route?.labelAnchor ?? 'middle']}, -50%) translate(${labelX}px, ${labelY}px)`,
             }}
           >
             {text}

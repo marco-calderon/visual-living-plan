@@ -3,7 +3,8 @@ import { layoutElkGraph } from './elkRuntime.node'
 import {
   estimateWorkflowNodeSize,
   roundLayout,
-  WORKFLOW_ELK_OPTIONS,
+  workflowElkOptions,
+  type WorkflowDirection,
   type WorkflowLayoutEdge,
   type WorkflowLayoutNode,
   type WorkflowNodeSize,
@@ -26,6 +27,7 @@ export function layoutWorkflowNodes<T extends WorkflowLayoutNode>(
   nodes: T[],
   edges: WorkflowLayoutEdge[],
   sizes?: ReadonlyMap<string, WorkflowNodeSize>,
+  direction: WorkflowDirection = 'right',
 ): Array<T & { x: number; y: number }> {
   if (nodes.length === 0) return []
 
@@ -54,7 +56,7 @@ export function layoutWorkflowNodes<T extends WorkflowLayoutNode>(
 
   const laidOut = layoutElkGraph({
     id: 'root',
-    layoutOptions: WORKFLOW_ELK_OPTIONS,
+    layoutOptions: workflowElkOptions(direction),
     children,
     edges: elkEdges,
   })

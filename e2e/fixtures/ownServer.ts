@@ -1,6 +1,9 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { test } from '@playwright/test'
 
+/** The copy of the plan each server watches. */
+const planPaths = new WeakMap<ChildProcess, string>()
+
 /**
  * A plan server of the spec's own, on its own port.
  *
@@ -15,8 +18,12 @@ export function startPlanServer(port: number, mode: 'watch' | 'review' = 'watch'
   })
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('e2e server did not start')), 30_000)
+    let log = ''
     child.stdout?.on('data', (chunk: Buffer) => {
-      if (!String(chunk).includes(`e2e ${mode}`)) return
+      log += String(chunk)
+      const planPath = /^e2e plan (.+)\n/m.exec(log)?.[1]
+      if (!planPath) return
+      planPaths.set(child, planPath.trim())
       clearTimeout(timer)
       resolve(child)
     })
@@ -44,6 +51,8 @@ export function useOwnPlanServer(port: number, mode: 'watch' | 'review' = 'watch
   })
   return {
     current: () => server,
+    /** The file to edit as the agent. */
+    planPath: () => (server && planPaths.get(server)) ?? '',
     stop: () => stopPlanServer(server),
     restart: async () => {
       await stopPlanServer(server)

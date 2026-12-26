@@ -13,6 +13,9 @@ export type WorkflowLayoutEdge = {
   to: string
 }
 
+/** `right` reads from left to right. `down` stacks the steps for a phone held upright. */
+export type WorkflowDirection = 'right' | 'down'
+
 export type WorkflowNodeSize = {
   width: number
   height: number
@@ -52,6 +55,22 @@ export const WORKFLOW_ELK_OPTIONS: Record<string, string> = {
   'elk.layered.spacing.nodeNodeBetweenLayers': '120',
   'elk.layered.spacing.edgeNodeBetweenLayers': '24',
   'elk.layered.nodePlacement.strategy': 'NETWORK_SIMPLEX',
+}
+
+/**
+ * Stacked steps sit closer side by side, because an upright phone has little width. The gap between
+ * layers still leaves room for an edge label, and lets the first view put a step under the floating
+ * Plan and Workflow bar without the step before it showing behind the bar.
+ */
+const WORKFLOW_ELK_OPTIONS_DOWN: Record<string, string> = {
+  ...WORKFLOW_ELK_OPTIONS,
+  'elk.direction': 'DOWN',
+  'elk.spacing.nodeNode': '36',
+  'elk.layered.spacing.nodeNodeBetweenLayers': '80',
+}
+
+export function workflowElkOptions(direction: WorkflowDirection): Record<string, string> {
+  return direction === 'down' ? WORKFLOW_ELK_OPTIONS_DOWN : WORKFLOW_ELK_OPTIONS
 }
 
 export function roundLayout(value: number): number {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
   Background,
   Controls,
@@ -18,6 +18,7 @@ import {
 import '@xyflow/react/dist/style.css'
 import type { ExecutionCanvasProps } from '../../types.ts'
 import { layoutWorkflowNodes } from '../../../layoutWorkflow.ts'
+import type { WorkflowDirection } from '../../../../src/workflowLayoutShared.ts'
 import { stepNeedsFrame } from '../../stepNeedsFrame.ts'
 import {
   ExecutionStepNode,
@@ -27,6 +28,8 @@ import {
 } from './ExecutionStepNode.tsx'
 import { LoopEdge } from './LoopEdge.tsx'
 import { RoutedEdge } from './RoutedEdge.tsx'
+import { downSide, sideRoom } from './downEdges.ts'
+import { stackedView, stepToShow, type StepBox } from './stackedView.ts'
 
 const nodeTypes = {
   executionStep: ExecutionStepNode,
@@ -47,6 +50,19 @@ const FIT_ALL = {
 /** The canvas height that FIT_ALL keeps free, above and below the graph. */
 const FIT_ALL_MARGIN_Y = 2 * 88
 const MIN_ZOOM = 0.05
+
+/** A phone held upright. Held sideways, every phone is wider than this. */
+const UPRIGHT_PHONE = '(max-width: 480px)'
+
+function subscribeUpright(onChange: () => void): () => void {
+  const query = window.matchMedia(UPRIGHT_PHONE)
+  query.addEventListener('change', onChange)
+  return () => query.removeEventListener('change', onChange)
+}
+
+function useWorkflowDirection(): WorkflowDirection {
+  return useSyncExternalStore(subscribeUpright, () => (window.matchMedia(UPRIGHT_PHONE).matches ? 'down' : 'right'))
+}
 
 function useResolvedTheme(): { mode: 'light' | 'dark'; accent: string } {
   const [state, setState] = useState(() => ({
@@ -112,7 +128,11 @@ function toFlowNodes(model: ExecutionCanvasProps['model']): ExecutionStepNodeTyp
   }))
 }
 
-function placeMeasuredNodes(nodes: ExecutionStepNodeType[], edges: Edge[]): ExecutionStepNodeType[] {
+function placeMeasuredNodes(
+  nodes: ExecutionStepNodeType[],
+  edges: Edge[],
+  direction: WorkflowDirection,
+): ExecutionStepNodeType[] {
   const sizes = new Map<string, { width: number; height: number }>()
   for (const node of nodes) {
     const width = node.measured?.width ?? 0
@@ -131,6 +151,7 @@ function placeMeasuredNodes(nodes: ExecutionStepNodeType[], edges: Edge[]): Exec
     })),
     edges.map((edge) => ({ from: edge.source, to: edge.target })),
     sizes,
+    direction,
   )
   const positionById = new Map(laidOut.map((node) => [node.id, { x: node.x ?? 0, y: node.y ?? 0 }]))
   return nodes.map((node) => {
@@ -143,7 +164,17 @@ function placeMeasuredNodes(nodes: ExecutionStepNodeType[], edges: Edge[]): Exec
   })
 }
 
-function toFlowEdges(model: ExecutionCanvasProps['model'], colors: EdgeColors): Edge[] {
+function stepBoxes(nodes: ExecutionStepNodeType[]): StepBox[] {
+  return nodes.map((node) => ({
+    id: node.id,
+    ...node.position,
+    width: node.measured?.width ?? 0,
+    height: node.measured?.height ?? 0,
+  }))
+}
+
+function toFlowEdges(model: ExecutionCanvasProps['model'], colors: EdgeColors, direction: WorkflowDirection): Edge[] {
+  const down = direction === 'down'
   return model.edges.map((edge) => {
     const sourceSide = edge.sourceSide ?? 'right'
     const targetSide = edge.targetSide ?? 'left'
@@ -151,16 +182,19 @@ function toFlowEdges(model: ExecutionCanvasProps['model'], colors: EdgeColors): 
     const closesLoop = !isLoop && (sourceSide !== 'right' || targetSide !== 'left')
     const emphasized = isLoop || closesLoop
     const stroke = emphasized ? colors.accent : colors.muted
+    // A self-loop has one shape in a stack, whatever sides the plan names.
+    const from = !down ? sourceSide : isLoop ? 'bottom' : downSide(sourceSide)
+    const to = !down ? targetSide : isLoop ? 'top' : downSide(targetSide)
 
     return {
       id: edge.id,
       source: edge.source,
       target: edge.target,
-      sourceHandle: `out-${sourceSide}`,
-      targetHandle: `in-${targetSide}`,
+      sourceHandle: `out-${from}`,
+      targetHandle: `in-${to}`,
       animated: emphasized,
       type: isLoop ? 'loop' : 'routed',
-      data: { label: edge.label },
+      data: { label: edge.label, down },
       label: isLoop ? undefined : edge.label,
       markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16, color: stroke },
       style: { stroke, strokeWidth: emphasized ? 1.75 : 1.4 },
@@ -175,9 +209,19 @@ type WorkflowFocusWindow = Window & {
 
 /**
  * The view the person chose by zooming or panning. It outlives the canvas, which unmounts while the
- * Workflow tab is hidden, so coming back to the tab keeps their zoom.
+ * Workflow tab is hidden, so coming back to the tab keeps their zoom. Turning the phone moves every
+ * step, so it also names the step in the middle, to find the same place in the other direction.
  */
-let chosenViewport: Viewport | null = null
+let chosenView: { viewport: Viewport; direction: WorkflowDirection; stepId?: string } | null = null
+
+function stepNearest(nodes: ExecutionStepNodeType[], x: number, y: number): string | undefined {
+  let nearest: { id: string; distance: number } | undefined
+  for (const box of stepBoxes(nodes)) {
+    const distance = Math.hypot(box.x + box.width / 2 - x, box.y + box.height / 2 - y)
+    if (!nearest || distance < nearest.distance) nearest = { id: box.id, distance }
+  }
+  return nearest?.id
+}
 
 /** The steps and their links. A status or label change keeps the shape, and keeps the view. */
 function shapeKey(model: ExecutionCanvasProps['model']): string {
@@ -190,7 +234,8 @@ function pendingWorkflowFocus(): string | null {
 }
 
 function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: ExecutionCanvasProps) {
-  const { fitView, flowToScreenPosition, getNodesBounds, getViewport, setCenter } = useReactFlow()
+  const { fitView, flowToScreenPosition, getNodesBounds, getViewport, setCenter, setViewport } = useReactFlow()
+  const direction = useWorkflowDirection()
   const theme = useResolvedTheme()
   const edgeColors = useMemo<EdgeColors>(
     () => ({
@@ -200,7 +245,7 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
     [theme],
   )
   const initialNodes = useMemo(() => toFlowNodes(model), [model])
-  const initialEdges = useMemo(() => toFlowEdges(model, edgeColors), [model, edgeColors])
+  const initialEdges = useMemo(() => toFlowEdges(model, edgeColors, direction), [model, edgeColors, direction])
   const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes)
   const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges)
   const measureKey = nodes
@@ -221,11 +266,20 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
 
   const hostRef = useRef<HTMLDivElement>(null)
   const placedKey = useRef('')
+  /** The new places are set but not rendered yet, so `nodesRef` still has the old ones. */
+  const placing = useRef(false)
+  const [placements, setPlacements] = useState(0)
   const shapeRef = useRef<string | null>(null)
   // Once the person zooms or pans, updates stop fitting the whole graph. Fit view hands control back.
-  const userMoved = useRef(chosenViewport !== null)
+  const userMoved = useRef(chosenView !== null)
+  // Stacked steps open at a readable size. Fit view and a turn of the phone show all of them.
+  const framing = useRef<'first' | 'whole'>('first')
+  const placedDirection = useRef(direction)
+  const keptStep = useRef<string | undefined>(undefined)
   const nodesRef = useRef(nodes)
   nodesRef.current = nodes
+  const modelRef = useRef(model)
+  modelRef.current = model
 
   const focusStep = useCallback(
     (ref: string): boolean => {
@@ -235,6 +289,7 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
       const width = node.measured?.width ?? 0
       const height = node.measured?.height ?? 0
       if (width <= 0 || height <= 0) return false
+      keptStep.current = undefined
 
       setNodes((existing) => {
         let changed = false
@@ -297,17 +352,51 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
       return
     }
     if (userMoved.current) return
+    if (direction === 'down') {
+      const boxes = stepBoxes(nodesRef.current)
+      if (boxes.length === 0 || boxes.some((box) => box.width <= 0 || box.height <= 0)) return
+      const view = stackedView({
+        boxes,
+        canvas: { width: host.clientWidth, height: host.clientHeight },
+        framing: framing.current,
+        stepId: stepToShow(modelRef.current.nodes),
+        room: sideRoom(boxes, modelRef.current.edges),
+      })
+      void setViewport(view, { duration: reduce ? 0 : 200 })
+      return
+    }
     // A long row may pass the sides and stay legible. A tall graph zooms out further, or its top goes under the bar.
     const graphHeight = getNodesBounds(nodesRef.current).height
     const zoomForHeight = graphHeight > 0 ? (host.clientHeight - FIT_ALL_MARGIN_Y) / graphHeight : FIT_ALL.minZoom
     const minZoom = Math.max(MIN_ZOOM, Math.min(FIT_ALL.minZoom, zoomForHeight))
     void fitView({ ...FIT_ALL, minZoom, duration: reduce ? 0 : 200 })
-  }, [fitView, focusStep, getNodesBounds])
+  }, [direction, fitView, focusStep, getNodesBounds, setViewport])
+
+  /** After a turn, the step the person was looking at stays in the middle, at their zoom, until they move the view. */
+  const keepChosenStep = useCallback(() => {
+    const host = hostRef.current
+    const box = stepBoxes(nodesRef.current).find((item) => item.id === keptStep.current)
+    if (!host || !chosenView) return
+    if (!box) {
+      // The plan no longer has that step, so there is no place to keep.
+      keptStep.current = undefined
+      userMoved.current = false
+      chosenView = null
+      fit()
+      return
+    }
+    const { zoom } = chosenView.viewport
+    void setViewport({
+      x: host.clientWidth / 2 - (box.x + box.width / 2) * zoom,
+      y: host.clientHeight / 2 - (box.y + box.height / 2) * zoom,
+      zoom,
+    })
+  }, [fit, setViewport])
 
   useEffect(() => {
     const shape = shapeKey(model)
     const fresh = toFlowNodes(model)
-    setEdges(toFlowEdges(model, edgeColors))
+    setEdges(toFlowEdges(model, edgeColors, direction))
     if (shapeRef.current === shape) {
       // Same steps: update status and text in place. Positions, sizes, and the view stay.
       const byId = new Map(fresh.map((node) => [node.id, node]))
@@ -326,19 +415,27 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
       fit()
     })
     return () => cancelAnimationFrame(frame)
-  }, [model, edgeColors, setNodes, setEdges, fit])
+  }, [model, edgeColors, direction, setNodes, setEdges, fit])
 
   // Follow the running step: when it changes and sits outside the view, pan to it at the current zoom.
   const activeId = model.nodes.find((node) => node.status === 'active')?.id ?? null
-  const followed = useRef<string | null>(chosenViewport ? null : activeId)
+  const followed = useRef<string | null>(chosenView ? null : activeId)
+  // The canvas came back with a chosen view, and its steps are not placed yet.
+  const comingBack = useRef(chosenView !== null)
   useEffect(() => {
+    if (placing.current || placedKey.current === '') return
+    const returning = comingBack.current
+    comingBack.current = false
     if (!activeId || followed.current === activeId || pendingWorkflowFocus()) return
     const host = hostRef.current
     const node = nodesRef.current.find((item) => item.id === activeId)
     const width = node?.measured?.width ?? 0
     const height = node?.measured?.height ?? 0
     if (!host || !node || width <= 0 || height <= 0) return
+    // The phone was turned while the diagram was hidden. The step the person had in the middle goes first.
     followed.current = activeId
+    if (returning && keptStep.current) return
+    keptStep.current = undefined
     const topLeft = flowToScreenPosition(node.position)
     const bottomRight = flowToScreenPosition({ x: node.position.x + width, y: node.position.y + height })
     const bounds = readableBounds(host)
@@ -355,7 +452,7 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
       zoom: getViewport().zoom,
       duration: reduce ? 0 : 300,
     })
-  }, [activeId, measureKey, flowToScreenPosition, getViewport, setCenter])
+  }, [activeId, measureKey, placements, flowToScreenPosition, getViewport, setCenter])
 
   // Card height follows the label, so the first positions are an estimate.
   // Once React Flow measures the cards, ELK runs again and the edge router
@@ -364,16 +461,33 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
     if (nodes.length === 0 || nodes.some((node) => (node.measured?.width ?? 0) <= 0 || (node.measured?.height ?? 0) <= 0)) {
       return
     }
-    const key = `${measureKey}|${edgeKey}`
-    if (placedKey.current === key) return
+    const key = `${direction}|${measureKey}|${edgeKey}`
+    if (placedKey.current === key) {
+      if (placing.current) {
+        placing.current = false
+        setPlacements((count) => count + 1)
+      }
+      return
+    }
     placedKey.current = key
-    const next = placeMeasuredNodes(nodes, edges)
-    if (next.every((node, index) => node === nodes[index])) return
+    if (placedDirection.current !== direction) {
+      placedDirection.current = direction
+      framing.current = 'whole'
+    }
+    if (userMoved.current && chosenView && chosenView.direction !== direction) keptStep.current = chosenView.stepId
+    const next = placeMeasuredNodes(nodes, edges, direction)
+    if (next.every((node, index) => node === nodes[index])) {
+      // One step keeps its place at the origin, but a plan that shrank to it needs a new view.
+      if (!userMoved.current) requestAnimationFrame(() => fit())
+      return
+    }
+    placing.current = true
     setNodes(next)
     requestAnimationFrame(() => {
-      fit()
+      if (keptStep.current && !pendingWorkflowFocus()) keepChosenStep()
+      else fit()
     })
-  }, [measureKey, edgeKey, nodes, edges, setNodes, fit])
+  }, [direction, measureKey, edgeKey, nodes, edges, setNodes, fit, keepChosenStep])
 
   useEffect(() => {
     const onFocus = () => {
@@ -387,11 +501,13 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
     const host = hostRef.current
     if (!host || typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(() => {
-      fit()
+      // Safari can report a turn before the canvas has its new size.
+      if (keptStep.current && !pendingWorkflowFocus()) requestAnimationFrame(keepChosenStep)
+      else fit()
     })
     observer.observe(host)
     return () => observer.disconnect()
-  }, [fit])
+  }, [fit, keepChosenStep])
 
   const openPlanRef = useCallback(
     (planRef: string) => {
@@ -423,15 +539,25 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
       minZoom={MIN_ZOOM}
       maxZoom={1.5}
       colorMode={theme.mode}
-      fitView={chosenViewport === null}
+      fitView={chosenView === null}
       fitViewOptions={FIT_ALL}
-      defaultViewport={chosenViewport ?? undefined}
+      defaultViewport={chosenView?.viewport}
       onMoveStart={(event) => {
         // A gesture carries an event. Fitting and following do not.
-        if (event) userMoved.current = true
+        if (!event) return
+        userMoved.current = true
+        keptStep.current = undefined
       }}
       onMoveEnd={(_event, viewport) => {
-        if (userMoved.current) chosenViewport = viewport
+        const host = hostRef.current
+        if (!userMoved.current || !host) return
+        const middleX = (host.clientWidth / 2 - viewport.x) / viewport.zoom
+        const middleY = (host.clientHeight / 2 - viewport.y) / viewport.zoom
+        chosenView = {
+          viewport,
+          direction: placedDirection.current,
+          stepId: stepNearest(nodesRef.current, middleX, middleY),
+        }
       }}
       proOptions={{ hideAttribution: true }}
     >
@@ -441,16 +567,24 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
         fitViewOptions={FIT_ALL}
         onZoomIn={() => {
           userMoved.current = true
+          keptStep.current = undefined
         }}
         onZoomOut={() => {
           userMoved.current = true
+          keptStep.current = undefined
         }}
         onFitView={() => {
           userMoved.current = false
-          chosenViewport = null
+          keptStep.current = undefined
+          chosenView = null
+          // The running step is in this view. Later updates do not go to it again.
+          followed.current = activeId
+          framing.current = 'whole'
           // The step a jump asked for is behind the reader now. Without this, fit() goes back to it.
           ;(window as WorkflowFocusWindow).livingPlanPendingWorkflowFocus = null
-          fit()
+          // The button's own fit ends after this call. In a stack, the view for it comes last.
+          if (direction === 'down') void fitView({ ...FIT_ALL, minZoom: MIN_ZOOM }).then(() => fit())
+          else fit()
         }}
       />
       <MiniMap

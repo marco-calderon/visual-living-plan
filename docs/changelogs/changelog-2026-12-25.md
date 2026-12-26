@@ -1,5 +1,26 @@
 # Changelog — 2026-12-25
 
+## 2.47.0
+
+**PR:** [#234](https://github.com/marco-calderon/visual-living-plan/pull/234)
+
+**Bump:** minor
+
+### Summary
+
+On a phone held upright, the workflow diagram now runs from top to bottom and opens at a size you can read.
+
+### Improvements
+
+- The steps are stacked, and their connections, labels, branches and loops follow. An edge back to an earlier step runs at the left of the stack instead of through the steps.
+- A long workflow opens at the running step, with the steps after it below. Fit View shows the whole diagram.
+- Turning the phone changes the direction and shows the whole diagram. If you zoomed or moved it, your zoom and the step in the middle stay.
+- Desktops and phones held sideways keep the steps from left to right.
+
+### Notes
+
+A desktop window up to 480px wide gets the stacked steps too. No registry restart is needed.
+
 ## 2.46.1
 
 **PR:** [#235](https://github.com/marco-calderon/visual-living-plan/pull/235)
