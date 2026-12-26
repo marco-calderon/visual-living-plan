@@ -1,3 +1,4 @@
+import { writeFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
 import { useOwnPlanServer } from './fixtures/ownServer.ts'
 
@@ -118,6 +119,24 @@ test.describe('the example plan', () => {
     expect(Math.abs((after.left + after.right) / 2 - sideways.width / 2)).toBeLessThan(3)
   })
 
+  test('a zoomed stack still shows steps after a visit to the Plan tab', async ({ page }) => {
+    await open(page, upright)
+    await page.getByRole('button', { name: 'Zoom In' }).click()
+    const before = (await settled(page)).find((box) => box.id === 'implement') as Box
+    for (let visit = 0; visit < 2; visit += 1) {
+      await page.getByRole('tab', { name: 'Plan', exact: true }).click()
+      await page.getByRole('tab', { name: 'Workflow' }).click()
+      await expect.poll(async () => down(await boxes(page))).toBe(true)
+      await settled(page)
+      const after = await step(page, 'implement')
+      expect(after.left).toBeGreaterThanOrEqual(0)
+      expect(after.right).toBeLessThanOrEqual(upright.width)
+      expect(after.top).toBeGreaterThanOrEqual(60)
+      expect(after.bottom).toBeLessThanOrEqual(upright.height)
+      expect(after.right - after.left).toBeCloseTo(before.right - before.left, 0)
+    }
+  })
+
   test('a jump from a phase to its step and back works in a stack', async ({ page }) => {
     await page.setViewportSize(upright)
     await page.goto('/')
@@ -134,7 +153,7 @@ test.describe('the example plan', () => {
 })
 
 test.describe('branches and loops', () => {
-  useOwnPlanServer(9502, 'watch', 'e2e/fixtures/branch-and-loop-workflow.plan.md')
+  const server = useOwnPlanServer(9502, 'watch', 'e2e/fixtures/branch-and-loop-workflow.plan.md')
 
   for (const [name, size] of [['down', upright], ['right', desktop]] as const) {
     test(`steps that run ${name} do not overlap`, async ({ page }) => {
@@ -186,5 +205,38 @@ test.describe('branches and loops', () => {
     const after = await step(page, 'release')
     expect(after.top).toBeGreaterThanOrEqual(112)
     expect(after.right - after.left).toBeCloseTo(before.right - before.left, 0)
+  })
+
+  test('after a turn, a new running step stays in view when the browser changes its height', async ({ page }) => {
+    await open(page, upright)
+    for (let press = 0; press < 5; press += 1) await page.getByRole('button', { name: 'Zoom In' }).click()
+    await settled(page)
+    for (const size of [sideways, upright]) {
+      await page.setViewportSize(size)
+      await settled(page)
+    }
+    const response = await page.request.post('/api/execution/push', {
+      data: { graph: { nodes: [{ id: 'release', label: 'Release to everyone', status: 'active' }] } },
+    })
+    expect(response.ok()).toBe(true)
+    await expect(page.locator('.react-flow__node[data-id="release"] .status-active')).toBeAttached()
+    await settled(page)
+    await page.setViewportSize({ width: 390, height: 720 })
+    await settled(page)
+    const running = await step(page, 'release')
+    expect(running.top).toBeGreaterThanOrEqual(112)
+    expect(running.bottom).toBeLessThanOrEqual(720)
+  })
+
+  test('a plan that shrinks to one step shows it in the middle', async ({ page }) => {
+    await open(page, upright)
+    await writeFile(
+      server.planPath(),
+      '---\ntitle: One step\nsummary: One step is left.\nmode: watch\n---\n# One step\n\n<workflow id="flow" title="Expected execution">\n```workflow\nonly | The only step | work\n```\n</workflow>\n\n<phase id="work" title="Work" status="pending">\nDo it.\n</phase>\n',
+    )
+    await expect.poll(async () => (await boxes(page)).length).toBe(1)
+    await settled(page)
+    const only = await step(page, 'only')
+    expect(Math.abs((only.left + only.right) / 2 - upright.width / 2)).toBeLessThan(3)
   })
 })

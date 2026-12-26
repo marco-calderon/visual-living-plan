@@ -266,6 +266,8 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
 
   const hostRef = useRef<HTMLDivElement>(null)
   const placedKey = useRef('')
+  /** The new places are set but not rendered yet, so `nodesRef` still has the old ones. */
+  const placing = useRef(false)
   const shapeRef = useRef<string | null>(null)
   // Once the person zooms or pans, updates stop fitting the whole graph. Fit view hands control back.
   const userMoved = useRef(chosenView !== null)
@@ -286,6 +288,7 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
       const width = node.measured?.width ?? 0
       const height = node.measured?.height ?? 0
       if (width <= 0 || height <= 0) return false
+      keptStep.current = undefined
 
       setNodes((existing) => {
         let changed = false
@@ -372,14 +375,22 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
   const keepChosenStep = useCallback(() => {
     const host = hostRef.current
     const box = stepBoxes(nodesRef.current).find((item) => item.id === keptStep.current)
-    if (!host || !box || !chosenView) return
+    if (!host || !chosenView) return
+    if (!box) {
+      // The plan no longer has that step, so there is no place to keep.
+      keptStep.current = undefined
+      userMoved.current = false
+      chosenView = null
+      fit()
+      return
+    }
     const { zoom } = chosenView.viewport
     void setViewport({
       x: host.clientWidth / 2 - (box.x + box.width / 2) * zoom,
       y: host.clientHeight / 2 - (box.y + box.height / 2) * zoom,
       zoom,
     })
-  }, [setViewport])
+  }, [fit, setViewport])
 
   useEffect(() => {
     const shape = shapeKey(model)
@@ -408,14 +419,22 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
   // Follow the running step: when it changes and sits outside the view, pan to it at the current zoom.
   const activeId = model.nodes.find((node) => node.status === 'active')?.id ?? null
   const followed = useRef<string | null>(chosenView ? null : activeId)
+  // The canvas came back with a chosen view, and its steps are not placed yet.
+  const comingBack = useRef(chosenView !== null)
   useEffect(() => {
+    if (placing.current || placedKey.current === '') return
+    const returning = comingBack.current
+    comingBack.current = false
     if (!activeId || followed.current === activeId || pendingWorkflowFocus()) return
     const host = hostRef.current
     const node = nodesRef.current.find((item) => item.id === activeId)
     const width = node?.measured?.width ?? 0
     const height = node?.measured?.height ?? 0
     if (!host || !node || width <= 0 || height <= 0) return
+    // The phone was turned while the diagram was hidden. The step the person had in the middle goes first.
     followed.current = activeId
+    if (returning && keptStep.current) return
+    keptStep.current = undefined
     const topLeft = flowToScreenPosition(node.position)
     const bottomRight = flowToScreenPosition({ x: node.position.x + width, y: node.position.y + height })
     const bounds = readableBounds(host)
@@ -432,7 +451,7 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
       zoom: getViewport().zoom,
       duration: reduce ? 0 : 300,
     })
-  }, [activeId, measureKey, flowToScreenPosition, getViewport, setCenter])
+  }, [activeId, measureKey, nodes, flowToScreenPosition, getViewport, setCenter])
 
   // Card height follows the label, so the first positions are an estimate.
   // Once React Flow measures the cards, ELK runs again and the edge router
@@ -442,7 +461,10 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
       return
     }
     const key = `${direction}|${measureKey}|${edgeKey}`
-    if (placedKey.current === key) return
+    if (placedKey.current === key) {
+      placing.current = false
+      return
+    }
     placedKey.current = key
     if (placedDirection.current !== direction) {
       placedDirection.current = direction
@@ -450,7 +472,12 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
     }
     if (userMoved.current && chosenView && chosenView.direction !== direction) keptStep.current = chosenView.stepId
     const next = placeMeasuredNodes(nodes, edges, direction)
-    if (next.every((node, index) => node === nodes[index])) return
+    if (next.every((node, index) => node === nodes[index])) {
+      // One step keeps its place at the origin, but a plan that shrank to it needs a new view.
+      if (!userMoved.current) requestAnimationFrame(() => fit())
+      return
+    }
+    placing.current = true
     setNodes(next)
     requestAnimationFrame(() => {
       if (keptStep.current && !pendingWorkflowFocus()) keepChosenStep()
