@@ -23,6 +23,8 @@ type PlanRowActionsProps = {
   showVersions?: boolean
   /** Hide the plan from the dashboard. Resolves false when the request failed. Delete shows only when this is set. */
   onDelete?: () => Promise<boolean>
+  /** True while the row closes: Tab and presses skip the buttons before they are gone. */
+  inert?: boolean
 }
 
 function DeleteDialog({
@@ -79,12 +81,12 @@ function DeleteDialog({
 }
 
 /** An open row's actions, as icons with their names in tooltips: Open plan and Versions at the start, Delete alone at the other end. */
-export function PlanRowActions({ openUrl, planId, title, offline, showVersions = false, onDelete }: PlanRowActionsProps) {
+export function PlanRowActions({ openUrl, planId, title, offline, showVersions = false, onDelete, inert }: PlanRowActionsProps) {
   const [confirming, setConfirming] = useState(false)
   const versions = showVersions && planId
   if (!openUrl && !versions && !onDelete) return null
   return (
-    <div className="dash-row-actions">
+    <div className="dash-row-actions" inert={inert}>
       {openUrl ? (
         <Tooltip>
           <TooltipTrigger render={<a className="plan-btn plan-btn-primary" href={openUrl} aria-label="Open plan" />}>

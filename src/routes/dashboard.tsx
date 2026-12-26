@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, isRedirect, redirect, useNavigate } from "@tanstack/react-router";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { DASHBOARD_IDLE_MS, dashboardActive, dashboardPollInterval, refreshOnReturn } from "../dashboardPoll";
 import { lastUsedAt, openQuestions, planActivity, type DashboardPeriod, type DashboardRow, type DashboardSummary } from "../dashboard.ts";
 import {
@@ -27,7 +27,7 @@ import {
   type Fact,
 } from "../dashboardFormat.ts";
 import { agentSeenAgo } from "../agentPresence.ts";
-import { dashboardRowsCss, keepDismissOffRows, phaseBar, progressRing, ROWS_SHOWN } from "../dashboardRows.ts";
+import { dashboardRowsCss, keepDismissOffRows, phaseBar, progressRing, rowClicks, ROWS_SHOWN, rowsStill } from "../dashboardRows.ts";
 import { Button } from "../../client/ui/button.tsx";
 import { HostBar } from "../HostBar.tsx";
 import { loadAccount, type AccountPayload } from "../planFns.ts";
@@ -124,6 +124,10 @@ function DashboardPage() {
   const [searching, setSearching] = useState(false);
   /** The one open row. */
   const [openPlan, setOpenPlan] = useState<string | null>(null);
+  /** True while a row grows or shrinks. */
+  const [moving, setMoving] = useState(false);
+  const listRef = useRef<HTMLUListElement>(null);
+  const [rowClick] = useState(rowClicks);
   const [showAll, setShowAll] = useState(false);
   const [shift, setShift] = useState<Shift>("enter");
   const [refreshing, setRefreshing] = useState(false);
@@ -226,7 +230,27 @@ function DashboardPage() {
     };
   }, [queryClient]);
 
-  const payload = dashboard.data?.body ?? null;
+  function toggleRow(id: string) {
+    setMoving(true);
+    setOpenPlan((current) => (current === id ? null : id));
+  }
+
+  useEffect(() => {
+    if (!moving) return;
+    let cancelled = false;
+    void (listRef.current ? rowsStill(listRef.current) : Promise.resolve()).then(() => {
+      if (!cancelled) setMoving(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [moving]);
+
+  // New rows wait until then (see rowsStill).
+  const latest = dashboard.data?.body ?? null;
+  const still = useRef(latest);
+  if (!moving) still.current = latest;
+  const payload = moving ? still.current : latest;
   const error = dashboard.isError ? "Could not read the dashboard." : "";
   const offlineAt = !dashboard.isError && dashboard.data?.offline ? dashboard.data.savedAt : null;
   // The rows on screen belong to the period before this one. Its own are on the way.
@@ -241,13 +265,16 @@ function DashboardPage() {
   }, [payload, shift, switching, filter]);
 
   // Refresh fades the rows in the commit that brings them, before paint, rather than whenever the
-  // await resumes, which React may render apart from the new rows.
+  // await resumes, which React may render apart from the new rows. A moving row holds them back.
   const swapOnRead = useRef(false);
+  const shownRead = useRef(dashboard.dataUpdatedAt);
   useLayoutEffect(() => {
+    if (moving || shownRead.current === dashboard.dataUpdatedAt) return;
+    shownRead.current = dashboard.dataUpdatedAt;
     if (!swapOnRead.current) return;
     swapOnRead.current = false;
     setShift("swap");
-  }, [dashboard.dataUpdatedAt]);
+  }, [dashboard.dataUpdatedAt, moving]);
 
   async function refresh() {
     if (refreshing) return;
@@ -442,14 +469,14 @@ function DashboardPage() {
                 <span />
               </div>
               {/* Keyed by filter so each filter in a quick run fades its own rows in. */}
-              <ul className="dash-rows" key={filter}>
+              <ul className="dash-rows" key={filter} ref={listRef}>
                 {shown.map((plan) => (
                   <PlanRow
                     key={plan.id}
                     plan={plan}
                     now={now}
                     open={openPlan === plan.id}
-                    onToggle={() => setOpenPlan((current) => (current === plan.id ? null : plan.id))}
+                    onClick={(event) => rowClick(event.nativeEvent, event.currentTarget, () => toggleRow(plan.id))}
                     offline={offline}
                     onDelete={() => deletePlan(plan)}
                   />
@@ -531,19 +558,23 @@ function Summary({ plan }: { plan: DashboardPlan }) {
   );
 }
 
-/** One line per plan. A click on the row opens the plan. The chevron opens the full title, every fact, and the actions in place. */
+/**
+ * One line per plan. The title opens the plan. A click anywhere else on the row, or its chevron,
+ * opens the full title, every fact, and the actions in place. The contents stay until a closing row
+ * has shrunk.
+ */
 function PlanRow({
   plan,
   now,
   open,
-  onToggle,
+  onClick,
   offline,
   onDelete,
 }: {
   plan: DashboardPlan;
   now: number;
   open: boolean;
-  onToggle: () => void;
+  onClick: (event: MouseEvent<HTMLLIElement>) => void;
   offline: boolean;
   onDelete: () => Promise<boolean>;
 }) {
@@ -553,22 +584,33 @@ function PlanRow({
   const used = usedAgo(lastUsedAt(plan, now), now);
   // A finished plan has no page to open, so its name is plain text.
   const openUrl = plan.status === "running" ? safeHttpUrl(plan.url) : "";
-  const bodyId = `dash-plan-${plan.id}`;
+  const foldId = `dash-plan-${plan.id}`;
+  const fold = useRef<HTMLDivElement>(null);
+  const [filled, setFilled] = useState(open);
+  if (open && !filled) setFilled(true);
+
+  /** Drops the contents of a closed row once it no longer moves. With reduced motion that is at once. */
+  function endFold() {
+    if (!open && fold.current?.getAnimations().length === 0) setFilled(false);
+  }
+  useLayoutEffect(endFold, [open]);
+
   return (
-    <li className="dash-row" data-asking={asking > 0 ? "" : undefined} data-open={open ? "" : undefined}>
+    <li
+      className="dash-row"
+      data-asking={asking > 0 ? "" : undefined}
+      data-open={open ? "" : filled ? "closing" : undefined}
+      onClick={onClick}
+    >
       <div className="dash-row-head">
         <span
           className="dash-ring"
           aria-hidden="true"
           dangerouslySetInnerHTML={{ __html: progressRing(activity, asking, ringFraction(plan)) }}
         />
-        {openUrl ? (
-          <a className="dash-row-title" href={openUrl}>
-            {title}
-          </a>
-        ) : (
-          <span className="dash-row-title">{title}</span>
-        )}
+        <div className="dash-row-name">
+          <span className="dash-row-title">{openUrl ? <a href={openUrl}>{title}</a> : title}</span>
+        </div>
         <span className="dash-row-ask">{asking > 0 ? <span className="dash-ask">{questionsText(asking)}</span> : null}</span>
         <span className="dash-row-phases">{phasesText(plan)}</span>
         <span className="dash-row-when">
@@ -581,26 +623,28 @@ function PlanRow({
           className="dash-chevron"
           aria-label={`Details for ${title}`}
           aria-expanded={open}
-          aria-controls={bodyId}
-          onClick={onToggle}
+          aria-controls={foldId}
         >
           <ChevronDown />
         </button>
       </div>
-      <div className="dash-row-body" id={bodyId} hidden={!open}>
-        {open ? (
-          <>
-            <Summary plan={plan} />
-            <PlanRowActions
-              openUrl={openUrl}
-              title={title}
-              offline={offline}
-              planId={plan.id}
-              showVersions={Boolean(plan.id && plan.historyUrl)}
-              onDelete={onDelete}
-            />
-          </>
-        ) : null}
+      <div className="dash-row-fold" id={foldId} ref={fold} onTransitionEnd={endFold} onTransitionCancel={endFold}>
+        <div className="dash-row-clip">
+          {filled ? (
+            <div className="dash-row-body">
+              <Summary plan={plan} />
+              <PlanRowActions
+                openUrl={openUrl}
+                title={title}
+                offline={offline}
+                planId={plan.id}
+                showVersions={Boolean(plan.id && plan.historyUrl)}
+                onDelete={onDelete}
+                inert={!open}
+              />
+            </div>
+          ) : null}
+        </div>
       </div>
     </li>
   );
