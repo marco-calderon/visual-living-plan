@@ -1,4 +1,5 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
+import { PlanRefusal, isRefusalStatus } from '../PlanRefusal.tsx'
 import { PlanShell } from '../PlanShell.tsx'
 import { loadPlan } from '../planFns.ts'
 
@@ -12,21 +13,29 @@ export const Route = createFileRoute('/plans/$planId')({
           search: { next: `/plans/${params.planId}` },
         })
       }
+      if (isRefusalStatus(result.status)) return { refused: result.status }
       throw new Error(result.message)
     }
-    return result.page
+    return { page: result.page }
   },
   // Opening settings only changes the search. Keep the loaded page.
   shouldReload: ({ cause }) => cause !== 'stay',
   component: CloudPlanPage,
 })
 
+type LoadedPage = Extract<Awaited<ReturnType<typeof loadPlan>>, { ok: true }>['page']
+
 function jsonScript(value: unknown): string {
   return JSON.stringify(value).replaceAll('<', '\\u003c')
 }
 
 function CloudPlanPage() {
-  const page = Route.useLoaderData()
+  const loaded = Route.useLoaderData()
+  if (loaded.refused) return <PlanRefusal status={loaded.refused} what="plan" />
+  return <LoadedPlanPage page={loaded.page} />
+}
+
+function LoadedPlanPage({ page }: { page: LoadedPage }) {
   const { planId } = Route.useParams()
   const running = Boolean(page.execution?.active)
   const boot = {

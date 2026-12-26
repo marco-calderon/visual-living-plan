@@ -517,7 +517,7 @@ function retiredViewLink(planId: string): Response {
   return new Response(null, { status: 302, headers })
 }
 
-type PlanAccess = { actor: PlanActor; signedIn: boolean }
+type PlanAccess = { actor: PlanActor; signedIn: boolean; exists: boolean }
 type PlanActor = 'account' | 'viewer' | ''
 
 /**
@@ -525,9 +525,15 @@ type PlanActor = 'account' | 'viewer' | ''
  * Sharing will return 'viewer' here for an account the owner added. The plan object already limits a viewer to read and submit.
  */
 async function planAccess(session: AuthSession | null, env: HostEnv, planId: string): Promise<PlanAccess> {
-  if (!session) return { actor: '', signedIn: false }
+  if (!session) return { actor: '', signedIn: false, exists: false }
   const row = await env.DB.prepare('SELECT user_id FROM plans WHERE id = ?').bind(planId).first<{ user_id: string }>()
-  return { actor: row && row.user_id === session.user.id ? 'account' : '', signedIn: true }
+  return { actor: row && row.user_id === session.user.id ? 'account' : '', signedIn: true, exists: Boolean(row) }
+}
+
+/** The answer to a page request from someone with no role on the plan. */
+function pageRefusal({ signedIn, exists }: PlanAccess): Response {
+  if (!signedIn) return text(401, 'Sign in required')
+  return exists ? text(403, 'This plan belongs to another account.') : text(404, 'Plan not found.')
 }
 
 async function forwardPlan(
@@ -607,9 +613,10 @@ async function loadHostedPlan(request: Request, env: HostEnv, planId: string): P
   const origin = originFor(request, env)
   const auth = createAuth(env, origin)
   const session = await readSession(auth, request, env.DB)
-  const { actor, signedIn } = await planAccess(session, env, planId)
+  const access = await planAccess(session, env, planId)
+  const { actor } = access
   const account = actor === 'account'
-  if (!actor) return signedIn ? text(403, 'This plan belongs to another account.') : text(401, 'Sign in required')
+  if (!actor) return pageRefusal(access)
   const viewResponse = await planFetch(env, planId, request, '/view', actor)
   if (!viewResponse.ok) return viewResponse
   const view = (await viewResponse.json()) as {
@@ -760,9 +767,10 @@ async function loadHostedPlanVersion(request: Request, env: HostEnv, planId: str
   const origin = originFor(request, env)
   const auth = createAuth(env, origin)
   const session = await readSession(auth, request, env.DB)
-  if (!session || !(await planOwner(request, env, auth, planId))) return text(401, 'Sign in required')
+  const access = await planAccess(session, env, planId)
+  if (!session || access.actor !== 'account') return pageRefusal(access)
   const number = versionSeq(seq)
-  const version = number ? await readPlanVersion(env.DB, planId, number).catch(() => null) : null
+  const version = number ? await readPlanVersion(env.DB, planId, number) : null
   if (!version) return text(404, 'This version is not saved.')
   const settings = await readAccountSettings(env.DB, session.user.id)
   return Response.json({

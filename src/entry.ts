@@ -3,7 +3,7 @@ import { handleHostRequest, type HostEnv } from './host/app.ts'
 import { PlanObject } from './host/planObject.ts'
 import { faviconFromAsset } from './favicon.ts'
 import { pwaIconFromAsset, pwaIconName } from './pwaIcons.ts'
-import { planIdFromPath, tanstackPage } from './pageRoutes.ts'
+import { isServerFunctionPath, planIdFromPath, tanstackPage } from './pageRoutes.ts'
 import shellWorkerSource from './shellWorker.js?raw'
 import { SHELL_WORKER_PATH, shellWorkerResponse } from './shellWorkerResponse.ts'
 import { WEB_MANIFEST_PATH, webManifestResponse } from './webManifest.ts'
@@ -24,6 +24,7 @@ export default {
     if (!upgrade && url.pathname === '/favicon.png') return serveFavicon(request, env)
     const icon = upgrade ? undefined : pwaIconName(url.pathname)
     if (icon) return serveIcon(request, env, icon)
+    if (!upgrade && isServerFunctionPath(url.pathname)) return handler.fetch(request)
     const page = upgrade ? null : tanstackPage(url.pathname, request.method)
     if (!page) return handleHostRequest(request, env)
     if (page === 'plan') {
