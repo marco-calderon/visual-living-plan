@@ -1,5 +1,24 @@
 # Changelog — 2026-12-25
 
+## 2.44.0
+
+**PR:** #TBD
+
+**Bump:** minor
+
+### Summary
+
+On the dashboard, a plan's name now opens the plan, and the chevron opens the row's details.
+
+### Improvements
+
+- Press a plan's name to go straight to the plan. Before, any press on the line only opened its details.
+- The chevron is its own button, 48px wide, so it is easier to tap. It is the only part of the line that opens or closes the details.
+
+### Notes
+
+A finished plan has no page to open, so its name stays plain text. No registry restart is needed.
+
 ## 2.43.3
 
 **PR:** [#230](https://github.com/marco-calderon/visual-living-plan/pull/230)

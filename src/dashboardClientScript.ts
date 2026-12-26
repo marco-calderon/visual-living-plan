@@ -131,31 +131,47 @@ export function dashboardClientScript(apiPath: string): string {
         return node;
       }
 
+      // The plan page. Empty for a finished plan, which has none to open.
+      function openUrl(record) {
+        return record.status === 'running' ? safeUrl(record.url || '') : '';
+      }
+
       // One line per plan: ring, title, questions, phases, last used.
       function rowHead(record, open, bodyId) {
         const activity = planActivity(record);
         const asking = openQuestions(record);
         const now = Date.now();
         const used = usedAgo(lastUsedAt(record, now), now);
-        const head = text('button', 'dash-row-head');
-        head.type = 'button';
-        head.dataset.focus = 'head';
-        head.setAttribute('aria-expanded', open ? 'true' : 'false');
-        head.setAttribute('aria-controls', bodyId);
+        const head = text('div', 'dash-row-head');
+        const name = record.title || 'Untitled plan';
+        // The name opens the plan. A finished plan has no page to open, so its name is plain text.
+        const site = openUrl(record);
+        const title = text(site ? 'a' : 'span', 'dash-row-title', name);
+        if (site) {
+          title.href = site;
+          title.dataset.focus = 'title';
+        }
+        const toggle = text('button', 'dash-chevron');
+        toggle.type = 'button';
+        toggle.dataset.focus = 'toggle';
+        toggle.setAttribute('aria-label', 'Details for ' + name);
+        toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        toggle.setAttribute('aria-controls', bodyId);
+        toggle.innerHTML = chevron;
         const ask = text('span', 'dash-row-ask');
         if (asking > 0) ask.append(text('span', 'dash-ask', questionsText(asking)));
         const when = text('span', 'dash-row-when', used);
         if (used !== 'Now') when.append(text('span', 'dash-wide', ' ago'));
         head.append(
           icon('dash-ring', progressRing(activity, asking, ringFraction(record))),
-          text('span', 'dash-row-title', record.title || 'Untitled plan'),
+          title,
           ask,
           text('span', 'dash-row-phases', phasesText(record)),
           when,
-          icon('dash-chevron', chevron),
           text('span', 'dash-sr', activityLabel[activity]),
+          toggle,
         );
-        head.addEventListener('click', () => {
+        toggle.addEventListener('click', () => {
           openPlan = openPlan === record.id ? null : record.id;
           if (latest) drawRows(latest);
         });
@@ -165,7 +181,7 @@ export function dashboardClientScript(apiPath: string): string {
       // Open plan at one end, Delete alone at the other. A finished plan has no page to open.
       function rowActions(record) {
         const node = text('div', 'dash-row-actions');
-        const site = record.status === 'running' ? safeUrl(record.url || '') : '';
+        const site = openUrl(record);
         if (site) {
           const link = text('a', 'plan-btn plan-btn-primary', 'Open plan');
           link.href = site;
@@ -187,6 +203,7 @@ export function dashboardClientScript(apiPath: string): string {
         const row = text('li', 'dash-row');
         row.dataset.plan = record.id;
         if (openQuestions(record) > 0) row.dataset.asking = '';
+        if (open) row.dataset.open = '';
         const body = text('div', 'dash-row-body');
         body.id = 'dash-plan-' + record.id;
         body.hidden = !open;
@@ -494,7 +511,7 @@ export function dashboardClientScript(apiPath: string): string {
         if (latest) drawRows(latest);
         // The button is gone. Continue from the first row it added.
         const next = rows.children[from];
-        if (next) next.querySelector('.dash-row-head').focus({ preventScroll: true });
+        if (next) next.querySelector('.dash-row-head a, .dash-row-head button').focus({ preventScroll: true });
       });
       for (const button of document.querySelectorAll('[popovertarget]')) {
         const popover = document.getElementById(button.getAttribute('popovertarget'));

@@ -159,7 +159,8 @@ export function dashboardRowsCss(): string {
     .dash-tab:focus-visible,
     .dash-icon-btn:focus-visible,
     .dash-delete:focus-visible,
-    .dash-row-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .dash-row-title:focus-visible,
+    .dash-chevron:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     /* Scrolling tabs clip an outline outside the pill. */
     .dash-tab:focus-visible { outline-offset: -2px; }
     .dash-tab[aria-pressed="true"]:focus-visible { box-shadow: inset 0 0 0 4px var(--canvas); }
@@ -230,11 +231,11 @@ export function dashboardRowsCss(): string {
 
     .dash-notice { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-xs); margin: 0 0 var(--space-sm); color: var(--muted); font-size: 14px; line-height: 1.5; }
 
-    /* The list. One line per plan. A press on the line opens its facts and actions under it. */
+    /* The list. One line per plan. The name opens the plan. The chevron opens the row's facts and actions under it. */
     .dash-list-head,
     .dash-row-head {
       display: grid;
-      grid-template-columns: 22px minmax(0, 1fr) 120px 118px 84px 18px;
+      grid-template-columns: 22px minmax(0, 1fr) 120px 118px 84px 33px;
       gap: 0 14px;
       align-items: center;
     }
@@ -248,19 +249,8 @@ export function dashboardRowsCss(): string {
     .dash-rows { margin: 0; padding: 0; list-style: none; }
     .dash-row { border-bottom: 1px solid var(--line); }
     .dash-row-head {
-      box-sizing: border-box;
-      width: 100%;
       min-height: 52px;
-      margin: 0;
-      padding: var(--space-xs) 0;
-      border: 0;
-      border-radius: 8px;
-      background: transparent;
       color: var(--ink);
-      font: inherit;
-      text-align: left;
-      cursor: pointer;
-      -webkit-tap-highlight-color: transparent;
     }
     .dash-ring svg { display: block; width: 22px; height: 22px; }
     .dash-ring-track { stroke: var(--dash-track); }
@@ -271,15 +261,20 @@ export function dashboardRowsCss(): string {
     .dash-ring-dot { fill: var(--dash-on); }
     .dash-row-title {
       min-width: 0;
+      padding: 11px 0;
       overflow: hidden;
+      border-radius: 8px;
+      color: inherit;
       font-size: 16px;
       font-weight: 500;
       line-height: 1.45;
+      text-decoration: none;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    a.dash-row-title:hover { text-decoration: underline; text-underline-offset: 3px; }
     .dash-row[data-asking] .dash-row-title { font-weight: 600; }
-    .dash-row-head[aria-expanded="true"] .dash-row-title { white-space: normal; overflow-wrap: anywhere; }
+    .dash-row[data-open] .dash-row-title { white-space: normal; overflow-wrap: anywhere; }
     .dash-ask {
       display: inline-flex;
       align-items: center;
@@ -294,8 +289,24 @@ export function dashboardRowsCss(): string {
     }
     .dash-row-phases,
     .dash-row-when { color: var(--muted); font-size: 14px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    /* The tap area reaches 15px past the list's edge, so the icon itself lines up with that edge. */
+    .dash-chevron {
+      display: grid;
+      place-items: center;
+      width: 48px;
+      height: 44px;
+      padding: 0;
+      border: 0;
+      border-radius: 999px;
+      background: transparent;
+      color: inherit;
+      cursor: pointer;
+      transition: background-color 150ms ease;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .dash-chevron:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
     .dash-chevron svg { display: block; width: 18px; height: 18px; transition: transform 150ms var(--ease-out); }
-    .dash-row-head[aria-expanded="true"] .dash-chevron svg { transform: rotate(180deg); }
+    .dash-chevron[aria-expanded="true"] svg { transform: rotate(180deg); }
     .dash-row-body { display: grid; gap: var(--space-md); padding: 4px 0 20px 36px; }
     .dash-row-body .dash-facts {
       grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -342,7 +353,7 @@ export function dashboardRowsCss(): string {
       .dash-bar { gap: var(--space-xs); margin-bottom: var(--space-sm); }
       .dash-list-head { display: none; }
       .dash-rows { border-top: 1px solid var(--line); }
-      .dash-row-head { grid-template-columns: 22px minmax(0, 1fr) auto 18px; gap: 0 12px; }
+      .dash-row-head { grid-template-columns: 22px minmax(0, 1fr) auto 33px; gap: 0 12px; }
       .dash-row-head > .dash-row-phases,
       .dash-row-when .dash-wide,
       .dash-row[data-asking] .dash-row-head > .dash-row-when,

@@ -86,7 +86,7 @@ async function open(size: { width: number; height: number }, rows: Row[] = plans
 }
 
 const titles = (page: Page) => page.locator('.dash-row-title').allTextContents()
-const head = (page: Page, id: string) => page.locator(`[data-plan="${id}"] .dash-row-head`)
+const toggle = (page: Page, id: string) => page.locator(`[data-plan="${id}"] .dash-chevron`)
 
 for (const size of WIDTHS) {
   test(`${size.name}: each plan is one line, waiting plans first, with its question in sight`, async () => {
@@ -114,7 +114,7 @@ for (const size of WIDTHS) {
       const title = page.locator('[data-plan="library"] .dash-row-title')
       const cut = () => title.evaluate((node) => node.scrollWidth > node.clientWidth)
       if (size.name === 'phone') assert.equal(await cut(), true)
-      await head(page, 'library').click()
+      await toggle(page, 'library').click()
       assert.equal(await cut(), false)
       const body = page.locator('[data-plan="library"] .dash-row-body')
       assert.match(await body.innerText(), /Answers\s+1 of 3/)
@@ -125,15 +125,43 @@ for (const size of WIDTHS) {
       assert.ok(openBox.height >= 44 && deleteBox.height >= 44)
 
       // The keyboard opens another row, which closes the first and keeps focus.
-      await head(page, 'podcast').focus()
+      await toggle(page, 'podcast').focus()
       await page.keyboard.press('Enter')
       assert.equal(await body.isVisible(), false)
       assert.equal(await page.evaluate(() => document.activeElement?.closest('.dash-row')?.getAttribute('data-plan')), 'podcast')
-      assert.equal(await page.locator('.dash-row-head[aria-expanded="true"]').count(), 1)
+      assert.equal(await page.locator('.dash-chevron[aria-expanded="true"]').count(), 1)
       // A finished plan has no page to open.
       assert.equal(await page.getByRole('link', { name: 'Open plan' }).count(), 0)
       await page.keyboard.press('Space')
-      assert.equal(await page.locator('.dash-row-head[aria-expanded="true"]').count(), 0)
+      assert.equal(await page.locator('.dash-chevron[aria-expanded="true"]').count(), 0)
+    } finally {
+      await page.close()
+    }
+  })
+
+  test(`${size.name}: the name opens the plan and only the chevron opens the row`, async () => {
+    const { page } = await open(size)
+    try {
+      const name = page.locator('[data-plan="bike"]').getByRole('link', { name: 'Bike repair log import' })
+      assert.equal(await name.getAttribute('href'), 'http://127.0.0.1:9477/plans/bike/')
+      const [nameBox, chevronBox] = [await name.boundingBox(), await toggle(page, 'bike').boundingBox()]
+      assert.ok(nameBox && nameBox.height >= 44)
+      assert.ok(chevronBox && chevronBox.width >= 48 && chevronBox.height >= 44)
+      assert.ok(nameBox.x + nameBox.width <= chevronBox.x)
+      assert.ok(chevronBox.x + chevronBox.width <= size.width)
+
+      // The rest of the line does nothing.
+      await page.locator('[data-plan="bike"] .dash-ring').click()
+      assert.equal(await page.locator('.dash-row[data-open]').count(), 0)
+      await page.getByRole('button', { name: 'Details for Bike repair log import' }).click()
+      assert.equal(await page.locator('[data-plan="bike"] .dash-row-body').isVisible(), true)
+
+      // A finished plan has no page, so its name is plain text.
+      assert.equal(await page.locator('[data-plan="podcast"] a').count(), 0)
+
+      await page.route('**/plans/bike/', (route) => route.fulfill({ contentType: 'text/html', body: 'Bike plan' }))
+      await name.click()
+      await page.waitForURL('**/plans/bike/')
     } finally {
       await page.close()
     }
@@ -142,7 +170,7 @@ for (const size of WIDTHS) {
   test(`${size.name}: Delete asks first`, async () => {
     const { page, deleted } = await open(size)
     try {
-      await head(page, 'library').click()
+      await toggle(page, 'library').click()
       await page.locator('.dash-delete').click()
       const dialog = page.getByRole('dialog', { name: 'Delete this plan?' })
       assert.match(await dialog.innerText(), /summer reading challenge/)
@@ -150,7 +178,7 @@ for (const size of WIDTHS) {
       assert.deepEqual(deleted, [])
       await page.locator('.dash-delete').click()
       await dialog.getByRole('button', { name: 'Delete' }).click()
-      await head(page, 'library').waitFor({ state: 'detached' })
+      await toggle(page, 'library').waitFor({ state: 'detached' })
       assert.deepEqual(deleted, ['library'])
     } finally {
       await page.close()
@@ -212,7 +240,7 @@ test('a refresh keeps the open row and focus, and a long list shows the rest on 
   const { page, rows, polls } = await open(WIDTHS[1]!, many)
   try {
     assert.equal(await page.locator('.dash-row').count(), 12)
-    await head(page, 'many-3').click()
+    await toggle(page, 'many-3').click()
     await page.locator('[data-plan="many-3"] .dash-delete').focus()
     // The plan gains a phase, so its row is drawn again.
     Object.assign(rows[3]!, { phaseTotal: 2, phaseDone: 1 })
@@ -220,7 +248,7 @@ test('a refresh keeps the open row and focus, and a long list shows the rest on 
     await page.locator('#refresh').dispatchEvent('click')
     await page.getByText('1 of 2 phases').waitFor()
     assert.ok(polls() > before)
-    assert.equal(await head(page, 'many-3').getAttribute('aria-expanded'), 'true')
+    assert.equal(await toggle(page, 'many-3').getAttribute('aria-expanded'), 'true')
     assert.equal(await page.evaluate(() => document.activeElement?.className), 'dash-delete')
     await page.getByRole('button', { name: 'Show 3 more' }).click()
     assert.equal(await page.locator('.dash-row').count(), 15)

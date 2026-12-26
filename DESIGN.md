@@ -35,7 +35,7 @@ The dashboards are an app screen, not a document. They are one quiet list, so a 
 
 - **Bar.** Tabs (All, Waiting, Working, Finished) with counts, then search and one options button. The options popover holds the status choices and the search options; a blue dot on its button says a choice is on. The period and its numbers sit in the Activity popover in the title bar, not on the page.
 - **Rows.** One line per plan, split by hairlines: a progress ring, the title, the question pill, the phases, and when it was last used. Order is waiting, working, idle, finished, with the newest use first. A title is cut with an ellipsis until its row opens. Below 720px a row keeps the ring, the title, and either the question or the time.
-- **Open row.** A press opens the row in place, one at a time, with the facts and then the actions. Open plan leads. Delete sits at the opposite end as red text, and asks first.
+- **Open row.** The name is a link to the plan. The chevron, a 48px wide button, opens the row in place, one at a time, with the facts and then the actions. Open plan leads. Delete sits at the opposite end as red text, and asks first.
 - **Color.** Blue marks only what needs the person or is live: a waiting question, a connected agent. An idle ring is gray `#71717a` (dark `#949494`), a finished one is a green check `#0a7a38` (dark `#4ade80`), an interrupted one is amber `#8a5300` (dark `#f5c451`). The ring changes shape too, so color never carries the status alone.
 - **Touch.** Every control is at least 44px high, and fields use 16px text so iOS does not zoom.
 

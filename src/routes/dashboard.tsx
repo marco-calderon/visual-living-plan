@@ -500,7 +500,7 @@ function Facts({ entries }: { entries: Fact[] }) {
   );
 }
 
-/** One line per plan. Pressing it opens the full title, every fact, and the actions in place. */
+/** One line per plan. The name opens the plan. The chevron opens the full title, every fact, and the actions in place. */
 function PlanRow({
   plan,
   now,
@@ -520,27 +520,42 @@ function PlanRow({
   const asking = openQuestions(plan);
   const title = plan.title || "Untitled plan";
   const used = usedAgo(lastUsedAt(plan, now), now);
+  // A finished plan has no page to open, so its name is plain text.
+  const openUrl = plan.status === "running" ? safeHttpUrl(plan.url) : "";
   const bodyId = `dash-plan-${plan.id}`;
   return (
-    <li className="dash-row" data-asking={asking > 0 ? "" : undefined}>
-      <button type="button" className="dash-row-head" aria-expanded={open} aria-controls={bodyId} onClick={onToggle}>
+    <li className="dash-row" data-asking={asking > 0 ? "" : undefined} data-open={open ? "" : undefined}>
+      <div className="dash-row-head">
         <span
           className="dash-ring"
           aria-hidden="true"
           dangerouslySetInnerHTML={{ __html: progressRing(activity, asking, ringFraction(plan)) }}
         />
-        <span className="dash-row-title">{title}</span>
+        {openUrl ? (
+          <a className="dash-row-title" href={openUrl}>
+            {title}
+          </a>
+        ) : (
+          <span className="dash-row-title">{title}</span>
+        )}
         <span className="dash-row-ask">{asking > 0 ? <span className="dash-ask">{questionsText(asking)}</span> : null}</span>
         <span className="dash-row-phases">{phasesText(plan)}</span>
         <span className="dash-row-when">
           {used}
           {used === "Now" ? null : <span className="dash-wide"> ago</span>}
         </span>
-        <span className="dash-chevron" aria-hidden="true">
-          <ChevronDown />
-        </span>
         <span className="dash-sr">{statusLabel(plan)}</span>
-      </button>
+        <button
+          type="button"
+          className="dash-chevron"
+          aria-label={`Details for ${title}`}
+          aria-expanded={open}
+          aria-controls={bodyId}
+          onClick={onToggle}
+        >
+          <ChevronDown />
+        </button>
+      </div>
       <div className="dash-row-body" id={bodyId} hidden={!open}>
         {open ? (
           <>
@@ -556,7 +571,7 @@ function PlanRow({
               })}
             />
             <PlanRowActions
-              openUrl={plan.status === "running" ? safeHttpUrl(plan.url) : ""}
+              openUrl={openUrl}
               title={title}
               offline={offline}
               planId={plan.id}
