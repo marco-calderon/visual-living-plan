@@ -27,6 +27,11 @@ export function tanstackPage(pathname: string, method: string): 'plan' | 'app' |
   return null
 }
 
+/** A page's loader calls its server function here when the page opens without a page load. */
+export function isServerFunctionPath(pathname: string): boolean {
+  return pathname.startsWith('/_serverFn/')
+}
+
 export function planIdFromPath(pathname: string): string | null {
   return PLAN_PAGE.exec(pathname)?.[1] ?? null
 }

@@ -21,6 +21,27 @@ On a phone held upright, the workflow diagram now runs from top to bottom and op
 
 A desktop window up to 480px wide gets the stacked steps too. No registry restart is needed.
 
+## 2.46.1
+
+**PR:** [#235](https://github.com/marco-calderon/visual-living-plan/pull/235)
+
+**Bump:** patch
+
+### Summary
+
+Opening a plan you cannot see on the hosted app now says why, instead of failing with a server error.
+
+### Bugs fixed
+
+- Another account's plan, or a saved version of it, answers 403 with a page that says the plan belongs to another account. It answered 500 before, and a saved version sent you to the login page.
+- A plan that does not exist, a plan missing from storage, and a version that is not saved answer 404 with a page that says so.
+- A plan page opened from inside the hosted app, without a page load, gets its data. The Worker answered those requests with "Not found".
+- A saved version that cannot be read because of a fault answers 500 and is logged, instead of reading as not saved.
+
+### Notes
+
+No migration. No registry restart needed.
+
 ## 2.46.0
 
 **PR:** [#233](https://github.com/marco-calderon/visual-living-plan/pull/233)

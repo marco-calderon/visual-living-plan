@@ -1,6 +1,7 @@
 import { createServerFn } from '@tanstack/react-start'
-import { getRequest } from '@tanstack/react-start/server'
+import { getRequest, setResponseStatus } from '@tanstack/react-start/server'
 import { reportError } from './host/reportError.ts'
+import { isRefusalStatus } from './PlanRefusal.tsx'
 
 const SAMPLE_ID = 'rate-limit-sample'
 
@@ -28,6 +29,17 @@ async function workerAndEnv() {
   return Promise.all([import('./host/app.ts'), import('cloudflare:workers')])
 }
 
+/** The host's answer for a page. It logs what it throws, so a failure becomes an answer here and Start does not log it again. */
+async function pageAnswer(load: () => Promise<Response>): Promise<Response> {
+  return load().catch(() => new Response('This page could not be loaded.', { status: 500 }))
+}
+
+/** A page that did not load. The status is also that of the page, or of this call from inside the app. */
+async function notLoaded(response: Response) {
+  if (isRefusalStatus(response.status) || response.status >= 500) setResponseStatus(response.status)
+  return { ok: false as const, status: response.status, message: await response.text() }
+}
+
 export const loadAccount = createServerFn({ method: 'GET' }).handler(async () => {
   const request = getRequest()
   const [{ handleHostRequest }, { env }] = await workerAndEnv()
@@ -49,10 +61,8 @@ export const loadPlan = createServerFn({ method: 'GET' })
   .handler(async ({ data: planId }) => {
     const request = getRequest()
     const [{ hostedPlanPage }, { env }] = await workerAndEnv()
-    const response = await hostedPlanPage(request, env, planId)
-    if (!response.ok) {
-      return { ok: false as const, status: response.status, message: await response.text() }
-    }
+    const response = await pageAnswer(() => hostedPlanPage(request, env, planId))
+    if (!response.ok) return notLoaded(response)
     const page = (await response.json()) as {
       title: string
       source: string
@@ -147,10 +157,8 @@ export const loadPlanVersion = createServerFn({ method: 'GET' })
   .handler(async ({ data }) => {
     const request = getRequest()
     const [{ hostedPlanVersionPage }, { env }] = await workerAndEnv()
-    const response = await hostedPlanVersionPage(request, env, data.planId, data.seq)
-    if (!response.ok) {
-      return { ok: false as const, status: response.status, message: await response.text() }
-    }
+    const response = await pageAnswer(() => hostedPlanVersionPage(request, env, data.planId, data.seq))
+    if (!response.ok) return notLoaded(response)
     const page = (await response.json()) as PlanVersionPage
     return { ok: true as const, page: { ...page, bootstrap: await workflowBootstrap(page.source) } }
   })

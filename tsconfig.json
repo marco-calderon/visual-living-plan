@@ -22,6 +22,7 @@
     "src/router.tsx",
     "src/shellWorker.ts",
     "src/routeTree.gen.ts",
+    "src/PlanRefusal.tsx",
     "src/PlanShell.tsx",
     "src/HostBar.tsx",
     "src/bindPlanChrome.ts",

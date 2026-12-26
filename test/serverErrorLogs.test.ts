@@ -3,7 +3,7 @@ import { afterEach, beforeEach, mock, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
 import { readFileSync } from 'node:fs'
 import { Client, InMemoryTransport as ClientTransport } from '@modelcontextprotocol/client'
-import { createHostApp, hostedPlanPage, type HostEnv } from '../src/host/app.ts'
+import { createHostApp, hostedPlanPage, hostedPlanVersionPage, type HostEnv } from '../src/host/app.ts'
 import { authLog } from '../src/host/auth.ts'
 import { createHostedPlanTools } from '../src/host/mcpTools.ts'
 import { MCP_WAIT_TASKS_SQL, hostedTaskBackend, startHostedWait } from '../src/host/mcpWaitTasks.ts'
@@ -158,6 +158,55 @@ async function signedCookie(): Promise<string> {
 test('a plan page that cannot load logs the cause and still throws', async () => {
   await assert.rejects(hostedPlanPage(new Request(`${BASE}/plans/${PLAN}`, { headers: { authorization: 'Bearer t' } }), envWith(brokenDb()), PLAN))
   onlyLog('Plan page load failed')
+})
+
+/** Two accounts, a plan with one saved version on the first, and the session of either as a bearer. */
+function twoAccounts(fail?: (sql: string) => Error | undefined) {
+  const sqlite = new Database(':memory:')
+  for (const name of ['0001_auth.sql', '0002_user_settings.sql', '0003_plan_versions.sql', '0004_one_schema.sql']) {
+    sqlite.exec(readFileSync(new URL(`../src/migrations/${name}`, import.meta.url), 'utf8'))
+  }
+  for (const id of ['owner', 'visitor']) {
+    sqlite.exec(`INSERT INTO user (id, name, email, createdAt, updatedAt) VALUES ('${id}', '${id}', '${id}@example.com', '', '');
+      INSERT INTO session (id, expiresAt, token, createdAt, updatedAt, userId) VALUES ('${id}', '2999-01-01T00:00:00.000Z', '${id}-session', '', '', '${id}')`)
+  }
+  sqlite.exec(`INSERT INTO plans (id, user_id, title, mode, status, started_at, heartbeat_at) VALUES ('${PLAN}', 'owner', '${SECRET}', 'watch', 'running', 1, 1);
+    INSERT INTO plan_versions (id, plan_id, seq, title, body, created_at) VALUES ('v1', '${PLAN}', 1, '${SECRET}', '${SECRET}', 1)`)
+  const env = envWith(d1Over(sqlite, fail))
+  const request = (who: string | null) => new Request(`${BASE}/plans/${PLAN}`, { headers: who ? { authorization: `Bearer ${who}-session` } : {} })
+  return {
+    plan: (who: string | null, id = PLAN) => hostedPlanPage(request(who), env, id),
+    version: (who: string | null, seq = '1', id = PLAN) => hostedPlanVersionPage(request(who), env, id, seq),
+  }
+}
+
+test('a plan page that is refused says why, shows nothing of the plan, and is not logged', async () => {
+  const { plan, version } = twoAccounts()
+  const answers: Array<[Response, number]> = [
+    [await plan(null), 401],
+    [await version(null), 401],
+    [await plan('visitor'), 403],
+    [await version('visitor'), 403],
+    [await version('visitor', '9'), 403],
+    [await plan('visitor', 'plan-none-0001'), 404],
+    [await version('visitor', '1', 'plan-none-0001'), 404],
+    // The plan is listed, and its storage answers 404.
+    [await plan('owner'), 404],
+    [await version('owner', '9'), 404],
+    [await version('owner', 'abc'), 404],
+    [await version('owner'), 200],
+  ]
+  for (const [index, [response, status]] of answers.entries()) {
+    assert.equal(response.status, status, `answer ${index}`)
+    assert.equal((await response.text()).includes(SECRET), status === 200)
+  }
+  assert.deepEqual(logged, [])
+})
+
+test('a saved version that cannot be read is a failure, not a missing version', async () => {
+  const { version } = twoAccounts((sql) => (sql.includes('body, created_at FROM plan_versions') ? new Error('D1_ERROR: storage is unavailable: SQLITE_IOERR') : undefined))
+  await assert.rejects(version('owner'))
+  onlyLog('Plan version page load failed')
 })
 
 test('Better Auth refusals are not logged as errors, and its faults are', () => {
