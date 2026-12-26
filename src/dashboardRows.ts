@@ -117,31 +117,63 @@ export function keepDismissOffRows(): () => void {
 
 /**
  * Expands or collapses a row on a click anywhere but its links and action buttons. The chevron is
- * one of those places, so the keyboard comes through here too. A click that ends a text selection
- * in the expanded area does nothing, and with a mouse a click on that text waits a moment, since it
- * may be the first half of a double-click that selects a word.
+ * one of those places, so the keyboard comes through here too. Selecting text in the expanded area
+ * leaves the row open. With a mouse, a click on that text waits a moment, since it may be the first
+ * half of a double-click or come just before a drag. When a slower second press arrives after the
+ * row began to close, the row opens again, and that press does nothing to what slid under it.
  */
 export function rowClicks(): (event: MouseEvent, row: Element, toggle: () => void) => void {
-  let waiting: ReturnType<typeof setTimeout> | undefined
-  function onSecondPress(event: MouseEvent) {
-    if (event.detail > 1) clearTimeout(waiting)
+  const wait = 300
+  /** Ends the watch for a second press, and with it a click still waiting. */
+  let forget = () => {}
+
+  function selecting(row: Element): boolean {
+    const body = row.querySelector('.dash-row-body')
+    const selection = window.getSelection()
+    return Boolean(body && selection && !selection.isCollapsed && selection.containsNode(body, true))
   }
+
+  function toggleSoon(row: Element, toggle: () => void) {
+    let closed = false
+    const timer = setTimeout(() => {
+      // A click on selected text clears the selection only after the click, so look now.
+      if (selecting(row)) return forget()
+      closed = true
+      toggle()
+    }, wait)
+    const over = setTimeout(() => forget(), wait * 3)
+    function onPress(event: MouseEvent) {
+      if (closed && event.detail > 1) {
+        event.preventDefault()
+        const drop = (click: Event) => click.preventDefault()
+        document.addEventListener('click', drop, true)
+        // The click follows the release at once. A drag may bring none.
+        document.addEventListener('mouseup', () => setTimeout(() => document.removeEventListener('click', drop, true)), { capture: true, once: true })
+        toggle()
+        forget()
+      } else if (closed || event.detail > 1 || (event.target instanceof Element && event.target.closest('.dash-summary'))) {
+        forget()
+      }
+    }
+    document.addEventListener('mousedown', onPress, true)
+    forget = () => {
+      clearTimeout(timer)
+      clearTimeout(over)
+      document.removeEventListener('mousedown', onPress, true)
+      forget = () => {}
+    }
+  }
+
   return (event, row, toggle) => {
     const target = event.target
     // React also sends clicks from a row's menus and dialogs, which are elsewhere in the page.
     if (event.defaultPrevented || !(target instanceof Element) || !row.contains(target)) return
-    clearTimeout(waiting)
+    forget()
     if (!target.closest('.dash-chevron')) {
       if (target.closest('a, button')) return
-      const body = row.querySelector('.dash-row-body')
-      const selection = window.getSelection()
+      if (target.closest('.dash-summary p') && event.detail === 1 && window.matchMedia('(pointer: fine)').matches) return toggleSoon(row, toggle)
       // The line itself cannot be selected, so a click there never ends a selection.
-      if (body && selection && !selection.isCollapsed && !target.closest('.dash-row-head') && selection.containsNode(body, true)) return
-      if (target.closest('.dash-summary p') && event.detail === 1 && window.matchMedia('(pointer: fine)').matches) {
-        document.addEventListener('mousedown', onSecondPress, { capture: true, once: true })
-        waiting = setTimeout(toggle, 300)
-        return
-      }
+      if (!target.closest('.dash-row-head') && selecting(row)) return
     }
     toggle()
   }
@@ -387,9 +419,9 @@ export function dashboardRowsCss(): string {
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    /* The link is only as wide as its text. On a closed row it is as tall as the line. */
-    .dash-row-title a { padding: 13px 0; color: inherit; text-decoration: none; outline: none; }
-    .dash-row[data-open] .dash-row-title a { padding: 0; }
+    /* The link is only as wide as its text. On a closed row it is as tall as the line, whatever the font. */
+    .dash-row-title a { color: inherit; text-decoration: none; outline: none; }
+    .dash-row:not([data-open]) .dash-row-title a { display: block; margin: -11px 0; padding: 11px 0; overflow-x: clip; text-overflow: ellipsis; }
     .dash-row-title a:hover { text-decoration: underline; text-underline-offset: 3px; }
     .dash-row[data-asking] .dash-row-title { font-weight: 600; }
     .dash-row[data-open] .dash-row-title { overflow-y: clip; white-space: normal; overflow-wrap: anywhere; }

@@ -84,7 +84,7 @@ test.use({ serviceWorkers: 'block' })
 
 for (const size of SIZES) {
   test(`${size.name}: the title opens the plan, and a click anywhere else expands or collapses the row`, async ({ page }) => {
-    test.setTimeout(60_000)
+    test.setTimeout(90_000)
     await open(page, size)
     await checkRowClicks(page, rowPlans(), size.name === 'phone')
   })

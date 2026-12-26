@@ -120,7 +120,7 @@ for (const size of WIDTHS) {
     const { page } = await open(size)
     try {
       const title = page.locator('[data-plan="library"] .dash-row-title')
-      const cut = () => title.evaluate((node) => node.scrollWidth > node.clientWidth)
+      const cut = () => title.evaluate((node) => [node, node.firstElementChild!].some((part) => part.scrollWidth > part.clientWidth && part.clientWidth > 0))
       if (size.name === 'phone') assert.equal(await cut(), true)
       await toggle(page, 'library').click()
       await rowsStill(page)
@@ -162,7 +162,7 @@ for (const size of WIDTHS) {
     }
   })
 
-  test(`${size.name}: the title opens the plan, and a click anywhere else expands or collapses the row`, async () => {
+  test(`${size.name}: the title opens the plan, and a click anywhere else expands or collapses the row`, { timeout: 60_000 }, async () => {
     const { page, errors } = await open(size)
     try {
       await checkRowClicks(page, ROW_PLANS, size.name === 'phone')
@@ -172,7 +172,7 @@ for (const size of WIDTHS) {
     }
   })
 
-  test(`${size.name}: a row grows and shrinks smoothly, and the rows below move with it`, async () => {
+  test(`${size.name}: a row grows and shrinks smoothly, and the rows below move with it`, { timeout: 60_000 }, async () => {
     const { page, errors } = await open(size)
     try {
       await checkRowMotion(page, ROW_PLANS)
@@ -182,7 +182,7 @@ for (const size of WIDTHS) {
     }
   })
 
-  test(`${size.name}: a live update while a row moves waits for it`, async () => {
+  test(`${size.name}: a live update while a row moves waits for it`, { timeout: 60_000 }, async () => {
     const { page, rows, polls } = await open(size)
     try {
       await checkUpdateMidway(

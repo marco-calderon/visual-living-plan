@@ -578,7 +578,8 @@ export function dashboardClientScript(apiPath: string): string {
       }
       for (const button of tabButtons) button.addEventListener('click', () => chooseFilter(button.dataset.filter));
       for (const choice of statusChoices) choice.addEventListener('change', () => chooseFilter(choice.value));
-      more.addEventListener('click', () => {
+      more.addEventListener('click', async () => {
+        await rowsStill(rows);
         showAll = true;
         const from = rows.children.length;
         if (latest) drawRows(latest);

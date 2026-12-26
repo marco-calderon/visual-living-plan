@@ -265,13 +265,16 @@ function DashboardPage() {
   }, [payload, shift, switching, filter]);
 
   // Refresh fades the rows in the commit that brings them, before paint, rather than whenever the
-  // await resumes, which React may render apart from the new rows.
+  // await resumes, which React may render apart from the new rows. A moving row holds them back.
   const swapOnRead = useRef(false);
+  const shownRead = useRef(dashboard.dataUpdatedAt);
   useLayoutEffect(() => {
+    if (moving || shownRead.current === dashboard.dataUpdatedAt) return;
+    shownRead.current = dashboard.dataUpdatedAt;
     if (!swapOnRead.current) return;
     swapOnRead.current = false;
     setShift("swap");
-  }, [dashboard.dataUpdatedAt]);
+  }, [dashboard.dataUpdatedAt, moving]);
 
   async function refresh() {
     if (refreshing) return;
