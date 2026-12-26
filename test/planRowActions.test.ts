@@ -22,7 +22,7 @@ function control(source: string, label: string): string {
   return source.slice(start, end + tag.length + 3)
 }
 
-test('an open row offers Open plan and Versions first and Delete last, with no menu to open', () => {
+test('an open row offers Open plan and Versions first and Delete last, as named icons', () => {
   const source = html({
     openUrl: 'https://plans.example/plans/abc/',
     planId: 'abc',
@@ -30,8 +30,14 @@ test('an open row offers Open plan and Versions first and Delete last, with no m
     showVersions: true,
     onDelete: async () => true,
   })
-  assert.match(source, /<a class="plan-btn plan-btn-primary" href="https:\/\/plans\.example\/plans\/abc\/">Open plan<\/a>/)
-  const order = ['Open plan', 'Versions', 'Delete'].map((label) => source.indexOf(label))
+  assert.match(control(source, 'Open plan'), /^<a class="plan-btn plan-btn-primary" href="https:\/\/plans\.example\/plans\/abc\/"/)
+  const labels = ['Open plan', 'Versions', 'Delete']
+  for (const label of labels) {
+    const button = control(source, label)
+    assert.match(button, /<svg/, label)
+    assert.equal(button.replace(/<[^>]*>/g, ''), '', label)
+  }
+  const order = labels.map((label) => source.indexOf(`aria-label="${label}"`))
   assert.ok(order.every((at, index) => at > (order[index - 1] ?? -1)), order.join())
   assert.doesNotMatch(source, /More actions/)
   // The confirmation shows only after a press.
@@ -41,7 +47,7 @@ test('an open row offers Open plan and Versions first and Delete last, with no m
 test('a finished plan has no Open plan, and Delete waits for a connection', () => {
   const source = html({ planId: 'abc', offline: true, onDelete: async () => true })
   assert.doesNotMatch(source, /Open plan/)
-  assert.match(source, /class="dash-delete" disabled=""/)
+  assert.match(source, /class="dash-delete"[^>]* disabled=""/)
 })
 
 test('neither dashboard links the plan file from a row', async () => {

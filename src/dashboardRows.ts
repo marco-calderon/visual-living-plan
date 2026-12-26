@@ -13,7 +13,7 @@ export const ROWS_SHOWN = 12
 const svg = (body: string) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`
 
-/** The local page's icons. The hosted page draws the same Lucide ones: `chart-no-axes-column`, `refresh-ccw`, `list-filter`, and `chevron-down`. */
+/** The local page's icons. The hosted page draws the same Lucide ones: `chart-no-axes-column`, `refresh-ccw`, `list-filter`, `chevron-down`, `arrow-up-right`, and `trash-2`. */
 export const DASHBOARD_ICONS = {
   activity: svg('<path d="M5 21v-6"/><path d="M12 21V3"/><path d="M19 21V9"/>'),
   refresh: svg(
@@ -21,6 +21,10 @@ export const DASHBOARD_ICONS = {
   ),
   options: svg('<path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/>'),
   chevron: svg('<path d="m6 9 6 6 6-6"/>'),
+  open: svg('<path d="M7 7h10v10"/><path d="M7 17 17 7"/>'),
+  remove: svg(
+    '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+  ),
 } as const
 
 /**
@@ -250,7 +254,7 @@ export function dashboardRowsCss(): string {
 
     .dash-notice { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-xs); margin: 0 0 var(--space-sm); color: var(--muted); font-size: 14px; line-height: 1.5; }
 
-    /* The list. One line per plan. The name opens the plan. The chevron opens the row's facts and actions under it. */
+    /* The list. One line per plan. A click on the row opens the plan. The chevron opens the row's facts and actions under it. */
     .dash-list-head,
     .dash-row-head {
       display: grid;
@@ -266,7 +270,7 @@ export function dashboardRowsCss(): string {
       font-weight: 600;
     }
     .dash-rows { margin: 0; padding: 0; list-style: none; }
-    .dash-row { border-bottom: 1px solid var(--line); }
+    .dash-row { position: relative; border-bottom: 1px solid var(--line); }
     .dash-row-head {
       box-sizing: border-box;
       align-items: start;
@@ -298,6 +302,10 @@ export function dashboardRowsCss(): string {
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    /* The name's link covers the whole row, open or not. The chevron and the actions sit above it. */
+    a.dash-row-title::after { content: ""; position: absolute; inset: 0; }
+    .dash-chevron,
+    .dash-row-actions > :is(a, button, span) { position: relative; z-index: 1; }
     a.dash-row-title:hover { text-decoration: underline; text-underline-offset: 3px; }
     .dash-row[data-asking] .dash-row-title { font-weight: 600; }
     .dash-row[data-open] .dash-row-title { white-space: normal; overflow-wrap: anywhere; }
@@ -352,23 +360,27 @@ export function dashboardRowsCss(): string {
     .dash-phase-bar i[data-part="now"] { background: color-mix(in srgb, var(--bar-tone) 50%, transparent); }
     .dash-row-body[hidden], .dash-list[hidden] { display: none; }
     .dash-row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-xs); }
-    .dash-row-actions .plan-btn { height: 44px; padding: 0 18px; font-size: 15px; }
-    .dash-row-actions .plan-btn-primary { min-width: 128px; }
-    .dash-row-actions .titlebar-action-icon { display: none; }
+    /* Icons only: each button's name is its label for screen readers and its tooltip. */
+    .dash-row-actions .plan-btn { width: 44px; height: 44px; padding: 0; }
+    .dash-row-actions .plan-btn svg, .dash-delete svg { display: block; width: 20px; height: 20px; }
+    .dash-row-actions .plan-btn.plan-action-menu { width: auto; padding: 0 12px; border-color: var(--hairline-strong); }
+    .dash-row-actions .plan-action-menu svg + svg { width: 16px; height: 16px; }
     .dash-delete {
-      min-height: 44px;
-      margin: 0 0 0 auto;
-      padding: 0 0 0 var(--space-md);
+      display: inline-grid;
+      place-items: center;
+      width: 44px;
+      height: 44px;
+      /* The icon, not its tap area, ends at the phase bar's edge. */
+      margin: 0 -12px 0 auto;
+      padding: 0;
       border: 0;
-      border-radius: 8px;
+      border-radius: 999px;
       background: transparent;
       color: var(--dash-delete);
-      font: inherit;
-      font-size: 15px;
-      font-weight: 500;
       cursor: pointer;
+      transition: background-color 150ms ease;
     }
-    .dash-delete:hover { text-decoration: underline; text-underline-offset: 3px; }
+    .dash-delete:hover:not(:disabled) { background: color-mix(in srgb, var(--dash-delete) 12%, transparent); }
     .dash-delete:disabled { opacity: 0.6; cursor: not-allowed; }
     .plan-btn.dash-more { width: 100%; height: 44px; margin-top: var(--space-xs); }
     .dash-empty { display: grid; justify-items: center; gap: var(--space-xs); padding: 72px var(--space-xl); text-align: center; }
@@ -395,8 +407,6 @@ export function dashboardRowsCss(): string {
       .dash-row[data-open] .dash-row-head > .dash-row-ask,
       .dash-row:not([data-asking]) .dash-row-head > .dash-row-ask { display: none; }
       .dash-row-body { padding-left: 34px; }
-      .dash-row-actions .plan-btn { padding: 0 14px; }
-      .dash-row-actions .plan-btn-primary { min-width: 112px; }
       .dash-running-word { display: none; }
     }
     @media (prefers-reduced-motion: reduce) {

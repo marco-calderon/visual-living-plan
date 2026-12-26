@@ -1,3 +1,4 @@
+import { ArrowUpRight, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { PlanVersionsMenuMount } from '../../client/chrome/PlanVersionsMenu.tsx'
 import {
@@ -76,7 +77,7 @@ function DeleteDialog({
   )
 }
 
-/** An open row's actions: Open plan and Versions at the start, Delete alone at the other end. */
+/** An open row's actions, as icons with their names in tooltips: Open plan and Versions at the start, Delete alone at the other end. */
 export function PlanRowActions({ openUrl, planId, title, offline, showVersions = false, onDelete }: PlanRowActionsProps) {
   const [confirming, setConfirming] = useState(false)
   const versions = showVersions && planId
@@ -84,17 +85,24 @@ export function PlanRowActions({ openUrl, planId, title, offline, showVersions =
   return (
     <div className="dash-row-actions">
       {openUrl ? (
-        <a className="plan-btn plan-btn-primary" href={openUrl}>
-          Open plan
+        <a className="plan-btn plan-btn-primary" href={openUrl} aria-label="Open plan" title="Open plan">
+          <ArrowUpRight aria-hidden="true" />
         </a>
       ) : null}
       {versions ? (
-        <PlanVersionsMenuMount planId={planId} label="Versions" triggerClassName="plan-btn plan-btn-secondary" />
+        <PlanVersionsMenuMount planId={planId} label="Versions" triggerClassName="" iconOnly />
       ) : null}
       {onDelete ? (
         <>
-          <button type="button" className="dash-delete" disabled={offline} onClick={() => setConfirming(true)}>
-            Delete
+          <button
+            type="button"
+            className="dash-delete"
+            aria-label="Delete"
+            title="Delete"
+            disabled={offline}
+            onClick={() => setConfirming(true)}
+          >
+            <Trash2 aria-hidden="true" />
           </button>
           <DeleteDialog open={confirming} onOpenChange={setConfirming} title={title || 'Untitled plan'} onDelete={onDelete} />
         </>

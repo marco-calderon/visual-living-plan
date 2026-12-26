@@ -88,6 +88,13 @@ async function open(size: { width: number; height: number }, rows: Row[] = plans
 const titles = (page: Page) => page.locator('.dash-row-title').allTextContents()
 const toggle = (page: Page, id: string) => page.locator(`[data-plan="${id}"] .dash-chevron`)
 
+/** A press at a part's middle, whatever element is on top there. */
+async function clickAt(page: Page, selector: string) {
+  const box = await page.locator(selector).boundingBox()
+  assert.ok(box, selector)
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+}
+
 for (const size of WIDTHS) {
   test(`${size.name}: each plan is one line, waiting plans first, with its question in sight`, async () => {
     const { page, errors } = await open(size)
@@ -132,7 +139,10 @@ for (const size of WIDTHS) {
       assert.equal(await link.getAttribute('href'), 'http://127.0.0.1:9477/plans/library/')
       const [openBox, deleteBox] = [await link.boundingBox(), await body.getByRole('button', { name: 'Delete' }).boundingBox()]
       assert.ok(openBox && deleteBox && deleteBox.x - (openBox.x + openBox.width) > 60)
-      assert.ok(openBox.height >= 44 && deleteBox.height >= 44)
+      for (const box of [openBox, deleteBox]) assert.ok(box.width >= 44 && box.height >= 44)
+      // Icons only: the names are for screen readers and tooltips.
+      assert.equal(await body.locator('.dash-row-actions').innerText(), '')
+      assert.equal(await body.locator('.dash-row-actions svg').count(), 2)
 
       // The keyboard opens another row, which closes the first and keeps focus.
       await toggle(page, 'podcast').focus()
@@ -149,7 +159,7 @@ for (const size of WIDTHS) {
     }
   })
 
-  test(`${size.name}: the name opens the plan and only the chevron opens the row`, async () => {
+  test(`${size.name}: a click on the row opens the plan and only the chevron opens the row`, async () => {
     const { page } = await open(size)
     try {
       const name = page.locator('[data-plan="bike"]').getByRole('link', { name: 'Bike repair log import' })
@@ -160,18 +170,28 @@ for (const size of WIDTHS) {
       assert.ok(nameBox.x + nameBox.width <= chevronBox.x)
       assert.ok(chevronBox.x + chevronBox.width <= size.width)
 
-      // The rest of the line does nothing.
-      await page.locator('[data-plan="bike"] .dash-ring').click()
-      assert.equal(await page.locator('.dash-row[data-open]').count(), 0)
       await page.getByRole('button', { name: 'Details for Bike repair log import' }).click()
       assert.equal(await page.locator('[data-plan="bike"] .dash-row-body').isVisible(), true)
 
-      // A finished plan has no page, so its name is plain text.
+      assert.match(page.url(), /\/dashboard$/)
+
+      // A finished plan has no page, so its name is plain text and its row does nothing.
       assert.equal(await page.locator('[data-plan="podcast"] a').count(), 0)
+      await clickAt(page, '[data-plan="podcast"] .dash-ring')
+      assert.match(page.url(), /\/dashboard$/)
 
       await page.route('**/plans/bike/', (route) => route.fulfill({ contentType: 'text/html', body: 'Bike plan' }))
       await name.click()
       await page.waitForURL('**/plans/bike/')
+
+      // The ring, the time, and an open row's facts open the plan too.
+      for (const part of ['.dash-ring', '.dash-row-when', '.dash-phase-bar', '.dash-place']) {
+        await page.goBack()
+        await toggle(page, 'bike').waitFor()
+        if (part.startsWith('.dash-p')) await toggle(page, 'bike').click()
+        await clickAt(page, `[data-plan="bike"] ${part}`)
+        await page.waitForURL('**/plans/bike/')
+      }
     } finally {
       await page.close()
     }
