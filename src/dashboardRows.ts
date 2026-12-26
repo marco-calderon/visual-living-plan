@@ -135,24 +135,41 @@ export function rowClicks(): (event: MouseEvent, row: Element, toggle: () => voi
 
   function toggleSoon(row: Element, toggle: () => void) {
     let closed = false
-    const timer = setTimeout(() => {
+    function act() {
       // A click on selected text clears the selection only after the click, so look now.
       if (selecting(row)) return forget()
       closed = true
       toggle()
-    }, wait)
+    }
+    let timer = setTimeout(act, wait)
     const over = setTimeout(() => forget(), wait * 3)
     function onPress(event: MouseEvent) {
       if (closed && event.detail > 1) {
         event.preventDefault()
-        const drop = (click: Event) => click.preventDefault()
+        const drop = (click: Event) => {
+          click.preventDefault()
+          click.stopPropagation()
+        }
         document.addEventListener('click', drop, true)
         // The click follows the release at once. A drag may bring none.
         document.addEventListener('mouseup', () => setTimeout(() => document.removeEventListener('click', drop, true)), { capture: true, once: true })
         toggle()
         forget()
-      } else if (closed || event.detail > 1 || (event.target instanceof Element && event.target.closest('.dash-summary'))) {
+      } else if (closed || event.detail > 1 || selecting(row) || (event.target instanceof Element && event.target.closest('.dash-summary'))) {
         forget()
+      } else {
+        // Nothing may move under a held button, or its click would miss. A click on a row ends this wait.
+        clearTimeout(timer)
+        clearTimeout(over)
+        document.addEventListener('mouseup', onRelease, true)
+      }
+    }
+    function onRelease() {
+      forget()
+      timer = setTimeout(act, 50)
+      forget = () => {
+        clearTimeout(timer)
+        forget = () => {}
       }
     }
     document.addEventListener('mousedown', onPress, true)
@@ -160,6 +177,7 @@ export function rowClicks(): (event: MouseEvent, row: Element, toggle: () => voi
       clearTimeout(timer)
       clearTimeout(over)
       document.removeEventListener('mousedown', onPress, true)
+      document.removeEventListener('mouseup', onRelease, true)
       forget = () => {}
     }
   }

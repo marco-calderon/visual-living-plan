@@ -307,3 +307,30 @@ test('a refresh keeps the open row and focus, and a long list shows the rest on 
     await page.close()
   }
 })
+
+test('the second press of a slow double-click does not press Show more, which slid under it', async () => {
+  const many = Array.from({ length: 15 }, (_, index) => row(`many-${index}`, `Garden bed ${index}`, index * HOUR))
+  const { page } = await open({ width: 1280, height: 1400 }, many)
+  try {
+    await toggle(page, 'many-11').click()
+    await rowsStill(page)
+    const more = page.getByRole('button', { name: 'Show 3 more' })
+    const line = await page.locator('[data-plan="many-11"] .dash-counts').boundingBox()
+    assert.ok(line)
+    await page.mouse.click(line.x + 8, line.y + line.height / 2)
+    await rowsStill(page)
+    // Pressed as soon as the button is under the pointer.
+    await page.waitForFunction(([x, y]) => document.elementFromPoint(x!, y!)?.id === 'more', [line.x + 8, line.y + line.height / 2])
+    await page.mouse.down({ clickCount: 2 })
+    await page.mouse.up({ clickCount: 2 })
+    await page.waitForTimeout(300)
+    await rowsStill(page)
+    assert.equal(await page.locator('.dash-row').count(), 12)
+    assert.equal(await toggle(page, 'many-11').getAttribute('aria-expanded'), 'true')
+    // The next press on it counts.
+    await more.click()
+    await page.waitForFunction(() => document.querySelectorAll('.dash-row').length === 15)
+  } finally {
+    await page.close()
+  }
+})
