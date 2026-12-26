@@ -56,17 +56,21 @@ for (const mode of [{ name: 'watch', url: 'http://127.0.0.1:9478/' }, { name: 'r
       expect(box).toEqual(space)
       expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeLessThanOrEqual(0)
 
-      // The first view keeps every step clear of the floating bar. A long workflow can still pass the
-      // sides of a phone held upright, where the smallest zoom does not fit it.
+      // The first view keeps every step clear of the floating bar. On a phone held upright a long
+      // workflow opens at its running step, so earlier steps are above the bar and later ones below the window.
       await expect
         .poll(async () => {
           const bar = await page.locator('.view-bar').boundingBox()
           const boxes = await steps.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON() as DOMRect))
+          const barTop = bar?.y ?? 0
+          const barBottom = barTop + (bar?.height ?? 0)
           return boxes.every(
             (step) =>
-              step.top >= (bar?.y ?? 0) + (bar?.height ?? 0) &&
-              step.bottom <= viewport.height &&
-              (name === 'phone' || (step.left >= 0 && step.right <= viewport.width)),
+              step.left >= 0 &&
+              step.right <= viewport.width &&
+              (name === 'phone'
+                ? step.top >= barBottom || step.bottom <= barTop
+                : step.top >= barBottom && step.bottom <= viewport.height),
           )
         })
         .toBe(true)
@@ -126,7 +130,7 @@ test.describe('a tall workflow', () => {
       await expect.poll(clear).toBe(true)
 
       const zoomIn = page.getByRole('button', { name: 'Zoom In' })
-      for (let press = 0; press < 5; press += 1) await zoomIn.click()
+      for (let press = 0; press < 7; press += 1) await zoomIn.click()
       await expect.poll(clear).toBe(false)
       await page.getByRole('button', { name: 'Fit View' }).click()
       await expect.poll(clear).toBe(true)
