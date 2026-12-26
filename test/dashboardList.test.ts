@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { chromium, type Browser, type Page } from 'playwright'
 import { renderDashboardPage } from '../src/dashboardPage.ts'
+import { checkRowClicks, checkRowMotion, checkUpdateMidway, rowsStill, type RowPlans } from './planRowChecks.ts'
 
 const HOUR = 3_600_000
 const DAY = 24 * HOUR
@@ -42,6 +43,13 @@ const plans = () => [
   row('library', LONG_TITLE, 2 * DAY, { phaseTotal: 6, interactionTotal: 3, interactionDone: 1 }),
   row('recipe', 'Move the recipe box to the new search index', 2 * HOUR, { phaseDone: 2, phaseTotal: 9, pendingCount: 1 }),
 ]
+
+const ROW_PLANS: RowPlans = {
+  short: { id: 'bike', url: 'http://127.0.0.1:9477/plans/bike/' },
+  long: 'library',
+  next: 'trail',
+  finished: 'podcast',
+}
 
 let browser: Browser
 
@@ -88,13 +96,6 @@ async function open(size: { width: number; height: number }, rows: Row[] = plans
 const titles = (page: Page) => page.locator('.dash-row-title').allTextContents()
 const toggle = (page: Page, id: string) => page.locator(`[data-plan="${id}"] .dash-chevron`)
 
-/** A press at a part's middle, whatever element is on top there. */
-async function clickAt(page: Page, selector: string) {
-  const box = await page.locator(selector).boundingBox()
-  assert.ok(box, selector)
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
-}
-
 for (const size of WIDTHS) {
   test(`${size.name}: each plan is one line, waiting plans first, with its question in sight`, async () => {
     const { page, errors } = await open(size)
@@ -119,9 +120,10 @@ for (const size of WIDTHS) {
     const { page } = await open(size)
     try {
       const title = page.locator('[data-plan="library"] .dash-row-title')
-      const cut = () => title.evaluate((node) => node.scrollWidth > node.clientWidth)
+      const cut = () => title.evaluate((node) => [node, node.firstElementChild!].some((part) => part.scrollWidth > part.clientWidth && part.clientWidth > 0))
       if (size.name === 'phone') assert.equal(await cut(), true)
       await toggle(page, 'library').click()
+      await rowsStill(page)
       assert.equal(await cut(), false)
       const body = page.locator('[data-plan="library"] .dash-row-body')
       assert.match(await body.innerText(), /0 of 6 phases\s+1 of 3 answered/)
@@ -132,7 +134,7 @@ for (const size of WIDTHS) {
       )
       assert.ok(titleBox && chevronBox && ringBox)
       if (size.name === 'phone') assert.ok(titleBox.height > 80)
-      for (const box of [chevronBox, ringBox]) assert.ok(Math.abs(box.y + box.height / 2 - (titleBox.y + 22.6)) < 1.5)
+      for (const box of [chevronBox, ringBox]) assert.ok(Math.abs(box.y + box.height / 2 - (titleBox.y + 11.5)) < 1.5)
       // It keeps its place at the end of the line, under the other rows' chevrons.
       assert.equal(chevronBox.x, (await toggle(page, 'recipe').boundingBox())?.x)
       const link = body.getByRole('link', { name: 'Open plan' })
@@ -147,6 +149,7 @@ for (const size of WIDTHS) {
       // The keyboard opens another row, which closes the first and keeps focus.
       await toggle(page, 'podcast').focus()
       await page.keyboard.press('Enter')
+      await rowsStill(page)
       assert.equal(await body.isVisible(), false)
       assert.equal(await page.evaluate(() => document.activeElement?.closest('.dash-row')?.getAttribute('data-plan')), 'podcast')
       assert.equal(await page.locator('.dash-chevron[aria-expanded="true"]').count(), 1)
@@ -159,63 +162,56 @@ for (const size of WIDTHS) {
     }
   })
 
-  test(`${size.name}: a click on the row opens the plan and only the chevron opens the row`, async () => {
-    const { page } = await open(size)
+  test(`${size.name}: the title opens the plan, and a click anywhere else expands or collapses the row`, { timeout: 60_000 }, async () => {
+    const { page, errors } = await open(size)
     try {
-      const name = page.locator('[data-plan="bike"]').getByRole('link', { name: 'Bike repair log import' })
-      assert.equal(await name.getAttribute('href'), 'http://127.0.0.1:9477/plans/bike/')
-      const [nameBox, chevronBox] = [await name.boundingBox(), await toggle(page, 'bike').boundingBox()]
-      assert.ok(nameBox && nameBox.height >= 44)
-      assert.ok(chevronBox && chevronBox.width >= 48 && chevronBox.height >= 44)
-      assert.ok(nameBox.x + nameBox.width <= chevronBox.x)
-      assert.ok(chevronBox.x + chevronBox.width <= size.width)
-
-      await page.getByRole('button', { name: 'Details for Bike repair log import' }).click()
-      assert.equal(await page.locator('[data-plan="bike"] .dash-row-body').isVisible(), true)
-
-      assert.match(page.url(), /\/dashboard$/)
-
-      // A finished plan has no page, so its name is plain text and its row does nothing.
-      assert.equal(await page.locator('[data-plan="podcast"] a').count(), 0)
-      await clickAt(page, '[data-plan="podcast"] .dash-ring')
-      assert.match(page.url(), /\/dashboard$/)
-
-      await page.route('**/plans/bike/', (route) => route.fulfill({ contentType: 'text/html', body: 'Bike plan' }))
-      await name.click()
-      await page.waitForURL('**/plans/bike/')
-
-      // The ring, the time, and an open row's facts open the plan too.
-      for (const part of ['.dash-ring', '.dash-row-when', '.dash-phase-bar', '.dash-place']) {
-        await page.goBack()
-        await toggle(page, 'bike').waitFor()
-        if (part.startsWith('.dash-p')) await toggle(page, 'bike').click()
-        await clickAt(page, `[data-plan="bike"] ${part}`)
-        await page.waitForURL('**/plans/bike/')
-      }
+      await checkRowClicks(page, ROW_PLANS, size.name === 'phone')
+      assert.deepEqual(errors, [])
     } finally {
       await page.close()
     }
   })
 
-  test(`${size.name}: a press that closes a popover does not open the plan under it`, async () => {
-    const { page } = await open(size)
+  test(`${size.name}: a row grows and shrinks smoothly, and the rows below move with it`, { timeout: 60_000 }, async () => {
+    const { page, errors } = await open(size)
     try {
-      await page.route('**/plans/bike/', (route) => route.fulfill({ contentType: 'text/html', body: 'Bike plan' }))
-      const popover = page.locator('#dash-options')
-      await page.getByRole('button', { name: 'Filter and search options' }).click()
-      assert.equal(await popover.isVisible(), true)
-      // The row's left end is clear of the popover at both widths.
-      const row = await page.locator('[data-plan="bike"]').boundingBox()
-      assert.ok(row)
-      const press = () => page.mouse.click(row.x + 4, row.y + row.height - 4)
-      await press()
-      await popover.waitFor({ state: 'hidden' })
-      await page.waitForTimeout(200)
-      assert.match(page.url(), /\/dashboard$/)
+      await checkRowMotion(page, ROW_PLANS)
+      assert.deepEqual(errors, [])
+    } finally {
+      await page.close()
+    }
+  })
 
-      // The next press opens it.
-      await press()
-      await page.waitForURL('**/plans/bike/')
+  test(`${size.name}: a live update while a row moves waits for it`, { timeout: 60_000 }, async () => {
+    const { page, rows, polls } = await open(size)
+    try {
+      await checkUpdateMidway(
+        page,
+        'bike',
+        'podcast',
+        async () => {
+          // The plan gains a phase and, with an agent on it, moves up.
+          Object.assign(rows.find((entry) => entry.id === 'bike')!, { phaseDone: 4, agentConnected: true, heartbeatAt: Date.now() })
+          const before = polls()
+          await page.locator('#refresh').dispatchEvent('click')
+          while (polls() === before) await page.waitForTimeout(10)
+        },
+        '4 of 7 phases',
+      )
+      assert.equal((await titles(page)).findIndex((title) => title.startsWith('Bike')), 2)
+
+      // A row that is already open is drawn again without moving.
+      await page.evaluate(() => {
+        const seen = window as Window & { __runs?: number }
+        seen.__runs = 0
+        document.addEventListener('transitionrun', (event) => {
+          if ((event.target as Element).matches('.dash-row-fold, .dash-row-name')) seen.__runs! += 1
+        })
+      })
+      Object.assign(rows.find((entry) => entry.id === 'bike')!, { phaseDone: 5 })
+      await page.locator('#refresh').dispatchEvent('click')
+      await page.locator('.dash-counts').getByText('5 of 7 phases').waitFor()
+      assert.equal(await page.evaluate(() => (window as Window & { __runs?: number }).__runs), 0)
     } finally {
       await page.close()
     }

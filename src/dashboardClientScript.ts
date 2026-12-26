@@ -18,7 +18,7 @@ import {
   summaryFacts,
   usedAgo,
 } from './dashboardFormat'
-import { DASHBOARD_ICONS, keepDismissOffRows, phaseBar, placePopover, progressRing, ROWS_SHOWN } from './dashboardRows'
+import { DASHBOARD_ICONS, keepDismissOffRows, phaseBar, placePopover, progressRing, rowClicks, ROWS_SHOWN, rowsStill } from './dashboardRows'
 import { rowSkeletonHtml, searchSkeletonHtml } from './dashboardLoading'
 import {
   highlightParts,
@@ -72,6 +72,8 @@ export function dashboardClientScript(apiPath: string): string {
       const usedAgo = (${usedAgo.toString()});
       const placePopover = (${placePopover.toString()});
       const keepDismissOffRows = (${keepDismissOffRows.toString()});
+      const rowsStill = (${rowsStill.toString()});
+      const rowClick = (${rowClicks.toString()})();
       const chevron = ${JSON.stringify(DASHBOARD_ICONS.chevron)};
       const openIcon = ${JSON.stringify(DASHBOARD_ICONS.open)};
       const removeIcon = ${JSON.stringify(DASHBOARD_ICONS.remove)};
@@ -146,13 +148,17 @@ export function dashboardClientScript(apiPath: string): string {
         const used = usedAgo(lastUsedAt(record, now), now);
         const head = text('div', 'dash-row-head');
         const name = record.title || 'Untitled plan';
-        // The name's link covers the row and opens the plan. A finished plan has no page to open, so its name is plain text.
+        // The name opens the plan. A finished plan has no page to open, so its name is plain text.
         const site = openUrl(record);
-        const title = text(site ? 'a' : 'span', 'dash-row-title', name);
+        const title = text('span', 'dash-row-title', site ? null : name);
         if (site) {
-          title.href = site;
-          title.dataset.focus = 'title';
+          const link = text('a', '', name);
+          link.href = site;
+          link.dataset.focus = 'title';
+          title.append(link);
         }
+        const titleSpace = text('div', 'dash-row-name');
+        titleSpace.append(title);
         const toggle = text('button', 'dash-chevron');
         toggle.type = 'button';
         toggle.dataset.focus = 'toggle';
@@ -166,17 +172,13 @@ export function dashboardClientScript(apiPath: string): string {
         if (used !== 'Now') when.append(text('span', 'dash-wide', ' ago'));
         head.append(
           icon('dash-ring', progressRing(activity, asking, ringFraction(record))),
-          title,
+          titleSpace,
           ask,
           text('span', 'dash-row-phases', phasesText(record)),
           when,
           text('span', 'dash-sr', activityLabel[activity]),
           toggle,
         );
-        toggle.addEventListener('click', () => {
-          openPlan = openPlan === record.id ? null : record.id;
-          if (latest) drawRows(latest);
-        });
         return head;
       }
 
@@ -241,14 +243,59 @@ export function dashboardClientScript(apiPath: string): string {
         row.dataset.plan = record.id;
         if (openQuestions(record) > 0) row.dataset.asking = '';
         if (open) row.dataset.open = '';
-        const body = text('div', 'dash-row-body');
-        body.id = 'dash-plan-' + record.id;
-        body.hidden = !open;
-        row.append(rowHead(record, open, body.id), body);
-        if (open) {
-          body.append(summaryBlock(record), rowActions(record));
-        }
+        const fold = text('div', 'dash-row-fold');
+        fold.id = 'dash-plan-' + record.id;
+        const clip = text('div', 'dash-row-clip');
+        if (open) clip.append(rowBody(record));
+        fold.append(clip);
+        row.append(rowHead(record, open, fold.id), fold);
+        row.addEventListener('click', (event) => rowClick(event, row, () => toggleRow(record.id)));
         return row;
+      }
+
+      function rowBody(record) {
+        const body = text('div', 'dash-row-body');
+        body.append(summaryBlock(record), rowActions(record));
+        return body;
+      }
+
+      // One row is open at a time. The rows change in place, so their transitions run, and a click
+      // midway turns them around from where they are.
+      function toggleRow(id) {
+        const last = openPlan;
+        openPlan = last === id ? null : id;
+        if (last !== null) foldRow(last);
+        if (openPlan !== null) foldRow(openPlan);
+      }
+
+      function foldRow(id) {
+        const row = rows.querySelector('[data-plan="' + CSS.escape(id) + '"]');
+        const record = latest && latest.plans.find((plan) => plan.id === id);
+        if (!row || !record) return;
+        // Its entrance is over. What it leaves behind would read as a change on the next poll.
+        row.className = 'dash-row';
+        row.removeAttribute('style');
+        const open = openPlan === id;
+        const clip = row.querySelector('.dash-row-clip');
+        if (open && !clip.firstChild) clip.append(rowBody(record));
+        row.dataset.open = open ? '' : 'closing';
+        row.querySelector('.dash-chevron').setAttribute('aria-expanded', open ? 'true' : 'false');
+        clip.querySelector('.dash-row-actions').inert = !open;
+        if (open) drawn.set(row, row.outerHTML);
+        else endFold(row);
+      }
+
+      // A closing row that has stopped moving drops its contents and its open layout.
+      function endFold(row) {
+        if (row.dataset.open !== 'closing' || row.querySelector('.dash-row-fold').getAnimations().length > 0) return;
+        delete row.dataset.open;
+        row.querySelector('.dash-row-clip').replaceChildren();
+        drawn.set(row, row.outerHTML);
+      }
+      for (const name of ['transitionend', 'transitioncancel']) {
+        rows.addEventListener(name, (event) => {
+          if (event.target.classList.contains('dash-row-fold')) endFold(event.target.closest('.dash-row'));
+        });
       }
 
       // The rows as last drawn, so a poll that changes nothing leaves the page alone.
@@ -400,13 +447,13 @@ export function dashboardClientScript(apiPath: string): string {
           return;
         }
         showEmpty([]);
-        const next = matching.slice(0, limit).map((record, index) => {
-          const row = renderRow(record);
+        const next = matching.slice(0, limit).map(renderRow);
+        setRows(next, reveal || fade);
+        // Added last, so the next poll does not take the class for a change and draw every row again.
+        next.forEach((row, index) => {
           if (reveal || fade) row.classList.add('enter');
           if (reveal) row.style.animationDelay = Math.min(index, 8) * 30 + 'ms';
-          return row;
         });
-        setRows(next, reveal || fade);
       }
 
       // Nothing slides and nothing fades out first: the new rows replace the old ones in the same
@@ -492,6 +539,7 @@ export function dashboardClientScript(apiPath: string): string {
           const response = await fetch(apiPath + '?period=' + encodeURIComponent(period), { cache: 'no-store' });
           if (!response.ok) throw new Error('Request failed');
           const payload = await response.json();
+          await rowsStill(rows);
           // A newer read is on the way. It paints instead.
           if (mine !== refreshToken) return;
           awaitingPaint = true;
@@ -530,7 +578,8 @@ export function dashboardClientScript(apiPath: string): string {
       }
       for (const button of tabButtons) button.addEventListener('click', () => chooseFilter(button.dataset.filter));
       for (const choice of statusChoices) choice.addEventListener('change', () => chooseFilter(choice.value));
-      more.addEventListener('click', () => {
+      more.addEventListener('click', async () => {
+        await rowsStill(rows);
         showAll = true;
         const from = rows.children.length;
         if (latest) drawRows(latest);
