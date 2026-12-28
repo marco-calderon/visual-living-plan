@@ -1,6 +1,6 @@
 .plan-corner-actions {
   position: fixed;
-  right: 16px;
+  right: calc(var(--pane-right) + 16px);
   bottom: 16px;
   z-index: 40;
   display: flex;
@@ -130,10 +130,27 @@ body.plan-grab-armed .mermaid-diagram.is-maximized .mermaid-control {
   .plan-comment-progress svg { animation: none; }
 }
 
+/*
+ * The room the Messages pane takes from the plan (client/messagesPane.ts). Registered as lengths, so
+ * one transition on the root moves the column and every part fixed to the window together.
+ */
+@property --pane-left { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@property --pane-right { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@property --pane-bottom { syntax: '<length>'; inherits: true; initial-value: 0px; }
+
+html {
+  transition:
+    --pane-left 220ms var(--ease-drawer),
+    --pane-right 220ms var(--ease-drawer),
+    --pane-bottom 220ms var(--ease-drawer);
+}
+
+html[data-pane-dragging] { transition: none; user-select: none; }
+
 .plan-agent-dock {
   position: fixed;
-  left: 0;
-  right: 0;
+  left: var(--pane-left);
+  right: var(--pane-right);
   bottom: 0;
   z-index: 45;
   display: flex;
@@ -142,17 +159,11 @@ body.plan-grab-armed .mermaid-diagram.is-maximized .mermaid-control {
   pointer-events: none;
 }
 
-.plan-agent-tray {
-  /* Wider than its button. Only the button and the open panel take presses, not the space beside them. */
-  position: relative;
-  width: min(26.25rem, calc(100% - 8rem));
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
 button.plan-agent-toggle {
   pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   border: 1px solid var(--line);
   background: var(--paper);
   color: var(--ink);
@@ -163,62 +174,146 @@ button.plan-agent-toggle {
   box-shadow: var(--shadow);
 }
 
-.plan-agent-toggle.is-working {
+button.plan-agent-toggle.has-reply { padding-right: 6px; }
+
+.plan-agent-toggle.is-working:not(.has-reply) {
   display: grid;
   place-items: center;
   width: 2.25rem;
   height: 2.25rem;
   padding: 0;
-  color: var(--accent);
 }
 
-.plan-agent-panel {
-  position: absolute;
-  left: 0;
-  right: 0;
+.plan-agent-toggle.is-working { color: var(--accent); }
+
+.plan-agent-new {
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  font-size: 0.75rem;
+}
+
+/* Beside the plan, under the title bar. It covers nothing: the page keeps clear of --pane-left and --pane-right. */
+.plan-agent-pane {
+  position: fixed;
+  z-index: 46;
+  top: var(--titlebar-offset);
   bottom: 0;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  border: 1px solid var(--line);
-  border-radius: 16px;
+  right: 0;
+  width: var(--pane-right);
+  overflow: hidden;
+  visibility: hidden;
   background: var(--paper);
   color: var(--ink);
-  box-shadow: var(--shadow);
-  padding: 0;
-  height: min(32rem, 72vh);
-  max-height: min(32rem, 72vh);
-  overflow: hidden;
-  transform-origin: bottom center;
-  opacity: 0;
-  transform: scale(0.96);
-  pointer-events: none;
-  visibility: hidden;
-  transition:
-    opacity 200ms var(--ease-out),
-    transform 200ms var(--ease-out),
-    visibility 0s linear 200ms;
+  transition: visibility 0s linear 220ms;
 }
 
-.plan-agent-tray.is-open .plan-agent-panel {
-  opacity: 1;
-  transform: scale(1);
-  pointer-events: auto;
+.plan-agent-pane[data-side='left'] {
+  right: auto;
+  left: 0;
+  width: var(--pane-left);
+}
+
+.plan-agent-pane.is-open {
   visibility: visible;
-  transition:
-    opacity 200ms var(--ease-out),
-    transform 200ms var(--ease-out),
-    visibility 0s linear 0s;
+  transition: visibility 0s;
+}
+
+/* A maximized diagram covers the title bar, so the pane goes up to the top beside it. */
+body.mermaid-maximized .plan-agent-pane { top: 0; }
+
+.plan-agent-pane-body {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  width: var(--pane-width);
+  border-left: 1px solid var(--line);
+}
+
+.plan-agent-pane[data-side='left'] .plan-agent-pane-body {
+  left: auto;
+  right: 0;
+  border-left: 0;
+  border-right: 1px solid var(--line);
+}
+
+.plan-agent-pane-edge {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 10px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.plan-agent-pane-edge::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  background: var(--focus);
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+
+.plan-agent-pane[data-side='left'] .plan-agent-pane-edge,
+.plan-agent-pane[data-side='left'] .plan-agent-pane-edge::after {
+  left: auto;
+  right: 0;
+}
+
+.plan-agent-pane-edge:hover::after,
+.plan-agent-pane-edge:focus-visible::after,
+html[data-pane-dragging] .plan-agent-pane-edge::after { opacity: 1; }
+.plan-agent-pane-edge:focus-visible { outline: none; }
+
+.plan-agent-pane-tools {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  margin: -6px -8px -6px 0;
+}
+
+.plan-agent-pane-tools button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted, var(--ink));
+  cursor: pointer;
+}
+
+.plan-agent-pane-tools button:hover {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  color: var(--ink);
+}
+
+.plan-agent-pane-tools button:focus-visible,
+.plan-agent-sheet-handle:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
 }
 
 .plan-agent-chat-header {
   flex: 0 0 auto;
   display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
   padding: 1rem 1.1rem 0.85rem;
-  border-bottom: 1px solid color-mix(in srgb, var(--ink) 18%, transparent);
+  border-bottom: 1px solid var(--line);
 }
 
 .plan-agent-chat-title {
@@ -227,7 +322,7 @@ button.plan-agent-toggle {
 }
 
 .plan-agent-chat-subtitle {
-  margin: 0;
+  margin: 0.2rem 0 0;
   color: var(--muted, var(--ink));
   font: 400 0.8125rem/1.4 var(--font-body);
 }
@@ -237,7 +332,10 @@ button.plan-agent-toggle {
   position: relative;
   overflow-anchor: none;
   flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
   overflow: auto;
+  overscroll-behavior: contain;
   min-height: 0;
   padding: 1rem 1.1rem;
 }
@@ -353,15 +451,105 @@ button.plan-agent-toggle {
 .plan-agent-status.is-issues { color: var(--warn); }
 
 @media (prefers-reduced-motion: reduce) {
-  .plan-agent-panel,
-  .plan-agent-tray.is-open .plan-agent-panel {
-    transform: none;
-    transition: opacity 150ms var(--ease-out), visibility 0s linear 150ms;
-  }
-  .plan-agent-tray.is-open .plan-agent-panel {
-    transition: opacity 150ms var(--ease-out), visibility 0s linear 0s;
-  }
+  html { transition: none; }
+  .plan-agent-pane { transition: none; }
   .plan-agent-status.is-working .plan-comment-progress svg { animation: none; }
+}
+
+/* No room beside the plan: the pane takes the lower part, and the plan scrolls in what is left. */
+@media (max-width: 719.98px) {
+  html[data-messages-pane='sheet'] { scroll-padding-bottom: var(--pane-bottom); }
+
+  .plan-agent-pane,
+  .plan-agent-pane[data-side='left'] {
+    top: auto;
+    left: 0;
+    right: 0;
+    width: auto;
+    height: var(--pane-bottom);
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.1);
+  }
+
+  body.mermaid-maximized .plan-agent-pane { top: auto; }
+
+  .plan-agent-pane-body,
+  .plan-agent-pane[data-side='left'] .plan-agent-pane-body {
+    bottom: auto;
+    left: 0;
+    width: 100%;
+    height: var(--pane-height);
+    border: 0;
+    border-top: 1px solid var(--hairline-strong, var(--line));
+  }
+
+  .plan-agent-sheet-handle {
+    flex: none;
+    width: 100%;
+    height: 24px;
+    margin-bottom: -10px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: grab;
+    touch-action: none;
+  }
+
+  .plan-agent-sheet-handle::before {
+    content: '';
+    display: block;
+    width: 40px;
+    height: 4px;
+    margin: 0 auto;
+    border-radius: 999px;
+    background: var(--hairline-strong, var(--line));
+  }
+
+  .plan-agent-chat-header {
+    align-items: center;
+    padding-block: 0.7rem 0.55rem;
+    touch-action: none;
+  }
+
+  .plan-agent-chat-subtitle { display: none; }
+  .plan-agent-pane-tools button { width: 44px; height: 44px; }
+  .plan-agent-composer { margin-bottom: max(0.85rem, env(safe-area-inset-bottom)); }
+  /* 16px, so iOS does not zoom the page. */
+  .plan-agent-composer-input { min-height: 1.7rem; height: 1.7rem; font-size: 1rem; }
+
+  html[data-messages-pane='sheet'] :is(.plan-corner-actions, .review-dock, .plan-toc-toggle) { display: none; }
+}
+
+@media (max-width: 639.98px) {
+  body[data-plan-mode='review'] .plan-corner-actions .plan-kbd { display: none; }
+}
+
+@media (max-width: 559.98px) {
+  /* Beside Deny, so it does not cover Comment. */
+  body[data-plan-mode='review'] .plan-agent-dock { justify-content: flex-start; padding-left: 77px; }
+  body[data-plan-mode='review'] .plan-corner-actions { right: 12px; }
+  /* No room for the words there: a dot on the button. Its label says the same. */
+  body[data-plan-mode='review'] button.plan-agent-toggle.has-reply { position: relative; padding-right: 12px; }
+  body[data-plan-mode='review'] .plan-agent-new {
+    position: absolute;
+    top: -2px;
+    right: 4px;
+    width: 10px;
+    height: 10px;
+    padding: 0;
+    overflow: hidden;
+    text-indent: 1rem;
+  }
+}
+
+/* Four buttons do not fit in one row: Messages goes above Approve. */
+@media (max-width: 389.98px) {
+  body[data-plan-mode='review'] .plan-agent-dock { justify-content: flex-end; padding: 0 12px 4rem; }
+}
+
+@media print {
+  .plan-agent-pane,
+  .plan-agent-dock { display: none; }
+  html { --pane-left: 0px !important; --pane-right: 0px !important; --pane-bottom: 0px !important; transition: none; }
 }
 
 .plan-agent-empty {
@@ -422,6 +610,8 @@ button.plan-agent-toggle {
 }
 
 .plan-agent-chat {
+  /* A short chat stays next to the message box. */
+  margin-top: auto;
   display: flex;
   flex-direction: column;
   gap: 1rem;

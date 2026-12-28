@@ -177,7 +177,8 @@ export const hostToolbarControlsCss = `
   letter-spacing: 0.02em;
 }
 .account-menu-name { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.plan-menu-positioner { z-index: 30; }
+/* Over the Messages pane (46), which starts right under the title bar. */
+.plan-menu-positioner { z-index: 60; }
 .plan-menu-popup {
   box-sizing: border-box;
   min-width: 11rem;

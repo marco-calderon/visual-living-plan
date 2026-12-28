@@ -29,15 +29,13 @@ async function open(page: Page) {
 }
 
 async function openTray(page: Page) {
-  // Focus, not a click: the panel opens on hover and covers the button before a click lands.
-  await page.locator('.plan-agent-toggle').focus()
-  await box(page).focus()
+  await page.locator('.plan-agent-toggle').click()
   await expect(panel(page)).toBeVisible()
 }
 
 async function closeTray(page: Page) {
-  await page.mouse.click(5, 300)
-  await expect(page.locator('.plan-agent-tray')).not.toHaveClass(/is-open/)
+  await page.getByRole('button', { name: 'Close messages' }).click()
+  await expect(panel(page)).toBeHidden()
 }
 
 async function send(page: Page, text: string) {
@@ -107,6 +105,33 @@ for (const size of [
       expect(await fromBottom(page)).toBe(0)
     })
 
+    test('a reply stays when an older copy of the plan arrives after it', async ({ page }) => {
+      const id = await post(page, 'First message')
+      let release = () => {}
+      const released = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      let held = false
+      await page.route('**/api/snapshot', async (route) => {
+        const response = await route.fetch()
+        if (!held) {
+          held = true
+          await released
+        }
+        await route.fulfill({ response })
+      })
+      await open(page)
+      await expect.poll(() => held).toBe(true)
+      await reply(page, id, 'Reply during the refresh')
+      await expect(page.locator('.plan-agent-new')).toBeAttached()
+      const arrived = page.waitForResponse('**/api/snapshot')
+      release()
+      await arrived
+      await openTray(page)
+      await page.waitForTimeout(800)
+      expect(await bubbles(page)).toEqual(['First message', 'Reply during the refresh'])
+    })
+
     test('a reply above the reading place does not move what the person reads', async ({ page }) => {
       const ids: string[] = []
       for (let index = 1; index <= 14; index += 1) ids.push(await post(page, `Message ${index}`))
@@ -135,13 +160,15 @@ for (const size of [
       await expect(page.getByText('Message 13', { exact: true })).toBeInViewport()
     })
 
-    test('a reply that opens the panel is in view, also under an old message', async ({ page }) => {
+    test('a new reply is in view when the pane opens, also under an old message', async ({ page }) => {
       const ids: string[] = []
       for (let index = 1; index <= 12; index += 1) ids.push(await post(page, `Message ${index}`))
       await open(page)
       await expect(page.locator('.plan-agent-toggle')).toHaveText('Messages 12')
       await reply(page, ids[0]!, 'Reply to the oldest')
-      await expect(panel(page)).toBeVisible()
+      await expect(page.locator('.plan-agent-new')).toBeAttached()
+      await expect(panel(page)).toBeHidden()
+      await openTray(page)
       await expect(page.getByText('Reply to the oldest')).toBeInViewport({ ratio: 1 })
 
       // The next time it opens, it is on the newest message again.
@@ -172,6 +199,34 @@ for (const size of [
       await page.getByLabel('Message for the agent').press('Control+Enter')
       await expect(chat.getByText('One more')).toBeInViewport()
       expect(await fromBottom(page, '.plan-comment-chat')).toBe(0)
+    })
+
+    test('a comment marked addressed stays so while the host has not answered', async ({ page }) => {
+      await open(page)
+      const part = page.locator('[data-plan-part]').filter({ hasText: 'Redis dependency' }).first()
+      const partId = (await part.getAttribute('data-plan-part'))!
+      const kind = (await part.getAttribute('data-plan-kind'))!
+      const id = await post(page, 'Part comment', partId, kind)
+      await reply(page, id, 'Part reply')
+      let release = () => {}
+      const released = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      await page.route('**/address', async (route) => {
+        await released
+        await route.continue()
+      })
+      const address = page.getByRole('button', { name: 'Mark addressed' })
+      await address.click()
+      await expect(address).toHaveCount(0)
+      // A refresh now brings the host's copy, which is not addressed yet.
+      await page.evaluate(() => (window as unknown as { __livingPlanOffline: { syncPlan: () => Promise<void> } }).__livingPlanOffline.syncPlan())
+      await page.waitForTimeout(500)
+      await expect(address).toHaveCount(0)
+      release()
+      await page.waitForResponse('**/address')
+      await page.waitForTimeout(500)
+      await expect(address).toHaveCount(0)
     })
 
     for (const reducedMotion of ['no-preference', 'reduce'] as const) {

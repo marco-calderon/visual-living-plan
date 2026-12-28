@@ -10,6 +10,7 @@
  * and one bar follow the pointer, so the page's blocks stay as React drew them.
  * ------------------------------------------------------------------------------------------- */
 
+import { planEdges } from './messagesPane.ts'
 import { BAR_HEIGHT, barFit } from './addBar.ts'
 import { textOffsetAt } from './caretSpot.ts'
 import { isTap, isTouchPointer } from './pointerKind.ts'
@@ -615,8 +616,9 @@ export function bindBlockEditButton(options: BlockEditActions): BlockEditBinding
     // gutter right of the column when there is room, over the block's corner when there is not.
     const padTop = Number.parseFloat(getComputedStyle(block).paddingTop) || 0
     const titleBar = (document.querySelector('.view-bar') ?? document.querySelector('header.titlebar'))?.getBoundingClientRect().bottom ?? 0
-    const roomRight = window.innerWidth - rect.right >= width + 24
-    const left = roomRight ? rect.right + 12 : Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8))
+    const edges = planEdges()
+    const roomRight = edges.right - rect.right >= width + 24
+    const left = roomRight ? rect.right + 12 : Math.max(edges.left + 8, Math.min(rect.right - width, edges.right - width - 8))
     const firstLine = roomRight ? rect.top + padTop : rect.top + padTop - height - 4
     // Never under the toolbar: a block whose top has scrolled away keeps the pill below the bar.
     const top = Math.min(Math.max(firstLine, titleBar + 8), rect.bottom - height)

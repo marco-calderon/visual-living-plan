@@ -1,6 +1,29 @@
 import { expect, test } from '@playwright/test'
+import { useOwnPlanServer } from './fixtures/ownServer'
 
-test.use({ baseURL: 'http://127.0.0.1:9478' })
+useOwnPlanServer(9519, 'watch')
+
+// First: the Messages button is not on the page until the plan has a message.
+test('the first reply marks the button when it arrives together with its message', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.locator('body')).toHaveAttribute('data-plan-connection', 'open')
+  await expect(page.locator('.plan-agent-toggle')).toHaveCount(0)
+  // The page is busy while both arrive, so it handles them before it draws.
+  await page.evaluate(() => {
+    setTimeout(() => {
+      const until = performance.now() + 1000
+      while (performance.now() < until);
+    })
+  })
+  const posted = await page.request.post('/api/comments', { data: { partId: 'review:message', kind: 'message', text: 'First message' } })
+  const { comment } = (await posted.json()) as { comment: { id: string } }
+  expect((await page.request.post(`/api/comments/${comment.id}/reply`, { data: { text: 'First answer' } })).ok()).toBeTruthy()
+  await expect(page.locator('.plan-agent-new')).toBeAttached()
+
+  // A reply that is there when the page loads is not new.
+  await page.reload()
+  await expect(page.locator('.plan-agent-toggle')).toHaveText('Messages 1')
+})
 
 test('an agent reply shows on the part thread and on the message tray', async ({ page }) => {
   await page.goto('/')
@@ -44,6 +67,9 @@ test('an agent reply shows on the part thread and on the message tray', async ({
   })
   expect(trayReply.ok()).toBeTruthy()
 
+  // A reply does not move the plan: it marks the button, and the pane opens on a press.
+  await expect(page.locator('.plan-agent-new')).toBeAttached()
+  await page.locator('.plan-agent-toggle').click()
   await expect(page.getByRole('region', { name: 'Messages sent to the agent' })).toBeVisible()
   await expect(page.getByText('The verdict bar stays up.')).toBeVisible()
 })

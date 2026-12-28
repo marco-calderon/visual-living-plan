@@ -238,6 +238,15 @@
     white-space: normal;
   }
 }
+html[data-pane-room='compact'] .plan-tree-row[data-kind="file"] {
+  grid-template-columns: 16px 16px minmax(0, 1fr) auto;
+  row-gap: 2px;
+}
+
+html[data-pane-room='compact'] .plan-tree-note {
+  grid-column: 3 / -1;
+  white-space: normal;
+}
 
 /* ---------------------------------------------------------------- Endpoint */
 
@@ -535,6 +544,12 @@ details[open] > summary > .plan-endpoint-chev { transform: rotate(90deg); }
 
   .plan-attr-type { grid-column: 2 / -1; grid-row: 2; }
 }
+html[data-pane-room='compact'] .plan-attr {
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  row-gap: 2px;
+}
+
+html[data-pane-room='compact'] .plan-attr-type { grid-column: 2 / -1; grid-row: 2; }
 
 /* ---------------------------------------------------------------- JSON */
 
@@ -738,6 +753,14 @@ details[open] > summary > .plan-endpoint-chev { transform: rotate(90deg); }
     border-top: 1px solid var(--hairline);
   }
 }
+html[data-pane-room='compact'] .plan-compare { grid-template-columns: minmax(0, 1fr); }
+
+html[data-pane-room='compact'] .plan-compare-pane { padding: 12px 0; }
+
+html[data-pane-room='compact'] .plan-compare-pane + .plan-compare-pane {
+  border-left: 0;
+  border-top: 1px solid var(--hairline);
+}
 
 /* ---------------------------------------------------------------- Update */
 
@@ -793,6 +816,8 @@ details[open] > summary > .plan-endpoint-chev { transform: rotate(90deg); }
   .plan-properties { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .plan-properties dd + dt { margin-top: 8px; }
 }
+html[data-pane-room='compact'] .plan-properties { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+html[data-pane-room='compact'] .plan-properties dd + dt { margin-top: 8px; }
 
 /* ---------------------------------------------------------------- Path */
 

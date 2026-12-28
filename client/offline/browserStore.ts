@@ -243,11 +243,16 @@ export async function openBrowserStore(signal: AbortSignal, returning = false): 
     }
   }
 
+  /** One entry per refresh that waits for the host: the comments the live stream brought meanwhile. */
+  const liveDuringRefresh = new Set<LiveComments>()
+
   async function refreshPlan(): Promise<void> {
     if (!document.getElementById('living-plan-mdx') && !document.getElementById('plan-mdx-root')) return
     // A version page embeds an old source. It is stored as a version, never as the live plan row.
     if (viewingPlanVersion() !== null) return
     const context = planContext()
+    const arrived: LiveComments = new Map()
+    liveDuringRefresh.add(arrived)
     try {
       const response = await fetch(`${context.basePath}/api/snapshot`, { cache: 'no-store' })
       if (response.status === 401) {
@@ -256,10 +261,13 @@ export async function openBrowserStore(signal: AbortSignal, returning = false): 
       }
       if (!response.ok) return
       reachable = true
-      publishSnapshot(context, (await response.json()) as PlanSnapshot)
+      const snapshot = (await response.json()) as PlanSnapshot
+      publishSnapshot(context, { ...snapshot, comments: withLiveComments(snapshot.comments, arrived) })
     } catch {
       reachable = false
       notify()
+    } finally {
+      liveDuringRefresh.delete(arrived)
     }
   }
 
@@ -291,6 +299,32 @@ export async function openBrowserStore(signal: AbortSignal, returning = false): 
       })
   }
 
+  /** The same for comments: without it a reply that just arrived leaves the page until it is saved. */
+  const writtenComments = new Map<string, { row: CommentRow; seq: number }>()
+  let commentSeq = 0
+
+  function latestComments(): CommentRow[] {
+    const rows = new Map([...comments.toArray].map((row) => [row.id, row]))
+    // A change the person made and the host has not confirmed wins, as it does in the collection.
+    for (const [id, { row }] of writtenComments) if (!comments._state.optimisticUpserts.has(id)) rows.set(id, row)
+    return [...rows.values()]
+  }
+
+  function writeComments(change: RowChange<CommentRow>): void {
+    const writer = writers.comments
+    if (!writer) return
+    if (change.replace) writtenComments.clear()
+    for (const id of change.drop ?? []) writtenComments.delete(id)
+    const seq = (commentSeq += 1)
+    const put = change.put ?? []
+    for (const row of put) writtenComments.set(row.id, { row, seq })
+    void Promise.resolve(writer(change))
+      .catch(() => undefined)
+      .then(() => {
+        for (const row of put) if (writtenComments.get(row.id)?.seq === seq) writtenComments.delete(row.id)
+      })
+  }
+
   function publishSnapshot(context: ReturnType<typeof planContext>, snapshot: PlanSnapshot): void {
     writePlans(planChangeFromSnapshot(context, snapshot))
   }
@@ -304,7 +338,7 @@ export async function openBrowserStore(signal: AbortSignal, returning = false): 
     const ownedIds = [...catalog.toArray].map((entry) => entry.id)
     const drop = new Set(plansToEvict(nextPlans, openPlanId(), 4, ownedIds))
     if (drop.size > 0) forgetCachedDocuments([...drop].map((id) => `/plans/${id}`))
-    const stored = [...comments.toArray]
+    const stored = latestComments()
     const pending = stored.filter((entry) => entry.pending)
     const nextComments = commentRowsFromSnapshot(context.id, snapshot.comments, pending).filter((entry) => !drop.has(entry.planId))
     const nextIds = new Set(nextComments.map((entry) => entry.id))
@@ -312,7 +346,7 @@ export async function openBrowserStore(signal: AbortSignal, returning = false): 
       .filter((entry) => entry.planId === context.id || drop.has(entry.planId) || entry.pending)
       .filter((entry) => !nextIds.has(entry.id))
       .map((entry) => entry.id)
-    writers.comments?.({ put: nextComments, drop: staleComments })
+    writeComments({ put: nextComments, drop: staleComments })
     notify()
     return { put: drop.has(row.id) ? [] : [row], drop: [...drop] }
   }
@@ -399,7 +433,7 @@ export async function openBrowserStore(signal: AbortSignal, returning = false): 
     available: true,
     hydrated: false,
     plan: (id) => plans.get(id),
-    comments: (planId) => [...comments.toArray].filter((row) => row.planId === planId),
+    comments: (planId) => latestComments().filter((row) => row.planId === planId),
     catalog: () => [...catalog.toArray],
     subscribe: (listener) => {
       listeners.add(listener)
@@ -408,6 +442,10 @@ export async function openBrowserStore(signal: AbortSignal, returning = false): 
     syncPlan: () => refreshPlan(),
     noteLive: (event, data) => {
       const context = planContext()
+      if (event === 'comment' && data && typeof data === 'object') {
+        const { id } = data as { id?: unknown }
+        if (typeof id === 'string' && id) for (const arrived of liveDuringRefresh) arrived.set(id, data)
+      }
       const current = latestPlan(context.id)
       if (!current) return
       writePlans({ put: [applyLiveToPlan(current, event, data)] })
@@ -415,7 +453,7 @@ export async function openBrowserStore(signal: AbortSignal, returning = false): 
         const comment = data as Record<string, unknown>
         const id = typeof comment.id === 'string' ? comment.id : ''
         if (!id) return
-        writers.comments?.({
+        writeComments({
           put: [{ id, planId: context.id, partId: typeof comment.partId === 'string' ? comment.partId : '', pending: false, comment }],
         })
       }
@@ -502,7 +540,7 @@ export async function openBrowserStore(signal: AbortSignal, returning = false): 
       if (staleVersions.length > 0) writers.versions?.({ drop: staleVersions })
       if (drop.size > 0) {
         writePlans({ drop: [...drop] })
-        writers.comments?.({ drop: [...comments.toArray].filter((row) => drop.has(row.planId)).map((row) => row.id) })
+        writeComments({ drop: latestComments().filter((row) => drop.has(row.planId)).map((row) => row.id) })
         forgetCachedDocuments([...drop].map((id) => `/plans/${id}`))
       }
       notify()
@@ -553,7 +591,7 @@ export async function openBrowserStore(signal: AbortSignal, returning = false): 
       }
       if (executor.getPendingCount() > 0) await executor.clearOutbox()
       writePlans({ replace: [] })
-      writers.comments?.({ replace: [] })
+      writeComments({ replace: [] })
       writers.catalog?.({ replace: [] })
       writers.settings?.({ replace: [] })
       writers.account?.({ replace: [] })
@@ -657,6 +695,20 @@ export async function openBrowserStore(signal: AbortSignal, returning = false): 
   plans.subscribeChanges(() => notify())
   notify()
   return handle
+}
+
+export type LiveComments = Map<string, unknown>
+
+/**
+ * The comments of a snapshot, with those the live stream brought while it was on its way. The host
+ * can have made the snapshot before them, and it would take a reply that just arrived off the page.
+ */
+export function withLiveComments(comments: unknown[], arrived: LiveComments): unknown[] {
+  if (arrived.size === 0) return comments
+  const idOf = (comment: unknown) => (comment as { id?: string } | null)?.id ?? ''
+  const known = new Set(comments.map(idOf))
+  const added = [...arrived].filter(([id]) => !known.has(id)).map(([, comment]) => comment)
+  return [...comments.map((comment) => arrived.get(idOf(comment)) ?? comment), ...added]
 }
 
 /**

@@ -12,6 +12,7 @@
  * move waits for the page to draw that edit and finds its blocks again in the file the page shows.
  * ------------------------------------------------------------------------------------------- */
 
+import { planEdges } from './messagesPane.ts'
 import { remapBlockStart, type BlockPlace } from '../src/planMdx/remarkBlockRanges.ts'
 import { editTargetOf, isEditLocked } from './planEditButton.ts'
 import { isTouchPointer } from './pointerKind.ts'
@@ -336,7 +337,8 @@ export function bindBlockMove(options: BlockMoveActions): BlockMoveBinding {
     const left = Number.parseFloat(grip.style.left) || 0
     const width = menu.offsetWidth || 160
     menu.style.top = `${top + (grip.offsetHeight || 24) + 4}px`
-    menu.style.left = `${Math.max(window.scrollX + 8, Math.min(left, window.scrollX + window.innerWidth - width - 8))}px`
+    const edges = planEdges()
+    menu.style.left = `${Math.max(window.scrollX + edges.left + 8, Math.min(left, window.scrollX + edges.right - width - 8))}px`
   }
   /**
    * The block under the grip, found again when the page drew it anew: an editor it stood beside
@@ -365,8 +367,9 @@ export function bindBlockMove(options: BlockMoveActions): BlockMoveBinding {
     const titleBar = (document.querySelector('.view-bar') ?? document.querySelector('header.titlebar'))?.getBoundingClientRect().bottom ?? 0
     // In the gutter left of the block when there is room, over its top-left corner when there is not.
     // The docked contents list ends 20px left of the plan column, so the grip keeps 2px from each.
-    const roomLeft = rect.left >= width + 2 * GRIP_GAP
-    const left = roomLeft ? rect.left - width - GRIP_GAP : Math.max(4, rect.left)
+    const edge = planEdges().left
+    const roomLeft = rect.left - edge >= width + 2 * GRIP_GAP
+    const left = roomLeft ? rect.left - width - GRIP_GAP : Math.max(edge + 4, rect.left)
     const firstLine = roomLeft ? rect.top + padTop + centre : rect.top + padTop - height - 2
     // Never under the toolbar: a block whose top has scrolled away keeps the grip below the bar.
     const top = Math.min(Math.max(firstLine, titleBar + 8), rect.bottom - height)

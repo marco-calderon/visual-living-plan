@@ -1,5 +1,6 @@
 .plan-tooltip-positioner {
-  z-index: 40;
+  /* Over the Messages pane (46). */
+  z-index: 60;
 }
 
 .plan-tooltip {

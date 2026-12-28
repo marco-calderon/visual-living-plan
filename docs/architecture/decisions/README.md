@@ -17,7 +17,7 @@ Decisions are numbered in the order they were made. Superseded decisions stay he
 | [0011](0011-live-session-mode.md) | 2026-10-15 | Accepted; review re-entry updated by 0034 | Session mode is live on the open tab, and review leaves the plan open |
 | [0012](0012-submission-delivery.md) | 2026-10-17 | Accepted; `serve` default updated by 0035 | Submissions are stored with `delivered_at` and the CLI exits after printing them |
 | [0013](0013-iterate-keeps-review.md) | 2026-10-18 | Accepted; review re-entry updated by 0034; delivered comments in progress by 0035 | Iterate leaves the session in review and comments record an outcome |
-| [0014](0014-comment-replies.md) | 2026-10-19 | Accepted | An agent reply is stored on the comment and shown on its thread |
+| [0014](0014-comment-replies.md) | 2026-10-19 | Accepted; opening the tray replaced by 0048 | An agent reply is stored on the comment and shown on its thread |
 | [0015](0015-service-logs.md) | 2026-10-22 | Accepted | Diagnostic logs are files under the config home, by day and by plan |
 | [0016](0016-loopback-address.md) | 2026-10-22 | Accepted | Loopback plans are published as 127.0.0.1 |
 | [0017](0017-xdg-config-home.md) | 2026-10-27 | Accepted | Machine config, registry, and logs live under ~/.config/living-plan |
@@ -52,5 +52,6 @@ Decisions are numbered in the order they were made. Superseded decisions stay he
 | [0045](0045-mcp-tasks-for-wait.md) | 2026-12-06 | Accepted | `wait_for_events` answers a 2026-07-28 client that declares the `io.modelcontextprotocol/tasks` extension with a task it polls, so the agent is not blocked while the person decides. The service runs the wait in the background; the Worker keeps the task in D1 and looks at the plan on each poll. Other clients keep the blocking call |
 | [0046](0046-web-push.md) | 2026-12-11 | Accepted | The hosted app sends Web Push to the installed web app when the agent puts a plan up for review, replies to a comment, or addresses one, and no page has the plan open. The Worker encrypts (RFC 8291) and signs (RFC 8292) each push itself with a VAPID key it keeps in D1, as Decision Deck does. Settings, then Notifications, turns it on for a device |
 | [0047](0047-browser-errors-to-posthog.md) | 2026-12-24 | Accepted | The hosted pages send uncaught errors, rejected promises, and errors React catches to PostHog when the build has a key. Each report is rebuilt from a list of allowed fields, so it carries no plan id, title, or text. The local service, CLI, and desktop app never report |
+| [0048](0048-messages-pane.md) | 2026-12-27 | Accepted | The Messages chat on a plan page is a pane on the left or right that the plan makes room for, and the lower half of the window on a phone. The person opens it; a reply that arrives while it is closed marks the button. Side, width, and open or closed are kept in the browser |
 
-Add the next decision as `0048-short-name.md` and link it in this table. Record the date, the status, what was decided, and what it replaced.
+Add the next decision as `0049-short-name.md` and link it in this table. Record the date, the status, what was decided, and what it replaced.

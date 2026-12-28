@@ -25,3 +25,32 @@ Messages to the agent read like a chat: the oldest at the top, and the newest ri
 ### Notes
 
 This replaces the newest-first order from 2.32.2. No registry restart is needed for hosted plans. Local plan pages change once the service runs this version.
+
+## 2.50.0
+
+**PR:** [#238](https://github.com/marco-calderon/visual-living-plan/pull/238)
+
+**Bump:** minor
+
+### Summary
+
+The Messages chat is now a pane beside the plan, on the left or the right, and the plan moves to make room for it.
+
+### Bugs fixed
+
+- The Messages panel no longer covers the plan, and no longer opens when the pointer only passes over its button.
+- A reply that arrived while the page was refreshing its copy of the plan could disappear for a moment, or until the next refresh. It now stays.
+
+### Improvements
+
+- The plan's text keeps its place while the pane opens, closes, changes side, or changes width.
+- A reply that arrives while the pane is closed marks the Messages button with *New reply* instead of opening over the plan. The pane then opens on that reply.
+- On a phone the pane takes the lower half of the screen and the plan scrolls above it. Drag it up for full height, or down to close it.
+
+### New features
+
+- Move the pane to the other side with the button in its header, and drag its edge to change its width. Each browser remembers the side, the width, and whether it was open.
+
+### Notes
+
+No registry restart is needed for hosted plans. Local plan pages change once the service runs this version.
