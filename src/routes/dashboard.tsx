@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, isRedirect, redirect, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
-import { DASHBOARD_IDLE_MS, dashboardActive, dashboardPollInterval, refreshOnReturn } from "../dashboardPoll";
+import { dashboardPollInterval, refreshOnReturn } from "../dashboardPoll";
 import { lastUsedAt, openQuestions, planActivity, type DashboardPeriod, type DashboardRow, type DashboardSummary } from "../dashboard.ts";
 import {
   DASHBOARD_FILTERS,
@@ -36,8 +36,9 @@ import {
 import { agentSeenAgo } from "../agentPresence.ts";
 import { dashboardRowsCss, GROUP_ROWS_SHOWN, keepDismissOffRows, phaseBar, progressRing, rowClicks, ROWS_SHOWN, rowsStill } from "../dashboardRows.ts";
 import { Button } from "../../client/ui/button.tsx";
+import { useWindowActive } from "../../client/useWindowActive.ts";
 import { HostBar } from "../HostBar.tsx";
-import { loadAccount, type AccountPayload } from "../planFns.ts";
+import { loadPageAccount } from "../accountLoader.ts";
 import { PlanRowActions } from "./PlanRowActions.tsx";
 import { ManageProjects, type ProjectsView } from "./ManageProjects.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../../client/ui/dropdown-menu.tsx";
@@ -47,9 +48,8 @@ import { DashboardSearch } from "./DashboardSearch.tsx";
 import { dashboardLoadingCss, ROW_SKELETON_WIDTHS } from "../dashboardLoading.ts";
 import { startOfflineEngine } from "../../client/offline/engine.ts";
 import { refreshDeviceDashboards } from "../../client/offline/warmPlans.ts";
-import { dashboardAccountDecision, isAccountNetworkFailure } from "../offlineSync.ts";
 import "./dashboard.css";
-import { ChartNoAxesColumn, ChevronDown, Ellipsis, Folder, RefreshCcw } from "lucide-react";
+import { ChartNoAxesColumn, ChevronDown, Ellipsis, Folder, RefreshCcw, Workflow } from "lucide-react";
 
 const LEDE =
   "Hosted plans for this account. Summaries follow the local day, week, and month. Each published version is stored on this host, and the latest 10 are kept. Loopback plans stay on your machine.";
@@ -95,31 +95,7 @@ export const Route = createFileRoute("/dashboard")({
     if (period === "day" || period === "week" || period === "month") return { period };
     return {};
   },
-  loader: async () => {
-    const browser = typeof window !== "undefined";
-    const online = browser ? navigator.onLine : true;
-    try {
-      const result = await loadAccount();
-      if (
-        !result.ok ||
-        dashboardAccountDecision({ ok: result.ok, networkFailure: false, hasStored: false }) ===
-          "login"
-      ) {
-        throw redirect({ to: "/login", search: { next: "/dashboard" } });
-      }
-      if (browser) {
-        const engine = await startOfflineEngine();
-        engine?.rememberAccount(result.account);
-      }
-      return result.account;
-    } catch (error) {
-      if (isRedirect(error) || !browser || !isAccountNetworkFailure(error, online)) throw error;
-      const engine = await startOfflineEngine();
-      const stored = engine?.account()?.payload;
-      if (!isAccountPayload(stored)) throw error;
-      return stored;
-    }
-  },
+  loader: () => loadPageAccount("/dashboard"),
   // Opening settings only changes the search. Keep the loaded page.
   shouldReload: ({ cause }) => cause !== 'stay',
   component: DashboardPage,
@@ -163,9 +139,12 @@ function DashboardPage() {
   // Refreshes once a minute, and only while this window has focus, was used in the last few
   // minutes and is online: each refresh reads D1, which bills every row. Coming back refreshes once
   // when the rows are a minute old. Nothing reads in the background. A failed refresh keeps the last rows.
-  const [active, setActive] = useState(() =>
-    typeof document === "undefined" ? true : document.hasFocus(),
-  );
+  const dataUpdatedAt = useRef(0);
+  const active = useWindowActive(() => {
+    if (navigator.onLine && refreshOnReturn(dataUpdatedAt.current, Date.now())) {
+      void queryClient.refetchQueries({ queryKey: ["account-dashboard"], type: "active" });
+    }
+  });
   const dashboard = useQuery({
     queryKey: dashboardKey(period),
     queryFn: () => readDashboard(period),
@@ -204,38 +183,7 @@ function DashboardPage() {
     };
   }, [period, queryClient]);
 
-  // Read in the handlers without re-adding the listeners on every refresh.
-  const activity = useRef({ active, lastActivityAt: Date.now(), dataUpdatedAt: 0 });
-  activity.current.active = active;
-  activity.current.dataUpdatedAt = dashboard.dataUpdatedAt;
-  useEffect(() => {
-    function used() {
-      if (!document.hasFocus()) return;
-      const now = Date.now();
-      activity.current.lastActivityAt = now;
-      if (activity.current.active) return;
-      setActive(true);
-      if (navigator.onLine && refreshOnReturn(activity.current.dataUpdatedAt, now)) {
-        void queryClient.refetchQueries({ queryKey: ["account-dashboard"], type: "active" });
-      }
-    }
-    function away() {
-      setActive(false);
-    }
-    function checkIdle() {
-      const now = Date.now();
-      if (!dashboardActive({ focused: document.hasFocus(), lastActivityAt: activity.current.lastActivityAt, now })) away();
-    }
-    const events = ["focus", "pointerdown", "pointermove", "keydown", "wheel"] as const;
-    for (const name of events) window.addEventListener(name, used, { passive: true });
-    window.addEventListener("blur", away);
-    const idleTimer = window.setInterval(checkIdle, DASHBOARD_IDLE_MS / 5);
-    return () => {
-      for (const name of events) window.removeEventListener(name, used);
-      window.removeEventListener("blur", away);
-      window.clearInterval(idleTimer);
-    };
-  }, [queryClient]);
+  dataUpdatedAt.current = dashboard.dataUpdatedAt;
 
   useEffect(() => {
     function onOnline() {
@@ -513,6 +461,9 @@ function DashboardPage() {
               ) : null}
               <p className="dash-footnote">{LEDE}</p>
             </DashboardPopover>
+            <a className="dash-icon-btn" href="/progress" aria-label="Progress of all plans" title="Progress of all plans">
+              <Workflow />
+            </a>
             <button
               type="button"
               className="dash-icon-btn"
@@ -664,12 +615,6 @@ function DashboardPage() {
       ) : null}
     </>
   );
-}
-
-function isAccountPayload(value: unknown): value is AccountPayload {
-  if (!value || typeof value !== "object") return false;
-  const user = (value as { user?: { email?: unknown } }).user;
-  return Boolean(user && typeof user.email === "string");
 }
 
 /** Placeholder rows shaped like plan rows: the ring and the title. */

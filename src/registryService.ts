@@ -3,6 +3,10 @@ import { readFile, rm } from 'node:fs/promises'
 import { Elysia } from 'elysia'
 import { buildDashboard, lastUsedAt, parsePeriod, periodRange } from './dashboard'
 import { renderDashboardPage } from './dashboardPage'
+import { loadClientAssets } from './assets'
+import { FINISHED_PLANS_MS } from './planSteps'
+import { renderProgressPage } from './progressPage'
+import { localProgress } from './progressPlans'
 import { assertBodyLimit, html, HttpError, jsonBody } from './http'
 import {
   DASHBOARD_PLAN_LIMIT,
@@ -243,12 +247,18 @@ export async function startRegistryServer(options: {
     return { error: 'Not found' }
   }
 
-  function dashboardPlans(window?: RunWindow): PlanRecord[] {
+  function openPlans(): PlanRecord[] {
     // Plans deleted from the dashboard keep their rows. They are only left out here.
     const deleted = store.deletedPlanIds()
     const open = [...planHost.dashboardRecords(), ...store.list().map((record) => runningPlan(record))]
-    return [...open.filter((record) => !deleted.has(record.id)), ...store.listRuns(window)]
+    return open.filter((record) => !deleted.has(record.id))
   }
+
+  function dashboardPlans(window?: RunWindow): PlanRecord[] {
+    return [...openPlans(), ...store.listRuns(window)]
+  }
+
+  const readProgressPage = localProgress()
 
   /** Every plan and run on this computer, whatever period the dashboard shows. */
   function projectPlans() {
@@ -344,6 +354,13 @@ export async function startRegistryServer(options: {
         const now = Date.now()
         const range = periodRange(period, now)
         return buildDashboard(dashboardPlans(range), period, now)
+      })
+      .get('/progress', async () => html(renderProgressPage((await loadClientAssets()) ?? undefined)))
+      .get('/api/progress', () => {
+        store.prune({ staleMs })
+        const now = Date.now()
+        const runs = store.listRunsWithSteps({ from: now - FINISHED_PLANS_MS, to: now })
+        return readProgressPage([...openPlans(), ...runs], (id) => planHost.planSteps(id))
       })
       .get('/api/dashboard/search', ({ request }) => {
         let params: ReturnType<typeof dashboardSearchParams>

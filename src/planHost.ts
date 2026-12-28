@@ -7,6 +7,7 @@ import { openPlanSession, type PlanSession, type PlanSessionSnapshot } from './p
 import { planIdForPath } from './planId'
 import { planProject } from './planProject'
 import { measurePlan } from './planProgress'
+import { measureSteps, type PlanSteps } from './planSteps'
 import type { GitSnapshot, PlanMode, PlanRecord, ProcessRecord, ReviewOutcome } from './processRecord'
 import { runningPlan } from './processRecord'
 import { SESSION_IDLE_MS } from './registryConstants'
@@ -34,6 +35,8 @@ export type PlanHost = {
   closePlan(id: string, status?: 'executed' | 'interrupted'): Promise<boolean>
   listRecords(): ProcessRecord[]
   dashboardRecords(): PlanRecord[]
+  /** An open plan's steps, for the Progress page. Null when no open plan has that id. */
+  planSteps(id: string): PlanSteps | null
   getSession(id: string): PlanSession | undefined
   /** The open session for a plan file, by its absolute path. */
   sessionForPath(planPath: string): PlanSession | undefined
@@ -288,12 +291,17 @@ export async function createPlanHost(options: {
     }
   }
 
+  function sessionSteps(session: PlanSession): PlanSteps {
+    const state = session.getState()
+    return measureSteps(state.plan, Object.keys(state.responses), state.execution)
+  }
+
   async function closePlan(id: string, status: 'executed' | 'interrupted' = 'executed'): Promise<boolean> {
     const session = sessions.get(id)
     if (!session) {
       return options.store.deleteSession(id)
     }
-    const finished = dashboardRecord(session, status)
+    const finished = { ...dashboardRecord(session, status), steps: sessionSteps(session) }
     sessions.delete(id)
     await session.close()
     await options.onFinish?.(finished)
@@ -321,6 +329,10 @@ export async function createPlanHost(options: {
     dashboardRecords() {
       const choices = options.store.projectChoices()
       return [...sessions.values()].map((session) => dashboardRecord(session, 'running', choices))
+    },
+    planSteps(id) {
+      const session = sessions.get(id)
+      return session ? sessionSteps(session) : null
     },
     namedProject(id) {
       const session = sessions.get(id)

@@ -10,6 +10,10 @@ export type ExecutionStepNodeData = {
   status: ExecutionNodeStatus
   planRef?: string
   planLabel?: string
+  /** The step's address, on a page that is not the plan's own. The label is then a real link. */
+  href?: string
+  /** The step waits for the person's answer. */
+  asks?: boolean
 }
 
 export type ExecutionStepNodeType = Node<ExecutionStepNodeData, 'executionStep'>
@@ -34,9 +38,10 @@ const ports: Array<{
 function ExecutionStepNodeComponent({ data }: NodeProps<ExecutionStepNodeType>) {
   const openPlanRef = useContext(PlanRefContext)
   const planReference = data.planLabel ?? data.planRef
+  const status = data.asks ? 'Waiting for you' : statusLabel(data.status)
 
   return (
-    <div className={`rf-step status-${data.status}${data.planRef ? ' is-linked' : ''}`}>
+    <div className={`rf-step status-${data.status}${data.asks ? ' is-asking' : ''}${data.planRef ? ' is-linked' : ''}`}>
       {ports.map((port) => (
         <Handle
           key={port.id}
@@ -49,12 +54,16 @@ function ExecutionStepNodeComponent({ data }: NodeProps<ExecutionStepNodeType>) 
       <span
         className="rf-step-status"
         role="img"
-        aria-label={statusLabel(data.status)}
-        title={statusLabel(data.status)}
+        aria-label={status}
+        title={status}
       >
-        <StatusIcon status={data.status} />
+        <StatusIcon status={data.asks ? 'asks' : data.status} />
       </span>
-      {data.planRef ? (
+      {data.href ? (
+        <a className="rf-step-label" href={data.href} draggable={false}>
+          {data.label}
+        </a>
+      ) : data.planRef ? (
         <a
           className="rf-step-label"
           href={planRefHash(data.planRef)}
@@ -70,7 +79,7 @@ function ExecutionStepNodeComponent({ data }: NodeProps<ExecutionStepNodeType>) 
         <div className="rf-step-label">{data.label}</div>
       )}
       {data.detail ? <div className="rf-step-detail">{data.detail}</div> : null}
-      {data.planRef && planReference ? (
+      {data.planRef && planReference && !data.href ? (
         <button
           type="button"
           className="rf-step-ref"

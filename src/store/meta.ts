@@ -8,6 +8,7 @@ import {
   type ProcessRecord,
   type ReviewOutcome,
 } from '../processRecord'
+import { readSteps, type PlanSteps } from '../planSteps'
 
 /** Configuration stored in `plans.meta` and `plan_runs.meta`. Both hosts read the same object. */
 export type PlanMeta = {
@@ -32,6 +33,8 @@ export type PlanMeta = {
   interactionDone: number
   completionRatio: number
   completionState: CompletionState
+  /** What the Progress page draws. Null when they were never saved. */
+  steps: PlanSteps | null
   executionActive: boolean
   executionStep: string | null
   filesModified: number
@@ -83,6 +86,7 @@ export function emptyMeta(patch: Partial<PlanMeta> = {}): PlanMeta {
     interactionDone: 0,
     completionRatio: 0,
     completionState: 'idle',
+    steps: null,
     executionActive: false,
     executionStep: null,
     filesModified: 0,
@@ -145,6 +149,7 @@ export function metaFromRecord(record: PlanRecord): PlanMeta {
     interactionDone: record.interactionDone,
     completionRatio: record.completionRatio,
     completionState: record.completionState,
+    steps: record.steps ?? null,
     executionActive: record.executionActive,
     executionStep: record.executionStep,
     filesModified: record.filesModified,
@@ -166,6 +171,7 @@ export function keepProgress(current: PlanMeta, incoming: PlanMeta): PlanMeta {
     interactionDone: current.interactionDone,
     completionRatio: current.completionRatio,
     completionState: current.completionState,
+    steps: current.steps,
     outcome: current.outcome,
     iteration: current.iteration,
     configPath: current.configPath,
@@ -202,6 +208,7 @@ export function readMeta(value: unknown): PlanMeta {
   if (typeof meta.themeUpdatedAt !== 'number' || !Number.isFinite(meta.themeUpdatedAt)) meta.themeUpdatedAt = 0
   if (typeof meta.deletedAt !== 'number' || !Number.isFinite(meta.deletedAt)) meta.deletedAt = null
   if (typeof meta.projectChoice !== 'string') meta.projectChoice = null
+  meta.steps = readSteps(meta.steps)
   return meta
 }
 

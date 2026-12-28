@@ -24,6 +24,9 @@ export type ClientAssets = {
   selectorCssHrefs: string[]
   planMdxHref: string | null
   planMdxCssHrefs: string[]
+  /** The Progress page's own bundle. */
+  progressHref: string | null
+  progressCssHrefs: string[]
 }
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -71,7 +74,8 @@ export async function loadClientAssets(): Promise<ClientAssets | null> {
           item.name !== 'highlight' &&
           item.name !== 'selector' &&
           item.name !== 'settingsChrome' &&
-          item.name !== 'planMdx',
+          item.name !== 'planMdx' &&
+          item.name !== 'progress',
       )
 
     if (!entry) return null
@@ -79,6 +83,7 @@ export async function loadClientAssets(): Promise<ClientAssets | null> {
     const highlight = manifestEntry(manifest, ['client/highlight.tsx', 'highlight'])
     const selector = manifestEntry(manifest, ['client/PlanSelector.tsx', 'selector'])
     const planMdx = manifestEntry(manifest, ['client/planMdx.tsx', 'planMdx'])
+    const progress = manifestEntry(manifest, ['client/progress/main.tsx', 'progress'])
     return {
       jsHref: `/client/${entry.file}`,
       cssHrefs: cssOf(manifest, entry),
@@ -90,6 +95,8 @@ export async function loadClientAssets(): Promise<ClientAssets | null> {
       selectorCssHrefs: cssOf(manifest, selector),
       planMdxHref: planMdx ? `/client/${planMdx.file}` : null,
       planMdxCssHrefs: cssOf(manifest, planMdx),
+      progressHref: progress ? `/client/${progress.file}` : null,
+      progressCssHrefs: cssOf(manifest, progress),
     }
   } catch {
     return null

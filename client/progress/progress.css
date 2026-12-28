@@ -1,0 +1,867 @@
+/* The Progress page, on the hosted app and the local service. The tabs, project heads, rings, and
+ * question pills are the dashboard's (src/dashboardRows.ts). The step cards are the Workflow tab's
+ * (client/execution.css), with the colors and the one size set here. */
+:root {
+  --progress-line: #a1a1aa;
+  --progress-stage: #fafafa;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --progress-line: #5c5c5c;
+    --progress-stage: #121212;
+  }
+}
+
+.progress-page {
+  --node-bg: var(--surface);
+  --node-shadow: 0 0 transparent;
+  --node-active-border: var(--dash-on);
+  --node-active-ring: color-mix(in srgb, var(--dash-on) 20%, transparent);
+  --node-done-border: color-mix(in srgb, var(--dash-done) 55%, var(--canvas));
+  --node-failed-border: var(--dash-delete);
+  --node-blocked-border: var(--dash-stopped);
+  --stage-bg: var(--progress-stage);
+  --font-display: var(--font-body);
+  color: var(--ink);
+}
+
+.progress-page .progress-home svg {
+  display: none;
+  width: 20px;
+  height: 20px;
+}
+
+.progress-general {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 24px var(--space-xxl) var(--space-section);
+}
+
+.progress-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  margin-bottom: 20px;
+}
+
+.progress-views {
+  display: inline-flex;
+  flex: none;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--canvas) 85%, transparent);
+  box-shadow: var(--shadow-popover);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+
+.progress-views button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-xs);
+  height: 38px;
+  padding: 0 var(--space-md);
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+/* The frame around the buttons is part of what a finger can press. */
+.progress-views button::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
+}
+
+.progress-views svg {
+  width: 16px;
+  height: 16px;
+}
+
+.progress-views [aria-pressed='true'] {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.progress-page :is(.progress-views, .progress-projects, .progress-zoom) button:focus-visible,
+.progress-page :is(.progress-more, .progress-name, .progress-diagram-scroll):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.progress-loading {
+  margin: 0;
+  padding: var(--space-lg) 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+/* A plan's line */
+.progress-project {
+  margin-bottom: 22px;
+}
+
+.progress-plans {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.progress-plan {
+  border-bottom: 1px solid var(--line);
+}
+
+.progress-line {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr) 48px;
+  align-items: center;
+  min-height: 76px;
+}
+
+.progress-line[data-steps] {
+  cursor: pointer;
+}
+
+.progress-line .dash-chevron {
+  justify-self: end;
+  margin-right: -15px;
+}
+
+.progress-who {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 0 var(--space-sm);
+  align-items: start;
+  padding: var(--space-xs) var(--space-md) var(--space-xs) 0;
+}
+
+.progress-page .dash-ring svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+}
+
+.progress-who > .dash-ring {
+  padding-top: 8px;
+}
+
+.progress-name {
+  justify-self: start;
+  padding: 8px 0 2px;
+  border-radius: 4px;
+  color: inherit;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+@media (hover: hover) {
+  a.progress-name:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+
+.progress-who p {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: center;
+  margin: 0;
+}
+
+.progress-meta {
+  color: var(--muted);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.progress-none {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.progress-steps ol {
+  display: flex;
+  align-items: flex-start;
+  margin: 0;
+  padding: 10px 0;
+  overflow-x: auto;
+  list-style: none;
+  scrollbar-width: none;
+}
+
+.progress-steps ol::-webkit-scrollbar {
+  display: none;
+}
+
+.progress-steps[data-many] ol {
+  padding-bottom: 6px;
+}
+
+.progress-steps li {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px 3px;
+  min-width: 38px;
+}
+
+/* The line from the column before. It stops short of the icons at both ends. */
+.progress-steps li + li::before {
+  content: '';
+  position: absolute;
+  top: 10px;
+  right: calc(50% + 15px);
+  width: calc(100% - 30px);
+  height: 2px;
+  background: var(--dash-track);
+}
+
+.progress-steps li[data-reached]::before {
+  background: var(--dash-done);
+}
+
+/* Steps side by side are wider, so the lines on both of their sides are shorter. */
+.progress-steps li:has(.progress-step + .progress-step)::before {
+  right: calc(50% + 28px);
+  width: calc(100% - 43px);
+}
+
+.progress-steps li:has(.progress-step + .progress-step) + li::before {
+  width: calc(100% - 43px);
+}
+
+.progress-step {
+  display: contents;
+  color: var(--dash-idle);
+}
+
+.progress-step > svg {
+  order: 0;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  color: var(--dash-idle);
+}
+
+.progress-step[data-status='active'] > svg,
+.progress-step[data-status='asks'] > svg {
+  color: var(--dash-on);
+}
+
+.progress-step[data-status='done'] > svg {
+  color: var(--dash-done);
+}
+
+.progress-step[data-status='failed'] > svg {
+  color: var(--dash-delete);
+}
+
+.progress-step[data-status='blocked'] > svg {
+  color: var(--dash-stopped);
+}
+
+.progress-step-name {
+  order: 1;
+  flex: 0 0 100%;
+  display: -webkit-box;
+  overflow: hidden;
+  padding: 0 5px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.25;
+  text-align: center;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.progress-steps li[data-now] .progress-step-name {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.progress-now {
+  display: none;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+
+.progress-now strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* No room for the names. The line under the icons says where the plan is. */
+.progress-steps[data-many] .progress-step-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.progress-steps[data-many] .progress-now {
+  display: block;
+}
+
+/* An open row's diagram */
+.progress-diagram {
+  position: relative;
+  margin-bottom: var(--space-sm);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--progress-stage);
+}
+
+.progress-diagram-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: var(--space-md);
+  scrollbar-width: none;
+  cursor: grab;
+}
+
+.progress-diagram-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.progress-diagram-scroll:focus-visible {
+  outline-offset: -2px;
+}
+
+.progress-diagram-scroll[data-dragging] {
+  cursor: grabbing;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.progress-diagram::before,
+.progress-diagram::after {
+  content: '';
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  bottom: 0;
+  width: 56px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease;
+}
+
+.progress-diagram::before {
+  left: 0;
+  background: linear-gradient(90deg, var(--progress-stage), transparent);
+}
+
+.progress-diagram::after {
+  right: 0;
+  background: linear-gradient(-90deg, var(--progress-stage), transparent);
+}
+
+.progress-diagram[data-left]::before,
+.progress-diagram[data-right]::after {
+  opacity: 1;
+}
+
+.progress-more {
+  position: absolute;
+  z-index: 3;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-top: -22px;
+  padding: 0;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 50%;
+  background: var(--canvas);
+  color: var(--ink);
+  box-shadow: var(--shadow-popover);
+  cursor: pointer;
+}
+
+.progress-more[data-side='left'] {
+  left: 6px;
+}
+
+.progress-more[data-side='right'] {
+  right: 6px;
+}
+
+.progress-more svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* The step cards: the Workflow tab's, all in one size, with the icon beside the text. */
+.progress-flow .react-flow {
+  background: transparent;
+  --xy-background-color: transparent;
+}
+
+/* The browser scrolls the diagram in a row, and the page under it. */
+.progress-diagram .react-flow,
+.progress-diagram .react-flow * {
+  touch-action: auto;
+}
+
+.progress-flow .rf-step {
+  display: flex;
+  box-sizing: border-box;
+  flex-direction: column;
+  justify-content: center;
+  width: 204px;
+  min-width: 0;
+  height: 72px;
+  padding: 8px 12px 8px 40px;
+  border-color: var(--hairline-strong);
+  border-radius: 12px;
+}
+
+.progress-flow .rf-step.status-active {
+  border-color: var(--node-active-border);
+}
+
+.progress-flow .rf-step.status-done {
+  border-color: var(--node-done-border);
+}
+
+.progress-flow .rf-step.status-failed {
+  border-color: var(--node-failed-border);
+}
+
+.progress-flow .rf-step.status-blocked {
+  border-color: var(--node-blocked-border);
+}
+
+.progress-flow .rf-step.is-asking {
+  border-color: var(--dash-on);
+  background: var(--dash-ask-bg);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .progress-flow .rf-step.is-linked:hover {
+    border-color: var(--accent);
+  }
+}
+
+.progress-flow .rf-step-status {
+  top: 50%;
+  left: 12px;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--dash-idle);
+  transform: translateY(-50%);
+}
+
+.progress-flow .rf-step-status svg:is(.status-icon, .rf-progress-icon) {
+  width: 18px;
+  height: 18px;
+}
+
+.progress-flow .rf-step:is(.status-active, .is-asking) .rf-step-status {
+  color: var(--dash-on);
+}
+
+.progress-flow .rf-step.status-done .rf-step-status {
+  color: var(--dash-done);
+}
+
+.progress-flow .rf-step.status-failed .rf-step-status {
+  color: var(--dash-delete);
+}
+
+.progress-flow .rf-step.status-blocked .rf-step-status {
+  color: var(--dash-stopped);
+}
+
+.progress-flow .rf-step-label {
+  flex: none;
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0;
+  font-size: 14px;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.progress-flow .rf-step-detail {
+  flex: none;
+  overflow: hidden;
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.progress-flow .rf-step.is-asking .rf-step-detail {
+  color: var(--dash-ask-fg);
+  font-weight: 600;
+}
+
+.progress-flow .rf-handle {
+  visibility: hidden;
+}
+
+.progress-flow :is(.rf-edge-label, .rf-loop-label) {
+  border: 0;
+  background: var(--progress-stage);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* The canvas. It fills the window under the title bar. */
+.progress-stage {
+  position: fixed;
+  inset: 3.75rem 0 0;
+  overflow: hidden;
+  background: var(--progress-stage);
+}
+
+.progress-canvas {
+  position: absolute;
+  inset: 0;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.progress-canvas .react-flow__pane,
+.progress-canvas .react-flow__node {
+  cursor: grab;
+}
+
+.progress-canvas .react-flow__pane.dragging {
+  cursor: grabbing;
+}
+
+.progress-canvas .react-flow__node:has(.rf-step.is-linked) {
+  cursor: pointer;
+}
+
+.progress-canvas .react-flow__node-project {
+  pointer-events: none !important;
+}
+
+.progress-canvas .rf-edge-label,
+.progress-canvas .rf-loop-label {
+  background: var(--canvas);
+}
+
+.progress-frame {
+  box-sizing: border-box;
+  height: 100%;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 20px;
+  background: var(--canvas);
+}
+
+.progress-frame h2 {
+  margin: 0;
+  padding: 20px 28px 0;
+  overflow: hidden;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.progress-frame small {
+  margin-left: 4px;
+  color: var(--muted);
+  font-size: inherit;
+  font-weight: 400;
+}
+
+.progress-board-plan {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  height: 32px;
+  padding-right: 28px;
+}
+
+.progress-board-plan .dash-ring,
+.progress-board-plan .dash-ask {
+  flex: none;
+}
+
+.progress-board-plan .progress-name {
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Far out, text is too small to read. The names and the icons grow, and the rest goes. */
+.progress-canvas[data-far] .progress-frame h2 {
+  padding-top: 12px;
+  font-size: 44px;
+}
+
+.progress-canvas[data-far] .progress-board-plan .progress-name {
+  font-size: 32px;
+}
+
+.progress-canvas[data-far] .progress-board-plan .dash-ring svg {
+  width: 32px;
+  height: 32px;
+}
+
+.progress-canvas[data-far] .progress-board-plan .dash-ask {
+  height: 38px;
+  padding: 0 16px;
+  font-size: 26px;
+}
+
+.progress-canvas[data-far] .progress-board-plan .progress-meta {
+  display: none;
+}
+
+.progress-canvas[data-far] :is(.rf-step-label, .rf-step-detail, .rf-edge-label, .rf-loop-label) {
+  visibility: hidden;
+}
+
+.progress-canvas[data-far] .rf-step-status {
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.progress-canvas[data-far] .rf-step-status svg:is(.status-icon, .rf-progress-icon) {
+  width: 40px;
+  height: 40px;
+}
+
+.progress-canvas .react-flow__minimap {
+  margin: 0 16px 20px 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--canvas);
+  --xy-minimap-mask-background-color-props: color-mix(in srgb, var(--ink) 10%, transparent);
+}
+
+/* Over the canvas: the toggle, the projects under it, and the zoom buttons. */
+.progress-float {
+  position: fixed;
+  z-index: 6;
+  top: calc(3.75rem + 12px);
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.progress-float > * {
+  pointer-events: auto;
+}
+
+.progress-float-notice {
+  position: absolute;
+  top: 100px;
+  margin: 0;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-size: 13px;
+}
+
+.progress-projects {
+  position: absolute;
+  z-index: 5;
+  top: 66px;
+  left: 50%;
+  display: flex;
+  gap: var(--space-xs);
+  max-width: 100%;
+  padding: 2px 16px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  transform: translateX(-50%);
+}
+
+.progress-projects::-webkit-scrollbar {
+  display: none;
+}
+
+.progress-projects button {
+  position: relative;
+  flex: none;
+  max-width: 220px;
+  height: 36px;
+  padding: 0 14px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--canvas);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.progress-zoom {
+  position: absolute;
+  z-index: 5;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  left: 16px;
+  display: flex;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--canvas);
+  box-shadow: var(--shadow-popover);
+}
+
+.progress-zoom button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.progress-zoom button + button {
+  border-left: 1px solid var(--line);
+}
+
+.progress-page .progress-zoom button:focus-visible {
+  outline-offset: -3px;
+}
+
+.progress-zoom svg {
+  width: 18px;
+  height: 18px;
+}
+
+.progress-detailed > .progress-loading {
+  padding-top: 90px;
+  text-align: center;
+}
+
+@media (max-width: 720px) {
+  .progress-page .progress-home {
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border-color: transparent;
+  }
+
+  .progress-page .progress-home svg {
+    display: block;
+  }
+
+  .progress-page .progress-home span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .progress-general {
+    padding: var(--space-md) var(--space-md) 40px;
+  }
+
+  .progress-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    margin-bottom: var(--space-xs);
+  }
+
+  .progress-bar .progress-views {
+    order: -1;
+  }
+
+  .progress-bar .progress-views button {
+    flex: 1;
+  }
+
+  .progress-line {
+    grid-template-columns: minmax(0, 1fr) 48px;
+    padding-bottom: 10px;
+  }
+
+  .progress-line .dash-chevron {
+    grid-row: 1;
+    grid-column: 2;
+    align-self: start;
+  }
+
+  .progress-steps,
+  .progress-none {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  .progress-step-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .progress-now {
+    display: block;
+  }
+
+  .progress-diagram {
+    margin: 0 calc(-1 * var(--space-md)) var(--space-sm);
+    border-width: 1px 0;
+    border-radius: 0;
+  }
+
+  .progress-more {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress-page *,
+  .progress-page *::before,
+  .progress-page *::after {
+    transition: none !important;
+  }
+}

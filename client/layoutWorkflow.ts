@@ -56,6 +56,8 @@ export function layoutWorkflowNodes<T extends WorkflowLayoutNode>(
   edges: WorkflowLayoutEdge[],
   sizes?: ReadonlyMap<string, WorkflowNodeSize>,
   direction: WorkflowDirection = 'right',
+  /** ELK options that differ from the Workflow tab's. */
+  options?: Record<string, string>,
 ): Array<T & { x: number; y: number }> {
   if (nodes.length === 0) return []
 
@@ -84,7 +86,7 @@ export function layoutWorkflowNodes<T extends WorkflowLayoutNode>(
 
   const laidOut = layoutElkGraph({
     id: 'root',
-    layoutOptions: workflowElkOptions(direction),
+    layoutOptions: { ...workflowElkOptions(direction), ...options },
     children,
     edges: elkEdges,
   })

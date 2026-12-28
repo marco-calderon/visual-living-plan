@@ -15,6 +15,7 @@ import { Route as CliTokenRouteImport } from './routes/cli-token'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as LocalRouteImport } from './routes/local'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as ProgressRouteImport } from './routes/progress'
 import { Route as ReviewRouteImport } from './routes/review'
 import { Route as SampleRouteImport } from './routes/sample'
 import { Route as SettingsRouteImport } from './routes/settings'
@@ -51,6 +52,11 @@ const LocalRoute = LocalRouteImport.update({
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProgressRoute = ProgressRouteImport.update({
+  id: '/progress',
+  path: '/progress',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ReviewRoute = ReviewRouteImport.update({
@@ -96,6 +102,7 @@ export interface FileRoutesByFullPath {
   '/dashboard': typeof DashboardRoute
   '/local': typeof LocalRoute
   '/login': typeof LoginRoute
+  '/progress': typeof ProgressRoute
   '/review': typeof ReviewRoute
   '/sample': typeof SampleRoute
   '/settings': typeof SettingsRoute
@@ -111,6 +118,7 @@ export interface FileRoutesByTo {
   '/dashboard': typeof DashboardRoute
   '/local': typeof LocalRoute
   '/login': typeof LoginRoute
+  '/progress': typeof ProgressRoute
   '/review': typeof ReviewRoute
   '/sample': typeof SampleRoute
   '/settings': typeof SettingsRoute
@@ -127,6 +135,7 @@ export interface FileRoutesById {
   '/dashboard': typeof DashboardRoute
   '/local': typeof LocalRoute
   '/login': typeof LoginRoute
+  '/progress': typeof ProgressRoute
   '/review': typeof ReviewRoute
   '/sample': typeof SampleRoute
   '/settings': typeof SettingsRoute
@@ -144,6 +153,7 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/local'
     | '/login'
+    | '/progress'
     | '/review'
     | '/sample'
     | '/settings'
@@ -159,6 +169,7 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/local'
     | '/login'
+    | '/progress'
     | '/review'
     | '/sample'
     | '/settings'
@@ -174,6 +185,7 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/local'
     | '/login'
+    | '/progress'
     | '/review'
     | '/sample'
     | '/settings'
@@ -190,6 +202,7 @@ export interface RootRouteChildren {
   DashboardRoute: typeof DashboardRoute
   LocalRoute: typeof LocalRoute
   LoginRoute: typeof LoginRoute
+  ProgressRoute: typeof ProgressRoute
   ReviewRoute: typeof ReviewRoute
   SampleRoute: typeof SampleRoute
   SettingsRoute: typeof SettingsRoute
@@ -241,6 +254,13 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/progress': {
+      id: '/progress'
+      path: '/progress'
+      fullPath: '/progress'
+      preLoaderRoute: typeof ProgressRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/review': {
@@ -302,6 +322,7 @@ const rootRouteChildren: RootRouteChildren = {
   DashboardRoute: DashboardRoute,
   LocalRoute: LocalRoute,
   LoginRoute: LoginRoute,
+  ProgressRoute: ProgressRoute,
   ReviewRoute: ReviewRoute,
   SampleRoute: SampleRoute,
   SettingsRoute: SettingsRoute,
@@ -313,12 +334,3 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { createStart } from '@tanstack/react-start'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-  }
-}

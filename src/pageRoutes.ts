@@ -11,6 +11,7 @@ const APP_PAGES = new Set([
   '/sample',
   '/review',
   '/dashboard',
+  '/progress',
   '/account',
   '/cli-token',
   '/settings',

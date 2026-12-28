@@ -1,4 +1,4 @@
-import { Ban, CircleCheck, CircleDashed, CircleX } from 'lucide-react'
+import { Ban, CircleCheck, CircleDashed, CircleQuestionMark, CircleX } from 'lucide-react'
 import type { ExecutionNodeStatus } from '../../../../src/execution.ts'
 import { ProgressIcon } from './ProgressIcon.tsx'
 
@@ -14,12 +14,14 @@ export function statusLabel(status: ExecutionNodeStatus): string {
   return STATUS_LABEL[status] ?? status
 }
 
-/** Status as an icon. The caller gives the wrapper its accessible name. */
-export function StatusIcon({ status, size = 16 }: { status: ExecutionNodeStatus; size?: number }) {
+/** Status as an icon. `asks` is a step that waits for the person. The caller gives the wrapper its accessible name. */
+export function StatusIcon({ status, size = 16 }: { status: ExecutionNodeStatus | 'asks'; size?: number }) {
   const props = { size, strokeWidth: 2.25, 'aria-hidden': true, focusable: false, className: 'status-icon' } as const
   switch (status) {
     case 'active':
       return <ProgressIcon />
+    case 'asks':
+      return <CircleQuestionMark {...props} />
     case 'done':
       return <CircleCheck {...props} />
     case 'failed':

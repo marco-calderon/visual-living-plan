@@ -10,6 +10,7 @@
     "src/HostBar.tsx",
     "src/bindPlanChrome.ts",
     "src/planFns.ts",
+    "src/accountLoader.ts",
     "src/hostedRelease.ts",
     "src/authClient.ts",
     "src/cloudflare.d.ts",

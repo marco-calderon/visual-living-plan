@@ -3,6 +3,7 @@ import { applyExecutionChange, readExecutionPatch, type ExecutionAction, type Ex
 import { approvesRun, nextRunState } from '../runFollow'
 import type { InteractionResponse } from '../types'
 import type { PlanProgress } from '../planProgress'
+import type { PlanSteps } from '../planSteps'
 import { INVALID_ITERATION, nextReviewRound, readIteration, UNREAD_VERDICT } from '../reviewRound'
 import {
   inspectMutation,
@@ -545,14 +546,16 @@ export async function liveExecution(sql: PlanSql): Promise<ExecutionState & { re
   return { ...(await executionView(sql)), revision: planView(sql).revision }
 }
 
-/** Progress of the hosted plan, measured the way the local session measures it. Null when the source does not parse. */
-export async function planProgress(sql: PlanSql): Promise<PlanProgress | null> {
+/** Progress and steps of the hosted plan, measured the way the local session measures them. Null when the source does not parse. */
+export async function planProgress(sql: PlanSql): Promise<{ progress: PlanProgress; steps: PlanSteps } | null> {
   const view = planView(sql)
   const execution = { active: false, ...(view.execution as Partial<ExecutionState> | null) } as ExecutionState
   try {
     // Loaded on first use, like the parser in executionView.
-    const [{ parsePlan }, { measurePlan }] = await Promise.all([import('../parse'), import('../planProgress')])
-    return measurePlan(parsePlan(view.source), Object.keys(view.responses), execution)
+    const [{ parsePlan }, { measurePlan }, { measureSteps }] = await Promise.all([import('../parse'), import('../planProgress'), import('../planSteps')])
+    const plan = parsePlan(view.source)
+    const answered = Object.keys(view.responses)
+    return { progress: measurePlan(plan, answered, execution), steps: measureSteps(plan, answered, execution) }
   } catch {
     return null
   }
