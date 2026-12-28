@@ -18,7 +18,8 @@ Messages to the agent read like a chat: the oldest at the top, and the newest ri
 ### Improvements
 
 - Both lists open on the newest message and stay on it as messages and replies arrive. When you scroll up to read, they stay where you are until you send a message or scroll back down.
-- When a reply opens the Messages panel, that reply is in view, also when it answers an old message.
+- When a reply opens the Messages panel or the comment box on a plan part, that reply is in view, also when it answers an old message.
+- Opening the comment box on a part that has comments puts the cursor in the message field, not on an older comment's *Mark addressed* button. On a touch screen the keyboard stays closed.
 - The note sent with an *Iterate* review sits below the newest comment it was sent with.
 
 ### Notes

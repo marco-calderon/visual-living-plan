@@ -22,6 +22,8 @@ export type CommentPopoverProps = {
   sending: boolean
   error: string
   freshReplyIds?: ReadonlySet<string>
+  /** The agent reply that opened the popover, if one did. */
+  openingReplyId: string | null
   onOpenChange: (open: boolean) => void
   onSend: (text: string) => Promise<void>
   onAddress: (id: string) => void
@@ -61,17 +63,16 @@ function CommentStatus({ comment, onAddress }: CommentStatusProps) {
   )
 }
 
-type CommentListProps = Pick<CommentPopoverProps, 'comments' | 'freshReplyIds' | 'onAddress' | 'onReplySettled'> & {
+type CommentListProps = Pick<CommentPopoverProps, 'comments' | 'freshReplyIds' | 'openingReplyId' | 'onAddress' | 'onReplySettled'> & {
+  listRef: RefObject<HTMLDivElement | null>
   followRef: RefObject<(() => void) | null>
 }
 
 /** Mounted each time the popover opens on a part, so it starts at the newest comment. */
-function CommentList({ comments, freshReplyIds, onAddress, onReplySettled, followRef }: CommentListProps) {
-  const list = useRef<HTMLDivElement>(null)
-  const fresh = comments.flatMap((comment) => comment.replies ?? []).filter((reply) => freshReplyIds?.has(reply.id))
-  followRef.current = useFollowNewest(list, { open: true, replyId: fresh[fresh.length - 1]?.id ?? null })
+function CommentList({ comments, freshReplyIds, openingReplyId, onAddress, onReplySettled, listRef, followRef }: CommentListProps) {
+  followRef.current = useFollowNewest(listRef, { open: true, replyId: openingReplyId })
   return (
-    <div ref={list} className="plan-comment-chat">
+    <div ref={listRef} className="plan-comment-chat" tabIndex={-1}>
       {comments.map((comment) => (
         <div key={comment.id} className="plan-comment-turn">
           <Message align="end">
@@ -113,6 +114,7 @@ export function CommentPopover({
   sending,
   error,
   freshReplyIds,
+  openingReplyId,
   onOpenChange,
   onSend,
   onAddress,
@@ -120,6 +122,8 @@ export function CommentPopover({
 }: CommentPopoverProps) {
   const [draft, setDraft] = useState('')
   const follow = useRef<(() => void) | null>(null)
+  const list = useRef<HTMLDivElement>(null)
+  const field = useRef<HTMLTextAreaElement>(null)
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -134,6 +138,18 @@ export function CommentPopover({
     }
   }
 
+  /**
+   * By default the first button gets focus: "Mark addressed" on the oldest comment, which scrolls the
+   * list up to it. The field gets it instead, or the list when a reply opened it or on a touch screen,
+   * where the field would bring up the keyboard over the comments. Not the popup itself: that focus
+   * does not scroll the page, and a reply can open the popover below the fold.
+   */
+  function firstFocus(): HTMLElement | boolean | null {
+    if (comments.length === 0) return true
+    if (openingReplyId || window.matchMedia('(pointer: coarse)').matches) return list.current
+    return field.current
+  }
+
   function onDraftKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (!isSendShortcut(event)) return
     event.preventDefault()
@@ -144,6 +160,7 @@ export function CommentPopover({
   return (
     <Popover open={open} onOpenChange={onOpenChange} modal={false}>
       <PopoverContent
+        initialFocus={firstFocus}
         className="plan-comment-popover"
         anchor={anchor}
         side="right"
@@ -162,13 +179,16 @@ export function CommentPopover({
             key={comments[0]?.partId}
             comments={comments}
             freshReplyIds={freshReplyIds}
+            openingReplyId={openingReplyId}
             onAddress={onAddress}
             onReplySettled={onReplySettled}
+            listRef={list}
             followRef={follow}
           />
         ) : null}
         <form className="plan-comment-form" onSubmit={(event) => void submit(event)}>
           <Textarea
+            ref={field}
             value={draft}
             rows={3}
             placeholder="Message for the agent"

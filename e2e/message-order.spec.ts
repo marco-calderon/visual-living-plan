@@ -107,6 +107,34 @@ for (const size of [
       expect(await fromBottom(page)).toBe(0)
     })
 
+    test('a reply above the reading place does not move what the person reads', async ({ page }) => {
+      const ids: string[] = []
+      for (let index = 1; index <= 14; index += 1) ids.push(await post(page, `Message ${index}`))
+      await open(page)
+      await openTray(page)
+      const top = () => page.getByText('Message 8', { exact: true }).evaluate((node) => Math.round(node.getBoundingClientRect().top))
+      await list(page).evaluate((node) => {
+        const message = [...node.querySelectorAll('.plan-agent-turn')][7] as HTMLElement
+        node.scrollTop = message.offsetTop
+      })
+      await expect(page.getByText('Message 8', { exact: true })).toBeInViewport()
+      await page.waitForTimeout(250)
+      const before = await top()
+      await reply(page, ids[0]!, 'Reply above')
+      await expect.poll(() => bubbles(page)).toContain('Reply above')
+      expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1)
+    })
+
+    test('the list stays on the newest message while the window shrinks', async ({ page }) => {
+      for (let index = 1; index <= 12; index += 1) await post(page, `Message ${index}`)
+      await open(page)
+      await openTray(page)
+      for (const height of [700, 660, 620, 580, 540, 500]) await page.setViewportSize({ width: size.width, height })
+      await expect.poll(() => fromBottom(page)).toBe(0)
+      await post(page, 'Message 13')
+      await expect(page.getByText('Message 13', { exact: true })).toBeInViewport()
+    })
+
     test('a reply that opens the panel is in view, also under an old message', async ({ page }) => {
       const ids: string[] = []
       for (let index = 1; index <= 12; index += 1) ids.push(await post(page, `Message ${index}`))
@@ -145,6 +173,26 @@ for (const size of [
       await expect(chat.getByText('One more')).toBeInViewport()
       expect(await fromBottom(page, '.plan-comment-chat')).toBe(0)
     })
+
+    for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+      test(`a reply to a middle comment is in view when it opens the comment box, motion ${reducedMotion}`, async ({ page }) => {
+        await page.emulateMedia({ reducedMotion })
+        await open(page)
+        const part = page.locator('[data-plan-part]').filter({ hasText: 'Redis dependency' }).first()
+        const partId = (await part.getAttribute('data-plan-part'))!
+        const kind = (await part.getAttribute('data-plan-kind'))!
+        const ids: string[] = []
+        for (let index = 1; index <= 12; index += 1) ids.push(await post(page, `Part comment ${index}`, partId, kind))
+        await expect(page.locator('.plan-agent-toggle')).toHaveText('Messages 12')
+        await reply(page, ids[6]!, 'Middle reply')
+        const chat = page.locator('.plan-comment-chat')
+        await expect(chat.getByText('Middle reply')).toBeInViewport()
+        // Focus lands after the popover opens, and must not scroll the list.
+        await page.waitForTimeout(400)
+        await expect(chat.getByText('Middle reply')).toBeInViewport()
+        expect(await page.evaluate(() => document.activeElement?.className)).toBe('plan-comment-chat')
+      })
+    }
   })
 }
 

@@ -189,6 +189,8 @@ export function PlanSelector() {
   const [comments, setComments] = useState<PlanComment[]>(() => inSubmissionOrder(readComments()))
   const commentsRef = useRef(comments)
   const [freshReplies, setFreshReplies] = useState<ReadonlySet<string>>(() => new Set())
+  /** The agent reply that opened the comment popover. Null when the person opened it. */
+  const [openingReply, setOpeningReply] = useState<string | null>(null)
   const [trayAttention, setTrayAttention] = useState<string | null>(null)
   const [replyReveal, setReplyReveal] = useState(false)
   const [hover, setHover] = useState<PlanPart | null>(null)
@@ -317,6 +319,7 @@ export function PlanSelector() {
     setHoverRect(described.element.getBoundingClientRect())
     setError('')
     setReplyReveal(true)
+    setOpeningReply(latest)
     setOpen(true)
   }
 
@@ -406,6 +409,7 @@ export function PlanSelector() {
       event.preventDefault()
       event.stopPropagation()
       const described = describe(part)
+      setOpeningReply(null)
       setLocked(described)
       setHover(described)
       setHoverRect(described.element.getBoundingClientRect())
@@ -576,6 +580,7 @@ export function PlanSelector() {
     const element = findPartElement(partId)
     if (!element) return
     const described = describe(element)
+    setOpeningReply(null)
     setLocked(described)
     setHoverRect(described.element.getBoundingClientRect())
     setError('')
@@ -696,11 +701,13 @@ export function PlanSelector() {
         sending={sending}
         error={error}
         freshReplyIds={freshReplies}
+        openingReplyId={openingReply}
         onOpenChange={(next) => {
           setOpen(next)
           if (!next) {
             setLocked(null)
             setReplyReveal(false)
+            setOpeningReply(null)
           }
         }}
         onSend={send}
