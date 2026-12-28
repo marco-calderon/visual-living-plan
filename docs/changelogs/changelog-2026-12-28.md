@@ -72,7 +72,7 @@ On a phone, holding a plan's title no longer opens the browser's own menu for li
 
 ## 2.54.0
 
-**PR:** TBD
+**PR:** [#244](https://github.com/marco-calderon/visual-living-plan/pull/244)
 
 **Bump:** minor
 
