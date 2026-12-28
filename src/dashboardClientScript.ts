@@ -600,6 +600,7 @@ export function dashboardClientScript(apiPath: string): string {
         if (!projectMenu.matches(':popover-open')) return;
         const button = groupMenuButton(projectMenuFor);
         if (!button) {
+          projectMenuButton = null;
           projectMenu.hidePopover();
           return;
         }
@@ -614,8 +615,11 @@ export function dashboardClientScript(apiPath: string): string {
         if (event.newState === 'closed' && projectMenuButton) projectMenuButton.setAttribute('aria-expanded', 'false');
       });
       projectMenu.addEventListener('toggle', (event) => {
-        // The browser gives the focus back to the button that opened the menu, which a new drawing can have replaced.
-        if (event.newState === 'closed' && document.activeElement === document.body && projectMenuButton) projectMenuButton.focus({ preventScroll: true });
+        if (event.newState !== 'closed') return;
+        // The browser gives the focus back to the button that opened the menu, which a new drawing can
+        // have replaced. The hidden item can still hold the focus for a moment.
+        const held = document.activeElement;
+        if (!held || held === document.body || projectMenu.contains(held)) (projectMenuButton || optionsButton).focus({ preventScroll: true });
       });
       projectMenu.addEventListener('keydown', (event) => {
         const at = projectMenuItems.indexOf(document.activeElement);
@@ -641,6 +645,8 @@ export function dashboardClientScript(apiPath: string): string {
       let projectList = null;
       let projectsUnread = false;
       let projectsBusy = false;
+      // The change itself is on its way. The list that is read after it does not keep the dialog open.
+      let projectsSending = false;
       let projectsError = '';
       let typedName = '';
       // What the server said another project has: the text that was sent, and that project's name.
@@ -656,6 +662,7 @@ export function dashboardClientScript(apiPath: string): string {
         projectList = null;
         projectsUnread = false;
         projectsBusy = false;
+        projectsSending = false;
         managedProject = view.project || '';
         typedName = view.project || '';
         takenName = null;
@@ -691,7 +698,7 @@ export function dashboardClientScript(apiPath: string): string {
         projectsUnread = false;
         let found = null;
         try {
-          const response = await fetch('/api/dashboard/projects', { cache: 'no-store' });
+          const response = await fetch('/api/dashboard/projects', { cache: 'no-store', signal: AbortSignal.timeout(20000) });
           if (response.ok) found = await response.json();
         } catch (error) {
           // Told below.
@@ -706,6 +713,7 @@ export function dashboardClientScript(apiPath: string): string {
         if (projectsBusy) return;
         const turn = projectsTurn;
         projectsBusy = true;
+        projectsSending = true;
         projectsError = '';
         drawProjects();
         let response = null;
@@ -722,6 +730,7 @@ export function dashboardClientScript(apiPath: string): string {
         } catch (error) {
           response = null;
         }
+        projectsSending = false;
         if (saved) await projectChanged(project, saved.name);
         if (turn !== projectsTurn) return;
         if (saved) {
@@ -921,16 +930,16 @@ export function dashboardClientScript(apiPath: string): string {
         openProjects({ view: 'list' });
       });
       // It stays open during a request, so a failure has a place to show.
-      closeOnPressOutside(projectsDialog, () => !projectsBusy);
+      closeOnPressOutside(projectsDialog, () => !projectsSending);
       projectsDialog.addEventListener('cancel', (event) => {
-        if (projectsBusy) event.preventDefault();
+        if (projectsSending) event.preventDefault();
       });
       projectsDialog.addEventListener('close', () => {
         projectsTurn += 1;
         const head = managedProject && groupMenuButton(managedProject);
         (head || optionsButton).focus({ preventScroll: true });
       });
-      bottomSheet(projectsDialog, () => !projectsBusy);
+      bottomSheet(projectsDialog, () => !projectsSending);
 
       function motionOff() {
         return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -995,6 +1004,7 @@ export function dashboardClientScript(apiPath: string): string {
           if (plans.length === 0) lines.push(text('p', '', ${JSON.stringify(EMPTY_PLANS_HINT)}));
           showEmpty(lines);
           rows.replaceChildren();
+          followProjectMenu();
           return;
         }
         showEmpty([]);

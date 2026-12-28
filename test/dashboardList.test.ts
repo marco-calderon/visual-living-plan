@@ -315,6 +315,8 @@ for (const size of WIDTHS) {
       await button.click()
       const before = await button.boundingBox()
       Object.assign(rows.find((entry) => entry.id === 'bed-0')!, { interactionTotal: 1, interactionDone: 0, heartbeatAt: Date.now() })
+      // The count changes too, so the section's head is a new one.
+      rows.push(row('bed-new', 'Garden bed for herbs', 0, { project: 'Community garden' }))
       await page.waitForFunction((y) => document.querySelector('[aria-label="Menu for Community garden"]')!.getBoundingClientRect().y < y - 20, before!.y)
       const [now, menu] = [await button.boundingBox(), await page.getByRole('menu').boundingBox()]
       assert.ok(now && menu && Math.abs(menu.y - (now.y + now.height + 4)) <= 1, JSON.stringify([now, menu]))
