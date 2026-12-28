@@ -17,7 +17,7 @@ export function registerListProjectsTool(server: McpServer, read: () => ProjectL
     {
       title: 'List projects',
       description:
-        "The projects on the person's dashboard, with how many plans each has and when it was last used. Use one of these names as `project` in a plan's frontmatter when the plan belongs to it.",
+        "The projects on the person's dashboard, with how many plans each has and when it was last used. One without plans was created by the person and waits for its first plan. Use one of these names as `project` in a plan's frontmatter when the plan belongs to it.",
       inputSchema: z.object({}),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -27,7 +27,7 @@ export function registerListProjectsTool(server: McpServer, read: () => ProjectL
         const projects = list.projects.map((project) => ({
           name: project.name,
           plans: project.plans,
-          last_used: new Date(project.lastUsedAt).toISOString(),
+          last_used: project.lastUsedAt === null ? null : new Date(project.lastUsedAt).toISOString(),
         }))
         return { content: [{ type: 'text', text: JSON.stringify({ projects, plans_without_project: list.loose }, null, 2) }] }
       } catch (error) {

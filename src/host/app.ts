@@ -1,7 +1,7 @@
 import { preparePlanSource, projectInSource } from '../planMdx/frontmatter'
-import { projectChoice, renamedProject } from '../planProject'
+import { projectChoice, renamedProject, type ProjectSummary } from '../planProject'
 import { NO_STEPS, readSteps, type PlanSteps } from '../planSteps'
-import { accountProjectsChange, accountProjectsRead, planOwnerRenames, reclaimAccountProject } from './projects'
+import { accountPlansMove, accountProjectsChange, accountProjectsCreate, accountProjectsRead, dashboardProjects, movePlans, planOwnerRenames } from './projects'
 import { Elysia } from 'elysia'
 import type { ProgressFields } from '../processRecord'
 import { parseTimeZone } from '../dashboard'
@@ -96,6 +96,8 @@ export function createHostApp(env: HostEnv, options: { auth?: (request: Request)
     )
     .get('/api/account/projects', ({ request }) => accountProjectsApi(request, env, authFor(request)))
     .put('/api/account/projects', ({ request }) => accountProjectsApi(request, env, authFor(request)))
+    .post('/api/account/projects', ({ request }) => accountProjectsApi(request, env, authFor(request)))
+    .put('/api/account/projects/plans', ({ request }) => accountProjectsApi(request, env, authFor(request), accountPlansMove))
     .post('/api/plans', ({ request }) => registerPlan(request, env, authFor(request), originFor(request, env)))
     .get('/api/plans/:planId/versions', ({ request, params }) => hostedPlanVersions(request, env, params.planId))
     .get('/api/auth/cli-session', ({ request }) => cliSession(request, env, authFor(request), new URL(request.url)))
@@ -221,13 +223,15 @@ async function accountDashboardApi(
   const timeZone = parseTimeZone(params.get('tz'))
   const selected = period === 'week' || period === 'month' ? period : 'day'
   let rows: HostedPlanRow[]
+  let projects: ProjectSummary[]
   try {
     rows = await listHostedPlanRows(env, session.user.id)
+    projects = await dashboardProjects(env.DB, session.user.id, rows)
   } catch (error) {
     reportError('Dashboard read failed', error)
     return text(500, 'Could not read the dashboard.')
   }
-  return Response.json(hostedDashboard(await backfillHostedPlans(env, session.user.id, rows), selected, origin, Date.now(), timeZone))
+  return Response.json({ ...hostedDashboard(await backfillHostedPlans(env, session.user.id, rows), selected, origin, Date.now(), timeZone), projects })
 }
 
 /** Every open plan of the account, and those finished in the last 30 days, each with its steps. */
@@ -278,8 +282,8 @@ async function deleteAccountPlan(
 }
 
 /**
- * Move a plan to a project on the account dashboard. The choice is saved beside the project its
- * versions name, so publishing again does not undo it. An empty choice is "No project".
+ * Move one plan to a project on the account dashboard. The dashboard itself moves plans with
+ * `/api/account/projects/plans`; a page an installed app kept from before 2.53 still asks here.
  */
 async function moveAccountPlan(
   request: Request,
@@ -292,21 +296,20 @@ async function moveAccountPlan(
   if (!ID.test(planId)) return text(404, 'Plan not found')
   const choice = projectChoice(await request.json().catch(() => null))
   if (choice === undefined) return text(400, 'project must be a name or null')
-  const result = await env.DB.prepare(
-    `UPDATE plans SET meta = json_set(COALESCE(meta, '{}'), '$.projectChoice', ?) WHERE id = ? AND user_id = ? AND json_extract(COALESCE(meta, '{}'), '$.deletedAt') IS NULL`,
-  )
-    .bind(choice, planId, session.user.id)
-    .run()
-  if (!result.meta?.changes) return text(404, 'Plan not found')
-  if (choice) await reclaimAccountProject(env.DB, session.user.id, choice)
+  if ((await movePlans(env.DB, session.user.id, { ids: [planId], choice })).length === 0) return text(404, 'Plan not found')
   return Response.json({ ok: true, project: choice || null })
 }
 
-async function accountProjectsApi(request: Request, env: HostEnv, auth: ReturnType<typeof createAuth>): Promise<Response> {
+async function accountProjectsApi(
+  request: Request,
+  env: HostEnv,
+  auth: ReturnType<typeof createAuth>,
+  write = request.method === 'POST' ? accountProjectsCreate : accountProjectsChange,
+): Promise<Response> {
   const session = await readSession(auth, request, env.DB)
   if (!session) return text(401, 'Sign in required')
   if (request.method === 'GET') return accountProjectsRead(env.DB, session.user.id)
-  return accountProjectsChange(env.DB, session.user.id, await request.json().catch(() => null))
+  return write(env.DB, session.user.id, await request.json().catch(() => null))
 }
 
 async function listHostedPlanRows(env: HostEnv, userId: string, sql = LATEST_PLAN_VERSION_SQL): Promise<HostedPlanRow[]> {

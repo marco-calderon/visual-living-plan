@@ -128,10 +128,11 @@ export type PlanGroup<T> = { key: string; name: string; plans: T[]; waiting: num
 /**
  * Splits rows, already in list order, into one section per project. Capitals do not matter; the
  * section reads as its most recently used plan spells it. Sections with a question for the person
- * come first, then those with an agent at work, then newest use, and "No project" is last.
+ * come first, then those with an agent at work, then newest use, then the projects in `empty`, which
+ * have no plans, and "No project" is last.
  * Self-contained: the local dashboard script inlines it with `toString()`.
  */
-export function groupPlans<T extends { project?: string | null }>(plans: T[], read: PlanReader<T>): PlanGroup<T>[] {
+export function groupPlans<T extends { project?: string | null }>(plans: T[], read: PlanReader<T>, empty: string[] = []): PlanGroup<T>[] {
   const groups = new Map<string, PlanGroup<T> & { rank: number; usedAt: number }>()
   for (const plan of plans) {
     const name = plan.project || ''
@@ -152,14 +153,19 @@ export function groupPlans<T extends { project?: string | null }>(plans: T[], re
     group.plans.push(plan)
     groups.set(key, group)
   }
+  for (const name of empty) {
+    const key = name.toLowerCase()
+    if (!groups.has(key)) groups.set(key, { key, name, plans: [], waiting: 0, questions: 0, rank: 3, usedAt: -1 })
+  }
   return Array.from(groups.values()).sort(
-    (left, right) => Number(!left.key) - Number(!right.key) || left.rank - right.rank || right.usedAt - left.usedAt,
+    (left, right) => Number(!left.key) - Number(!right.key) || left.rank - right.rank || right.usedAt - left.usedAt || left.name.localeCompare(right.name),
   )
 }
 
-/** The projects the listed plans use, each once, for "Move to project". Self-contained. */
-export function projectNames(plans: Array<{ project?: string | null }>): string[] {
+/** Every project a plan can move to, each once: those the server lists and those of the listed plans. Self-contained. */
+export function projectNames(plans: Array<{ project?: string | null }>, projects: Array<{ name: string }> = []): string[] {
   const names = new Map<string, string>()
+  for (const project of projects) names.set(project.name.toLowerCase(), project.name)
   for (const plan of plans) if (plan.project && !names.has(plan.project.toLowerCase())) names.set(plan.project.toLowerCase(), plan.project)
   return Array.from(names.values()).sort((left, right) => left.localeCompare(right))
 }
@@ -169,20 +175,38 @@ export function plansText(count: number): string {
   return count === 1 ? '1 plan' : `${count} plans`
 }
 
-/** A project's second line in the list of projects: "7 plans, used 2h ago". Both parts are already text. Self-contained. */
+/** The project all these plans are in, as a key, empty for "No project". Null when they are in several. Self-contained. */
+export function sharedProject(plans: Array<{ project?: string | null }>): string | null {
+  const keys = new Set(plans.map((plan) => (plan.project || '').toLowerCase()))
+  return keys.size === 1 ? Array.from(keys)[0]! : null
+}
+
+/** What is told after a move. Self-contained. */
+export function movedText(count: number, project: string | null): string {
+  const plans = count === 1 ? 'Plan' : `${count} plans`
+  return project ? `${plans} moved to “${project}”.` : `${plans} moved to “No project”.`
+}
+
+/** A project's second line in the list of projects: "7 plans, used 2h ago". Both parts are already text; `used` is empty for a project without plans. Self-contained. */
 export function projectUseText(plans: string, used: string): string {
+  if (!used) return 'No plans yet'
   return `${plans}, used ${used === 'Now' ? 'now' : `${used} ago`}`
 }
 
 /** What a rename does, or a merge into `other`, the project that has the typed name. `plans` is null while unknown. Self-contained. */
 export function renameProjectText(project: string, plans: number | null, other: string | null): string {
   if (!other) return `New plans that agents name “${project}” also go to the new name.`
+  if (plans === 0) return `“${other}” is in use. “${project}” has no plans, so only its name goes away.`
   const moved = plans === 1 ? `The plan in “${project}” moves` : `All plans in “${project}” move`
   return `“${other}” is in use. ${moved} to it. To undo this, you must move the plans back one at a time.`
 }
 
+/** What a new project does before it has a plan. */
+export const NEW_PROJECT_TEXT = 'The project stays on the dashboard without plans. Agents see its name too.'
+
 /** What removing a project does, one paragraph each. `plans` is null while unknown. Self-contained. */
 export function removeProjectText(plans: number | null): string[] {
+  if (plans === 0) return ['It has no plans.']
   return [
     plans === 1 ? 'Its plan goes to “No project”. The plan is not deleted.' : `${plans === null ? 'Its plans go' : `Its ${plans} plans go`} to “No project”. No plan is deleted.`,
     'If an agent makes a new plan with this name, the project comes back.',
