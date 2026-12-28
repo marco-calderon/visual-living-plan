@@ -187,7 +187,7 @@ for (const size of SIZES) {
 
 test('steps side by side keep the line between columns off their icons, and many of them end in a number', async ({ page }) => {
   await signUp(page)
-  const names = Array.from({ length: 6 }, (_, index): [string, string, 'pending'] => [`Part ${index + 1}`, 'Phase', 'pending'])
+  const names = Array.from({ length: 6 }, (_, index): [string, string, 'pending' | 'failed'] => [`Part ${index + 1}`, 'Phase', index === 5 ? 'failed' : 'pending'])
   const plan = progressPlan('wide', 'Six parts at once', null, 0, [['Start', 'Phase', 'done'], ...names, ['End', 'Phase', 'pending']], {
     links: names.flatMap((_, index): Array<[number, number]> => [[0, index + 1], [index + 1, 7]]),
   })
@@ -199,6 +199,8 @@ test('steps side by side keep the line between columns off their icons, and many
     await expect(columns).toHaveCount(3)
     await expect(columns.nth(1).locator('.progress-step')).toHaveCount(3)
     await expect(columns.nth(1).locator('.progress-step-more')).toContainText('+3')
+    // The step that stopped is the last of them, and still shows.
+    await expect(columns.nth(1).locator('.progress-step[data-status="failed"]')).toHaveCount(1)
     const crossed = await columns.evaluateAll((items) => {
       const icons = items.flatMap((item) => [...item.querySelectorAll('.progress-step > svg, .progress-step-more')].map((icon) => icon.getBoundingClientRect()))
       return items.slice(1).filter((item) => {

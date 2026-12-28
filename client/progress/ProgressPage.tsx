@@ -357,12 +357,12 @@ const NAMED_COLUMNS = 10
 /** More steps than this side by side show as a number. */
 const COLUMN_ICONS = 3
 
-/** The steps of a column that show, always with the one the plan is at, and the rest. */
-function columnParts(column: PlanStep[], current: PlanStep | undefined): { shown: PlanStep[]; rest: PlanStep[] } {
+/** The steps of a column that show, and the rest. The current step, one that stopped, and a question come before the others. */
+function columnParts(column: PlanStep[], current: PlanStep | undefined, open: boolean): { shown: PlanStep[]; rest: PlanStep[] } {
   if (column.length <= COLUMN_ICONS) return { shown: column, rest: [] }
-  const kept = column.slice(0, COLUMN_ICONS)
-  if (current && column.includes(current) && !kept.includes(current)) kept[COLUMN_ICONS - 1] = current
-  return { shown: kept, rest: column.filter((step) => !kept.includes(step)) }
+  const rank = (step: PlanStep) => (step === current ? 0 : step.status === 'failed' || step.status === 'blocked' ? 1 : stepAsks(step, open) ? 2 : 3)
+  const kept = new Set([...column].sort((a, b) => rank(a) - rank(b)).slice(0, COLUMN_ICONS))
+  return { shown: column.filter((step) => kept.has(step)), rest: column.filter((step) => !kept.has(step)) }
 }
 
 /** The steps as icons on one line. Steps that can run at the same time stand together. */
@@ -372,9 +372,7 @@ function StepLine({ plan, steps }: { plan: ProgressPlan; steps: PlanSteps }) {
   const open = activity === 'active' || activity === 'idle'
   const current = currentStep(steps, open)
   const { lead, step } = nowText(plan, steps)
-  const parts = columns.map((column) => columnParts(column, current))
-  /** How many icons stand together, so the line between two columns starts and ends beside them. */
-  const icons = parts.map(({ shown, rest }) => shown.length + (rest.length > 0 ? 1 : 0))
+  const parts = columns.map((column) => columnParts(column, current, open))
   // A long line scrolls sideways inside its row, and opens on the step the plan is at.
   const line = useRef<HTMLOListElement>(null)
   useLayoutEffect(() => {
@@ -384,13 +382,13 @@ function StepLine({ plan, steps }: { plan: ProgressPlan; steps: PlanSteps }) {
   }, [])
   return (
     <div className="progress-steps" data-many={columns.length > NAMED_COLUMNS ? '' : undefined}>
-      <ol ref={line} style={{ '--icons-most': Math.max(...icons) } as CSSProperties}>
+      <ol ref={line}>
         {columns.map((column, index) => (
           <li
             key={column[0]!.id}
             data-reached={index > 0 && columns[index - 1]!.every((before) => before.status === 'done') ? '' : undefined}
             data-now={current && column.includes(current) ? '' : undefined}
-            style={{ '--icons': icons[index], '--icons-before': icons[index - 1] ?? 1 } as CSSProperties}
+            style={{ '--icons': parts[index]!.shown.length + (parts[index]!.rest.length > 0 ? 1 : 0) } as CSSProperties}
           >
             {parts[index]!.shown.map((each) => {
               const asks = stepAsks(each, open)

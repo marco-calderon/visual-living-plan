@@ -226,15 +226,12 @@
 .progress-steps li {
   position: relative;
   display: flex;
-  flex: 1 1 0;
+  /* As wide as its icons, and an equal share of the room that is left. */
+  flex: 1 0 calc(var(--icons, 1) * 25px + 13px);
   flex-wrap: wrap;
   justify-content: center;
   gap: 2px 3px;
-  /* Half the width of the icons that stand together, and a gap before the line. */
-  --reach: calc(var(--icons, 1) * 12.5px + 2.5px);
-  --reach-before: calc(var(--icons-before, 1) * 12.5px + 2.5px);
-  /* The same for every column, so all of them are equally wide and the lines between them fit. */
-  min-width: calc(var(--icons-most, 1) * 25px + 13px);
+  min-width: 0;
 }
 
 /* The line from the column before. It stops short of the icons at both ends. */
@@ -242,8 +239,9 @@
   content: '';
   position: absolute;
   top: 10px;
-  right: calc(50% + var(--reach));
-  width: calc(100% - var(--reach) - var(--reach-before));
+  /* From 2.5px beside these icons to 2.5px beside the ones before, which a column differs from only by its icons. */
+  right: calc(50% + var(--icons, 1) * 12.5px + 2.5px);
+  width: calc(100% - var(--icons, 1) * 25px - 5px);
   height: 2px;
   background: var(--dash-track);
 }
