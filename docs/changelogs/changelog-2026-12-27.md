@@ -1,0 +1,26 @@
+# Changelog — 2026-12-27
+
+## 2.49.0
+
+**PR:** not opened yet
+
+**Bump:** minor
+
+### Summary
+
+Messages to the agent read like a chat: the oldest at the top, and the newest right above the box you type in.
+
+### Bugs fixed
+
+- The Messages panel and the comment box on a plan part listed the newest message at the top, far from the message box, while agent replies under a message ran the other way. Both now list messages in the order they were sent.
+- Messages waiting to be sent could show above ones already sent when the device clock was behind. They are now always last until they are sent.
+
+### Improvements
+
+- Both lists open on the newest message and stay on it as messages and replies arrive. When you scroll up to read, they stay where you are until you send a message or scroll back down.
+- When a reply opens the Messages panel, that reply is in view, also when it answers an old message.
+- The note sent with an *Iterate* review sits below the newest comment it was sent with.
+
+### Notes
+
+This replaces the newest-first order from 2.32.2. No registry restart is needed for hosted plans. Local plan pages change once the service runs this version.

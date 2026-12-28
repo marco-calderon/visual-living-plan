@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent, MouseEvent, PointerEvent } from 'react'
 import { ArrowUp, Circle, CircleCheck, CircleX, TriangleAlert } from 'lucide-react'
 import { CommentProgress } from './CommentProgress.tsx'
 import { CommentReply, type CommentReplyView } from './CommentReply.tsx'
+import { useFollowNewest } from './followNewest.ts'
 import { Bubble, BubbleContent } from './ui/Bubble.tsx'
 import { Button } from './ui/button.tsx'
 import { isSendShortcut, SendShortcut } from './ui/Kbd.tsx'
@@ -87,12 +88,21 @@ export function AgentMessageTray({
   const [pinned, setPinned] = useState(false)
   const [draft, setDraft] = useState('')
   const dock = useRef<HTMLDivElement>(null)
+  const list = useRef<HTMLDivElement>(null)
   const open = hovering || focused || pinned
+  const [openingReply, setOpeningReply] = useState<string | null>(null)
+  const followNewest = useFollowNewest(list, { open, replyId: openingReply })
 
-  useEffect(() => {
+  // Only a reply that finds the tray closed decides where it opens.
+  useLayoutEffect(() => {
     if (!attentionKey) return
+    if (!open) setOpeningReply(attentionKey)
     setPinned(true)
   }, [attentionKey])
+
+  useEffect(() => {
+    if (open) setOpeningReply(null)
+  }, [open])
 
   useEffect(() => {
     const node = dock.current
@@ -157,6 +167,7 @@ export function AgentMessageTray({
     event.preventDefault()
     const text = draft.trim()
     if (!text || sending) return
+    followNewest()
     await onSend(text)
     setDraft('')
   }
@@ -180,7 +191,7 @@ export function AgentMessageTray({
             <p className="plan-agent-chat-title">Messages</p>
             <p className="plan-agent-chat-subtitle">Ask the agent to change the plan.</p>
           </header>
-          <div className="plan-agent-messages">
+          <div ref={list} className="plan-agent-messages">
             {messages.length > 0 ? (
               <div className="plan-agent-chat">
                 {messages.map((message) => (

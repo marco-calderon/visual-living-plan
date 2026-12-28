@@ -1,9 +1,10 @@
 import { Circle, CircleCheck } from 'lucide-react'
-import { useState } from 'react'
-import type { FormEvent, KeyboardEvent } from 'react'
+import { useRef, useState } from 'react'
+import type { FormEvent, KeyboardEvent, RefObject } from 'react'
 import type { PlanComment } from '../src/types.ts'
 import { CommentProgress } from './CommentProgress.tsx'
 import { CommentReply } from './CommentReply.tsx'
+import { useFollowNewest } from './followNewest.ts'
 import type { PlanPartElement } from './planParts.ts'
 import { Bubble, BubbleContent } from './ui/Bubble.tsx'
 import { Button } from './ui/button.tsx'
@@ -60,6 +61,49 @@ function CommentStatus({ comment, onAddress }: CommentStatusProps) {
   )
 }
 
+type CommentListProps = Pick<CommentPopoverProps, 'comments' | 'freshReplyIds' | 'onAddress' | 'onReplySettled'> & {
+  followRef: RefObject<(() => void) | null>
+}
+
+/** Mounted each time the popover opens on a part, so it starts at the newest comment. */
+function CommentList({ comments, freshReplyIds, onAddress, onReplySettled, followRef }: CommentListProps) {
+  const list = useRef<HTMLDivElement>(null)
+  const fresh = comments.flatMap((comment) => comment.replies ?? []).filter((reply) => freshReplyIds?.has(reply.id))
+  followRef.current = useFollowNewest(list, { open: true, replyId: fresh[fresh.length - 1]?.id ?? null })
+  return (
+    <div ref={list} className="plan-comment-chat">
+      {comments.map((comment) => (
+        <div key={comment.id} className="plan-comment-turn">
+          <Message align="end">
+            <MessageContent>
+              <Bubble variant="muted" align="end">
+                <BubbleContent>{comment.text}</BubbleContent>
+              </Bubble>
+              <MessageFooter>
+                <CommentStatus comment={comment} onAddress={() => onAddress(comment.id)} />
+              </MessageFooter>
+            </MessageContent>
+          </Message>
+          {(comment.replies ?? []).map((reply) => (
+            <Message key={reply.id} align="start">
+              <MessageContent>
+                <Bubble variant="ghost" align="start">
+                  <BubbleContent>
+                    <CommentReply
+                      reply={{ id: reply.id, text: reply.text, fresh: freshReplyIds?.has(reply.id) }}
+                      onSettled={onReplySettled}
+                    />
+                  </BubbleContent>
+                </Bubble>
+              </MessageContent>
+            </Message>
+          ))}
+        </div>
+      ))}
+    </div>
+  )
+}
+
 export function CommentPopover({
   open,
   anchor,
@@ -75,11 +119,13 @@ export function CommentPopover({
   onReplySettled,
 }: CommentPopoverProps) {
   const [draft, setDraft] = useState('')
+  const follow = useRef<(() => void) | null>(null)
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const text = draft.trim()
     if (!text || sending) return
+    follow.current?.()
     try {
       await onSend(text)
       setDraft('')
@@ -112,36 +158,14 @@ export function CommentPopover({
           {excerpt ? <PopoverDescription>{excerpt}</PopoverDescription> : null}
         </PopoverHeader>
         {comments.length > 0 ? (
-          <div className="plan-comment-chat">
-            {comments.map((comment) => (
-              <div key={comment.id} className="plan-comment-turn">
-                <Message align="end">
-                  <MessageContent>
-                    <Bubble variant="muted" align="end">
-                      <BubbleContent>{comment.text}</BubbleContent>
-                    </Bubble>
-                    <MessageFooter>
-                      <CommentStatus comment={comment} onAddress={() => onAddress(comment.id)} />
-                    </MessageFooter>
-                  </MessageContent>
-                </Message>
-                {(comment.replies ?? []).map((reply) => (
-                  <Message key={reply.id} align="start">
-                    <MessageContent>
-                      <Bubble variant="ghost" align="start">
-                        <BubbleContent>
-                          <CommentReply
-                            reply={{ id: reply.id, text: reply.text, fresh: freshReplyIds?.has(reply.id) }}
-                            onSettled={onReplySettled}
-                          />
-                        </BubbleContent>
-                      </Bubble>
-                    </MessageContent>
-                  </Message>
-                ))}
-              </div>
-            ))}
-          </div>
+          <CommentList
+            key={comments[0]?.partId}
+            comments={comments}
+            freshReplyIds={freshReplyIds}
+            onAddress={onAddress}
+            onReplySettled={onReplySettled}
+            followRef={follow}
+          />
         ) : null}
         <form className="plan-comment-form" onSubmit={(event) => void submit(event)}>
           <Textarea

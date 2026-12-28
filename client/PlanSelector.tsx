@@ -1,7 +1,7 @@
 import './chrome/mountChrome.tsx'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { inSubmissionOrder, newestFirst, withReviewNote } from '../src/commentOrder.ts'
+import { inSubmissionOrder, withReviewNote } from '../src/commentOrder.ts'
 import { replyArrival, replySurface } from '../src/commentReply.ts'
 import type { PlanComment, ReviewResult } from '../src/types.ts'
 import { AgentMessageTray, type AgentMessage, type AgentMessageStatus } from './AgentMessageTray.tsx'
@@ -150,13 +150,13 @@ function upsert(comments: PlanComment[], comment: PlanComment): PlanComment[] {
   return next
 }
 
-/** The tray's messages, newest first. A reply stays under the message it answers. */
+/** The tray's messages, oldest first. A reply stays under the message it answers. */
 function trayMessages(
   comments: PlanComment[],
   review: SentReview | null,
   fresh: ReadonlySet<string>,
 ): AgentMessage[] {
-  const messages: AgentMessage[] = newestFirst(comments).map((comment) => ({
+  const messages: AgentMessage[] = inSubmissionOrder(comments).map((comment) => ({
     id: comment.id,
     text: comment.text,
     status: messageStatus(comment),
@@ -214,7 +214,7 @@ export function PlanSelector() {
     [comments],
   )
   const thread = useMemo(
-    () => (locked ? newestFirst(comments.filter((comment) => comment.partId === locked.partId)) : []),
+    () => (locked ? inSubmissionOrder(comments.filter((comment) => comment.partId === locked.partId)) : []),
     [comments, locked],
   )
 

@@ -233,6 +233,8 @@ button.plan-agent-toggle {
 }
 
 .plan-agent-messages {
+  /* Positioned so useFollowNewest can measure a reply from the top of the list. */
+  position: relative;
   flex: 1 1 auto;
   overflow: auto;
   min-height: 0;
@@ -442,6 +444,7 @@ button.plan-agent-toggle {
 }
 
 .plan-comment-chat {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 0.85rem;
