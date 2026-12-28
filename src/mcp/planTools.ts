@@ -7,6 +7,7 @@ import { checkPlanFile } from '../planCheck'
 import type { LocalWaitTasks } from './localWaitTasks'
 import { notServed, registerPlanFormatTool } from './planFormatTool'
 import { clientTakesTasks, createdTaskResult, registerTaskMethods } from './waitTasks'
+import { projectHint, registerListProjectsTool, type ProjectsInUse } from './projectTools'
 import type { PlanHost } from '../planHost'
 import type { PlanSession } from '../planSession'
 import type { PlanSubmissionEvent } from '../types'
@@ -21,13 +22,13 @@ const PROGRESS_EVERY_MS = 15_000
 export const SERVER_INSTRUCTIONS = `Living Plan shows a plan file you write as a page a person reads and answers.
 
 1. Call plan_format once to learn the format, unless you have the live-plan skill. Write the plan as a .plan.md file.
-2. Call serve_plan. The dashboard groups plans by \`project\` in the frontmatter, or by Git repository without one. A plan with an error is refused with what to fix; fix it and call again. The first time this computer serves a plan, its page opens for the person: in the Living Plan app when it is installed, else in the browser. "opened" in the result says where; tell the person to look there. When the person asks to see the page again, run \`bunx visual-living-plan@latest open <url>\`. Without the CLI on macOS, run \`open "living-plan://plans/<id>"\`, and \`open <url>\` for a browser tab when that fails.
+2. Call serve_plan. The dashboard groups plans by \`project\` in the frontmatter, or by Git repository without one. When list_projects has a name that fits, use exactly that name. A plan with an error is refused with what to fix; fix it and call again. The first time this computer serves a plan, its page opens for the person: in the Living Plan app when it is installed, else in the browser. "opened" in the result says where; tell the person to look there. When the person asks to see the page again, run \`bunx visual-living-plan@latest open <url>\`. Without the CLI on macOS, run \`open "living-plan://plans/<id>"\`, and \`open <url>\` for a browser tab when that fails.
 3. Call wait_for_events, again and again. Each call returns what the person submitted: answers (interaction), comments (comment), and verdicts (review). An empty list means nothing came in yet; call it again. A client that speaks the MCP tasks extension gets a task back at once and polls it, so the wait does not hold up the agent.
 4. Answer each comment with reply_to_comment. Edit the plan file to show progress; the page updates by itself. Call serve_plan again after a larger edit to check the file.
 5. Call set_mode with review when you need the person to approve, deny, or ask for another iteration. After an iterate verdict, update the plan and call it again. The person can comment at any time, without a mode change.
 6. Call close_plan when the work is done.
 
-Every tool but plan_format takes the plan file's absolute path.`
+list_projects gives the project names in use. Every tool but plan_format and list_projects takes the plan file's absolute path.`
 
 export type PlanToolOptions = {
   planHost: PlanHost
@@ -35,6 +36,10 @@ export type PlanToolOptions = {
   planUrl: (id: string) => string
   /** Open a newly served page for the person. Resolves where it opened, or nothing when it did not. */
   openPage: (url: string) => Promise<OpenedIn | null | void>
+  /** The projects in use on the dashboard. */
+  projects: () => ProjectsInUse
+  /** The project a hosted plan names, or its repository, and whether the person chose another. */
+  planProject: (id: string) => { named: string | null; chosen: boolean }
   version: string
   /** Background waits, when this request's agent is known and speaks the 2026-07-28 protocol. */
   tasks?: { store: LocalWaitTasks; owner: string }
@@ -147,7 +152,9 @@ export function createPlanToolServer(options: PlanToolOptions): McpServer {
     { instructions: SERVER_INSTRUCTIONS },
   )
 
-  registerPlanFormatTool(server)
+  // A failed read is told to the agent, or left out of the answer.
+  registerPlanFormatTool(server, options.projects, () => undefined)
+  registerListProjectsTool(server, options.projects, () => undefined)
   if (options.tasks) registerTaskMethods(server, options.tasks.store.backend(options.tasks.owner))
 
   server.registerTool(
@@ -164,6 +171,7 @@ export function createPlanToolServer(options: PlanToolOptions): McpServer {
         const path = planFile(plan)
         const checked = await checkPlanFile(path)
         if (checked.error) return text(notServed(checked.error), true)
+        const before = options.projects()
         const hosted = await planHost.register({ planPath: path, mode: 'watch', cwd: dirname(path) })
         const openedIn = await options.openPage(hosted.url).catch(() => null)
         return text({
@@ -172,6 +180,7 @@ export function createPlanToolServer(options: PlanToolOptions): McpServer {
           mode: hosted.mode,
           plan: hosted.planPath,
           ...(openedIn ? { opened: openedIn } : {}),
+          ...projectHint(options.planProject(hosted.id), before),
         })
       }),
   )

@@ -1,0 +1,74 @@
+import { Dialog } from '@base-ui/react/dialog'
+import { Drawer } from '@base-ui/react/drawer'
+import { useSyncExternalStore, type ReactNode, type RefObject } from 'react'
+import './sheetDialog.css'
+
+/** Below this width a dialog is a drawer at the bottom of the screen. The dashboards change to their phone layout here too. */
+export const SHEET_QUERY = '(max-width: 720px)'
+
+function watchWidth(changed: () => void) {
+  const query = window.matchMedia(SHEET_QUERY)
+  query.addEventListener('change', changed)
+  return () => query.removeEventListener('change', changed)
+}
+
+type SheetDialogProps = {
+  open: boolean
+  /** Escape, a press outside, or a swipe down asks to close. Leave `open` true to refuse. */
+  onOpenChange: (open: boolean) => void
+  /** Called when the closing motion is over. */
+  onClosed?: () => void
+  /** On the window or the drawer, for the styles of its contents. */
+  className?: string
+  initialFocus?: RefObject<HTMLElement | null> | (() => HTMLElement | null)
+  finalFocus?: RefObject<HTMLElement | null> | (() => HTMLElement | null)
+  children: ReactNode
+}
+
+/**
+ * A dialog that is a window on a computer and a bottom drawer on a phone, which a swipe down
+ * closes. Name it with a `SheetTitle` inside. Keep the state of its contents outside of it: they are
+ * drawn again when the window changes shape.
+ */
+export function SheetDialog({ open, onOpenChange, onClosed, className, initialFocus, finalFocus, children }: SheetDialogProps) {
+  const sheet = useSyncExternalStore(watchWidth, () => window.matchMedia(SHEET_QUERY).matches, () => false)
+  const root = {
+    open,
+    onOpenChange: (next: boolean) => onOpenChange(next),
+    onOpenChangeComplete: (next: boolean) => {
+      if (!next) onClosed?.()
+    },
+  }
+  const popup = (shape: string) => ({ className: ['sheet-popup', shape, className].filter(Boolean).join(' '), initialFocus, finalFocus })
+  if (!sheet) {
+    return (
+      <Dialog.Root {...root}>
+        <Dialog.Portal>
+          <Dialog.Backdrop className="sheet-overlay" />
+          <Dialog.Popup {...popup('sheet-window')}>{children}</Dialog.Popup>
+        </Dialog.Portal>
+      </Dialog.Root>
+    )
+  }
+  return (
+    <Drawer.Root {...root}>
+      <Drawer.VirtualKeyboardProvider>
+        <Drawer.Portal>
+          <Drawer.Backdrop className="sheet-overlay sheet-drawer-overlay" />
+          <Drawer.Viewport className="sheet-viewport">
+            <Drawer.Popup {...popup('sheet-drawer')}>
+              <div className="sheet-handle" aria-hidden="true" />
+              <Drawer.Content>{children}</Drawer.Content>
+            </Drawer.Popup>
+          </Drawer.Viewport>
+        </Drawer.Portal>
+      </Drawer.VirtualKeyboardProvider>
+    </Drawer.Root>
+  )
+}
+
+/** The heading that names a `SheetDialog`. */
+export function SheetTitle(props: Dialog.Title.Props) {
+  // Drawer.Title is this same part.
+  return <Dialog.Title {...props} />
+}

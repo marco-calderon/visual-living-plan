@@ -1,0 +1,110 @@
+/* One dialog, two shapes: a window in the middle of the screen, or a drawer at its bottom edge on a phone. */
+.sheet-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(0, 0, 0, 0.45);
+  transition: opacity 150ms var(--ease-out, ease-out);
+}
+
+.sheet-popup {
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-body, inherit);
+  outline: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.sheet-window {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 51;
+  width: min(24rem, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: var(--space-xl, 24px);
+  border-radius: 16px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.18);
+  transform: translate(-50%, -50%);
+  transition:
+    opacity 150ms var(--ease-out, ease-out),
+    transform 150ms var(--ease-out, ease-out);
+}
+
+.sheet-overlay[data-starting-style],
+.sheet-overlay[data-ending-style] {
+  opacity: 0;
+}
+
+.sheet-window[data-starting-style],
+.sheet-window[data-ending-style] {
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.96);
+}
+
+.sheet-drawer-overlay {
+  opacity: calc(1 - var(--drawer-swipe-progress, 0));
+  transition: opacity 400ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.sheet-viewport {
+  position: fixed;
+  inset: 0;
+  z-index: 51;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+/* The drawer goes on below the edge of the screen, so a swipe up shows no gap under it. */
+.sheet-drawer {
+  --bleed: 3rem;
+  width: 100%;
+  max-height: calc(100dvh - 48px + var(--bleed));
+  margin-bottom: calc(-1 * var(--bleed));
+  padding: 0 var(--space-lg, 20px) calc(var(--space-lg, 20px) + env(safe-area-inset-bottom, 0px) + var(--drawer-keyboard-inset, 0px) + var(--bleed));
+  border-width: 1px 0 0;
+  border-radius: 16px 16px 0 0;
+  touch-action: auto;
+  transform: translateY(var(--drawer-swipe-movement-y, 0px));
+  transition: transform 400ms cubic-bezier(0.32, 0.72, 0, 1);
+  will-change: transform;
+}
+
+.sheet-drawer[data-starting-style],
+.sheet-drawer[data-ending-style] {
+  transform: translateY(calc(100% - var(--bleed) + 2px));
+}
+
+.sheet-drawer[data-ending-style],
+.sheet-drawer-overlay[data-ending-style] {
+  transition-duration: calc(var(--drawer-swipe-strength, 1) * 300ms);
+}
+
+.sheet-drawer[data-swiping],
+.sheet-drawer-overlay[data-swiping] {
+  transition-duration: 0ms;
+}
+
+.sheet-drawer[data-swiping] {
+  user-select: none;
+}
+
+.sheet-handle {
+  width: 36px;
+  height: 4px;
+  margin: 10px auto 14px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 25%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet-overlay,
+  .sheet-window,
+  .sheet-drawer {
+    transition: none;
+  }
+}

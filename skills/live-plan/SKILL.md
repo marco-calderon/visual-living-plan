@@ -34,6 +34,7 @@ Look for `serve_plan` and `wait_for_events` among your tools. If you have them, 
 | Tool | Does | Arguments |
 |---|---|---|
 | `plan_format` | Returns the plan format and an example plan | none |
+| `list_projects` | Lists the projects on the person's dashboard, with how many plans each has. Use one of these names as `project` when the plan belongs to it | none |
 | `serve_plan` | Checks the plan, publishes it, and returns its page URL | `source`, and `plan` once you have an id (account); `plan` (this computer) |
 | `wait_for_events` | Waits for what the person submits | `plan`, `timeout_seconds` (default 300, at most 3600) |
 | `set_mode` | Asks for a verdict (`review`), or withdraws that ask (`watch`) | `plan`, `mode` |
@@ -346,7 +347,7 @@ Use this when the CLI runs where no browser can reach `127.0.0.1`, such as a VM,
 
 The token is a session of its own. It lasts 30 days and stays valid when the user signs out in the browser. Each visit to the page makes a new token. `--token -` reads the token from stdin, which keeps it out of shell history.
 - Saved plan versions are limited per account: Free 50 MB, Pro 500 MB, Business 5 GB. Deleting a plan from the hosted dashboard frees its storage.
-- The tier limits plans with an agent listening at once, not open plans. Free allows 1 and closes an idle plan after 1 hour. Pro allows 10, with a 6-hour idle limit. A plan whose agent stopped frees its slot at once, or within 3 minutes if the agent vanished.
+- The tier limits plans with an agent listening at once, not open plans. Free allows 1 and Pro allows 10. A plan stays open until you or the person closes it. A plan whose agent stopped frees its slot at once, or within 3 minutes if the agent vanished.
 
 #### Cloud details
 

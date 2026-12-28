@@ -22,7 +22,7 @@ export type AccountUsage = {
   bytes: number
   /** Bytes of saved versions this tier may keep. A publish that would pass it is refused. */
   storageCap: number
-  /** Connections one plan accepts at once, and how long an idle plan stays open. */
+  /** Connections one plan accepts at once. */
   socketCap: number
   /** Largest first. */
   byPlan: UsagePlan[]

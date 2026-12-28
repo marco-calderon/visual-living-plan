@@ -657,7 +657,7 @@ export function closePlan(sql: PlanSql): void {
   setMeta(sql, 'last_seen', String(Date.now()))
 }
 
-/** Closed with no reason saved: by an idle alarm, or by a request, before 2.51.1. */
+/** Closed with no reason saved: by an idle alarm, or by a request, before 2.52.1. */
 export function closedWithoutReason(sql: PlanSql): boolean {
   return meta(sql, 'closed') === '1' && meta(sql, 'close_reason') === null
 }

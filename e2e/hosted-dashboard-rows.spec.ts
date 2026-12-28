@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { checkRowClicks, checkRowMotion, checkUpdateMidway, chevron, expanded, rowPart, rowsStill, type RowPlans } from '../test/planRowChecks.ts'
-import { checkGroupSwitch, checkMove, checkSections, projectPlans, type ProjectHost } from '../test/projectGroupChecks.ts'
+import { answerProjects, checkGroupSwitch, checkManageList, checkMove, checkSectionMenu, checkSections, checkSwipe, projectPlans, type ProjectHost } from '../test/projectGroupChecks.ts'
 import { startHostedServer, type HostedServer } from './fixtures/hostedServer'
 
 const HOUR = 3_600_000
@@ -54,6 +54,7 @@ test.afterAll(async () => {
 /** A signed-in dashboard whose plan list is answered here. */
 async function open(page: Page, size: { name: string; width: number; height: number }, rows: Row[] = plans(), ready = 'library'): Promise<ProjectHost & { rows: Row[]; reads: () => number }> {
   const moves: ProjectHost['moves'] = []
+  const changes: ProjectHost['changes'] = []
   let failing = false
   let reads = 0
   await page.setViewportSize(size)
@@ -76,11 +77,15 @@ async function open(page: Page, size: { name: string; width: number; height: num
     Object.assign(rows.find((entry) => entry.id === id) ?? {}, { project })
     return route.fulfill({ json: { ok: true, project } })
   })
+  await page.route('**/api/account/projects', (route) => {
+    if (failing) return route.fulfill({ status: 500, body: 'Broken' })
+    return route.fulfill(answerProjects(rows, changes, route.request().method(), route.request().postDataJSON()))
+  })
   await page.goto(`${server.url}/dashboard`)
   await chevron(page, ready).waitFor()
   // The page answers clicks once React has it, and its first rows have risen in.
   await expect(page.locator('.dash-list')).toHaveAttribute('data-shift', 'quiet')
-  return { page, moves, failing: (on) => (failing = on), rows, reads: () => reads }
+  return { page, moves, changes, failing: (on) => (failing = on), rows, reads: () => reads }
 }
 
 const rowPlans = (): RowPlans => ({
@@ -146,6 +151,9 @@ for (const size of SIZES) {
     ['plans are grouped by project, and collapsed sections stay collapsed', checkSections],
     ['the Group by project switch gives the flat list back', checkGroupSwitch],
     ['a plan moves to another project', checkMove],
+    ['the list of projects renames, merges, and removes', checkManageList],
+    ['a section has a menu to rename and remove its project', checkSectionMenu],
+    ...(size.name === 'phone' ? [['a swipe down closes a drawer', checkSwipe] as const] : []),
   ] as const) {
     test(`${size.name}: ${what}`, async ({ page }) => {
       await check(await open(page, size, projectPlans(row), 'recipe'))

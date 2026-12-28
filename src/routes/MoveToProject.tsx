@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { Check } from 'lucide-react'
 import { Button } from '../../client/ui/button.tsx'
+import { SheetDialog, SheetTitle } from '../../client/ui/sheetDialog.tsx'
 import { PROJECT_NAME_LIMIT } from '../planProject.ts'
 
 /**
@@ -21,16 +22,12 @@ export function MoveToProject({
   onMove: (project: string) => Promise<boolean>
   onClose: () => void
 }) {
-  const dialog = useRef<HTMLDialogElement>(null)
   const field = useRef<HTMLInputElement>(null)
+  const list = useRef<HTMLDivElement>(null)
+  const [open, setOpen] = useState(true)
   const [name, setName] = useState('')
   const [pending, setPending] = useState(false)
   const [failed, setFailed] = useState(false)
-
-  useEffect(() => {
-    const node = dialog.current
-    if (node && !node.open) node.showModal()
-  }, [])
 
   async function move(project: string) {
     if (pending) return
@@ -38,8 +35,7 @@ export function MoveToProject({
     setFailed(false)
     const ok = await onMove(project).catch(() => false)
     setPending(false)
-    // Closing the element first gives the focus back to the button that opened it.
-    if (ok) dialog.current?.close()
+    if (ok) setOpen(false)
     else setFailed(true)
   }
 
@@ -50,18 +46,16 @@ export function MoveToProject({
   }
 
   return (
-    <dialog
-      ref={dialog}
+    <SheetDialog
+      open={open}
+      onOpenChange={setOpen}
+      onClosed={onClose}
       className="dash-move"
-      aria-labelledby="move-dialog-title"
-      onClose={onClose}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) event.currentTarget.close()
-      }}
+      initialFocus={() => list.current?.querySelector('button') ?? null}
     >
-      <h2 id="move-dialog-title">Move to project</h2>
+      <SheetTitle>Move to project</SheetTitle>
       <p className="dash-move-plan">{title}</p>
-      <div className="dash-move-list" role="group" aria-label="Projects">
+      <div ref={list} className="dash-move-list" role="group" aria-label="Projects">
         {[...projects, ''].map((project) => {
           const chosen = project.toLowerCase() === (current ?? '').toLowerCase()
           return (
@@ -89,14 +83,14 @@ export function MoveToProject({
           </p>
         ) : null}
         <div className="dash-move-actions">
-          <Button type="button" variant="secondary" onClick={() => dialog.current?.close()}>
+          <Button type="button" variant="secondary" onClick={() => setOpen(false)}>
             Cancel
           </Button>
-          <Button type="submit" disabled={pending}>
+          <Button type="submit" variant="primary" disabled={pending}>
             Move
           </Button>
         </div>
       </form>
-    </dialog>
+    </SheetDialog>
   )
 }

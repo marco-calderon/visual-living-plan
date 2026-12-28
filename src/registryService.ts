@@ -1,7 +1,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFile, rm } from 'node:fs/promises'
 import { Elysia } from 'elysia'
-import { buildDashboard, parsePeriod, periodRange } from './dashboard'
+import { buildDashboard, lastUsedAt, parsePeriod, periodRange } from './dashboard'
 import { renderDashboardPage } from './dashboardPage'
 import { assertBodyLimit, html, HttpError, jsonBody } from './http'
 import {
@@ -15,7 +15,7 @@ import { acceptClientLog, installServiceLogCapture, readLogs, recordLog, recordU
 import { bindElysia } from './httpServer'
 import { archivePlanFile, archivedPlanPath, isPathInside } from './planArchive'
 import { createPlanHost, type PlanHost } from './planHost'
-import { projectChoice, projectName } from './planProject'
+import { listProjects, planProjectChange, projectChange, projectChoice, projectName, reclaimProject } from './planProject'
 import { registerPlanRoutes } from './planRoutes'
 import { createMcpEndpoint, type McpEndpoint } from './mcp/endpoint'
 import { choosePlanOpen, rememberPageOpened } from './openedPages'
@@ -230,6 +230,8 @@ export async function startRegistryServer(options: {
     planHost,
     planUrl: (id) => `${originBox.current.replace(/\/$/, '')}/plans/${id}/`,
     openPage: options.openPage ?? ((url) => openPageOnce(url, options.home)),
+    projects: () => ({ ...listProjects(projectPlans()), renames: store.projectRenames() }),
+    planProject: (id) => planHost.namedProject(id),
     version: options.version ?? '0.0.0',
   })
   const peerOf = (request: Request): string => (options.resolvePeer ? (options.resolvePeer(request) ?? '') : currentPeer())
@@ -246,6 +248,17 @@ export async function startRegistryServer(options: {
     const deleted = store.deletedPlanIds()
     const open = [...planHost.dashboardRecords(), ...store.list().map((record) => runningPlan(record))]
     return [...open.filter((record) => !deleted.has(record.id)), ...store.listRuns(window)]
+  }
+
+  /** Every plan and run on this computer, whatever period the dashboard shows. */
+  function projectPlans() {
+    const now = Date.now()
+    return dashboardPlans().map((record) => ({
+      id: record.id,
+      project: record.project ?? null,
+      usedAt: lastUsedAt(record, now),
+      open: record.status === 'running',
+    }))
   }
 
   const app = registerPlanRoutes(
@@ -381,7 +394,42 @@ export async function startRegistryServer(options: {
           set.status = 404
           return { error: 'Plan not found' }
         }
+        const before = store.projectRenames()
+        const renames = choice ? reclaimProject(choice, before) : null
+        if (renames) {
+          // The rename ends for plans to come. The open ones it moved stay where the person sees them.
+          const key = choice.toLowerCase()
+          for (const open of planHost.listRecords()) {
+            const { named, chosen } = planHost.namedProject(open.id)
+            if (!chosen && named?.toLowerCase() === key) store.setProject(open.id, before.get(key) ?? '')
+          }
+          store.saveProjectRenames(renames)
+        }
         return { ok: true, project: choice || null }
+      }, { parse: 'none' })
+      .get('/api/dashboard/projects', () => {
+        store.prune({ staleMs })
+        return listProjects(projectPlans())
+      })
+      .put('/api/dashboard/projects', async ({ request, set }) => {
+        const change = projectChange(await request.json().catch(() => null))
+        if ('error' in change) {
+          set.status = 400
+          return change
+        }
+        const listed = projectPlans()
+        const planned = planProjectChange(change, listProjects(listed).projects, store.projectRenames())
+        if (planned.status === 'missing') {
+          set.status = 404
+          return { error: 'Project not found' }
+        }
+        if (planned.status === 'taken') {
+          set.status = 409
+          return { error: 'Another project has this name', name: planned.name }
+        }
+        const moved = listed.filter((plan) => plan.project?.toLowerCase() === planned.key)
+        store.pinProject(planned.key, planned.choice, moved.filter((plan) => plan.open).map((plan) => plan.id), planned.renames)
+        return { ok: true, name: planned.choice || null, plans: new Set(moved.map((plan) => plan.id)).size }
       }, { parse: 'none' })
       .get('/api/plans', () => {
         store.prune({ staleMs })

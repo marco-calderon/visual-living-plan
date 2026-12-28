@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test'
 import { chromium, type Browser, type Page } from 'playwright'
 import { renderDashboardPage } from '../src/dashboardPage.ts'
 import { checkRowClicks, checkRowMotion, checkUpdateMidway, rowsStill, type RowPlans } from './planRowChecks.ts'
-import { checkGroupSwitch, checkMove, checkSections, projectPlans, type ProjectHost } from './projectGroupChecks.ts'
+import { answerProjects, checkGroupSwitch, checkManageList, checkMove, checkSectionMenu, checkSections, checkSwipe, projectPlans, type ProjectHost } from './projectGroupChecks.ts'
 
 const HOUR = 3_600_000
 const DAY = 24 * HOUR
@@ -69,6 +69,7 @@ async function open(size: { width: number; height: number }, rows: Row[] = plans
   const page = await browser.newPage({ viewport: size })
   const deleted: string[] = []
   const moves: ProjectHost['moves'] = []
+  const changes: ProjectHost['changes'] = []
   let failing = false
   const errors: string[] = []
   let polls = 0
@@ -84,6 +85,10 @@ async function open(size: { width: number; height: number }, rows: Row[] = plans
     }
     if (url.pathname === '/api/dashboard/search') {
       return route.fulfill({ json: { terms: ['recipe'], version: url.searchParams.get('version') ?? 'live', searchedPlans: 5, plans: [], truncated: false } })
+    }
+    if (url.pathname === '/api/dashboard/projects') {
+      if (failing) return route.fulfill({ status: 500, json: { error: 'Broken' } })
+      return route.fulfill(answerProjects(rows, changes, route.request().method(), route.request().postDataJSON()))
     }
     if (route.request().method() === 'DELETE') {
       deleted.push(url.pathname.split('/').pop() ?? '')
@@ -101,7 +106,7 @@ async function open(size: { width: number; height: number }, rows: Row[] = plans
   })
   await page.goto('http://127.0.0.1:9477/dashboard')
   await page.waitForFunction(() => !document.querySelector('#plans')?.hasAttribute('aria-busy'))
-  return { page, deleted, moves, failing: (on) => (failing = on), polls: () => polls, errors, rows }
+  return { page, deleted, moves, changes, failing: (on) => (failing = on), polls: () => polls, errors, rows }
 }
 
 const titles = (page: Page) => page.locator('.dash-row-title').allTextContents()
@@ -288,6 +293,9 @@ for (const size of WIDTHS) {
     ['plans are grouped by project, and collapsed sections stay collapsed', checkSections],
     ['the Group by project switch gives the flat list back', checkGroupSwitch],
     ['a plan moves to another project', checkMove],
+    ['the list of projects renames, merges, and removes', checkManageList],
+    ['a section has a menu to rename and remove its project', checkSectionMenu],
+    ...(size.name === 'phone' ? [['a swipe down closes a drawer', checkSwipe] as const] : []),
   ] as const) {
     test(`${size.name}: ${what}`, { timeout: 60_000 }, async () => {
       const host = await open(size, projectPlans(row))
@@ -299,6 +307,27 @@ for (const size of WIDTHS) {
       }
     })
   }
+
+  test(`${size.name}: an open project menu follows its section when a live update moves it`, async () => {
+    const { page, rows, errors } = await open(size, projectPlans(row))
+    try {
+      const button = page.getByRole('button', { name: 'Menu for Community garden' })
+      await button.click()
+      const before = await button.boundingBox()
+      Object.assign(rows.find((entry) => entry.id === 'bed-0')!, { interactionTotal: 1, interactionDone: 0, heartbeatAt: Date.now() })
+      // The count changes too, so the section's head is a new one.
+      rows.push(row('bed-new', 'Garden bed for herbs', 0, { project: 'Community garden' }))
+      await page.waitForFunction((y) => document.querySelector('[aria-label="Menu for Community garden"]')!.getBoundingClientRect().y < y - 20, before!.y)
+      const [now, menu] = [await button.boundingBox(), await page.getByRole('menu').boundingBox()]
+      assert.ok(now && menu && Math.abs(menu.y - (now.y + now.height + 4)) <= 1, JSON.stringify([now, menu]))
+      assert.equal(await button.getAttribute('aria-expanded'), 'true')
+      await page.keyboard.press('Escape')
+      await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Menu for Community garden')
+      assert.deepEqual(errors, [])
+    } finally {
+      await page.close()
+    }
+  })
 
   test(`${size.name}: an account with no plans says what will show up`, async () => {
     const { page } = await open(size, [])

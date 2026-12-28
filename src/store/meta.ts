@@ -1,5 +1,5 @@
 import type { IdempotencyRecord } from '../offlineSync'
-import { planProject } from '../planProject'
+import { planProject, type ProjectRenames } from '../planProject'
 import {
   emptyGitSnapshot,
   type CompletionState,
@@ -52,12 +52,13 @@ export type PlanMeta = {
   deletedAt: number | null
 }
 
-/** Account appearance. Local rows stay empty. */
+/** Account settings. The local service has one row, `local`, with only the project renames. */
 export type SettingsMeta = {
-  accent: string
-  pageWidth: string
-  diffsTheme: string
-  wrapCode: boolean
+  accent?: string
+  pageWidth?: string
+  diffsTheme?: string
+  wrapCode?: boolean
+  projectRenames?: Record<string, string>
 }
 
 export function emptyMeta(patch: Partial<PlanMeta> = {}): PlanMeta {
@@ -205,7 +206,7 @@ export function readMeta(value: unknown): PlanMeta {
 }
 
 /** The project a stored plan or run is listed under. Rows saved before 2.51 only know their Git folder. */
-export function metaProject(meta: PlanMeta): string | null {
+export function metaProject(meta: PlanMeta, renames?: ProjectRenames): string | null {
   const folder = meta.git.isRepo ? (meta.git.root ?? '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() : null
-  return planProject({ choice: meta.projectChoice, source: meta.project, repo: meta.git.repo ?? folder })
+  return planProject({ choice: meta.projectChoice, source: meta.project, repo: meta.git.repo ?? folder }, renames)
 }

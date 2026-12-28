@@ -18,7 +18,7 @@ async function planObject() {
   scope.WebSocketRequestResponsePair ??= class {}
   const { PlanObject } = await import('../src/host/planObject.ts')
   const sqlite = new Database(':memory:')
-  const row = { status: 'running' as string | null, reads: 0, fail: false, beforeAnswer: () => {} }
+  const row = { status: 'running' as string | null, deletedAt: null as number | null, reads: 0, leases: 0, fail: false, beforeAnswer: () => {} }
   const alarms: number[] = []
   const sockets: Array<{ readyState: number }> = []
   const ctx = {
@@ -40,13 +40,16 @@ async function planObject() {
     prepare: (query: string) => ({
       bind: () => ({
         first: async () => {
-          assert.match(query, /SELECT status FROM plans/)
+          assert.match(query, /SELECT status, .*deletedAt.* FROM plans/)
           row.reads += 1
           if (row.fail) throw new Error('D1 is away')
           row.beforeAnswer()
-          return row.status === null ? null : { status: row.status }
+          return row.status === null ? null : { status: row.status, deleted_at: row.deletedAt }
         },
-        run: async () => ({}),
+        run: async () => {
+          if (query.includes('agentCheckedAt')) row.leases += 1
+          return {}
+        },
       }),
     }),
   }
@@ -89,6 +92,7 @@ test('the alarm keeps renewing the lease while an agent listens', async () => {
   plan.sockets.push({ readyState: 1 })
   await plan.object.alarm()
   assert.equal(plan.alarms.length, 1)
+  assert.equal(plan.row.leases, 1)
 })
 
 test('a plan an old idle alarm closed opens again, for the person and for the agent', async () => {
@@ -134,6 +138,15 @@ test('a plan someone closed stays closed, and its row is read at most once', asy
   // Published again, it is open.
   await closed.init()
   assert.equal((await closed.comment()).status, 200)
+})
+
+test('a plan deleted while its row stayed running does not open again', async () => {
+  const plan = await planObject()
+  plan.closeLikeOldAlarm()
+  plan.row.deletedAt = 1
+  assert.equal((await plan.comment()).status, 409)
+  await plan.comment()
+  assert.equal(plan.row.reads, 1)
 })
 
 test('a close that lands while the row is read wins', async () => {

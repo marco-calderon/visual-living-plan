@@ -202,7 +202,7 @@ export class PlanObject extends DurableObject {
   }
 
   /**
-   * Open a plan that an idle alarm closed. Before 2.51.1 the alarm closed the object and left the
+   * Open a plan that an idle alarm closed. Before 2.52.1 the alarm closed the object and left the
    * plan's D1 row running, so the plan looked open and refused every change. Nobody asked for that
    * close, and the row says so. A failed read leaves the plan as it is, and the next request tries again.
    */
@@ -213,8 +213,12 @@ export class PlanObject extends DurableObject {
     const db = (this.env as unknown as { DB?: D1Database }).DB
     if (!id || !db) return
     try {
-      const row = await db.prepare('SELECT status FROM plans WHERE id = ?').bind(id).first<{ status: string }>()
-      settleUnexplainedClose(sql, row?.status === 'running')
+      const row = await db
+        .prepare(`SELECT status, json_extract(COALESCE(meta, '{}'), '$.deletedAt') AS deleted_at FROM plans WHERE id = ?`)
+        .bind(id)
+        .first<{ status: string; deleted_at: number | null }>()
+      // An early version of the dashboard's delete left the row running.
+      settleUnexplainedClose(sql, row?.status === 'running' && row.deleted_at == null)
     } catch (error) {
       reportError('Plan status read failed', error)
     }

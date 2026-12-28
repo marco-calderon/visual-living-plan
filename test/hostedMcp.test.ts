@@ -276,7 +276,7 @@ test('hosted tools refuse a broken plan and a plan on another account', async ()
     assert.deepEqual(Object.keys(setMode).sort(), ['mode', 'plan'])
     assert.deepEqual(setMode.mode?.enum, ['review', 'watch'])
     const tools = listed.map((tool) => tool.name)
-    assert.deepEqual(tools, ['plan_format', 'serve_plan', 'wait_for_events', 'set_mode', 'reply_to_comment', 'close_plan'])
+    assert.deepEqual(tools, ['plan_format', 'list_projects', 'serve_plan', 'wait_for_events', 'set_mode', 'reply_to_comment', 'close_plan'])
     const format = toolText(await client.callTool({ name: 'plan_format', arguments: {} }))
     assert.match(format, /^# Writing a Living Plan/)
     assert.match(format, /<workflow id="rollout"/)
@@ -322,8 +322,16 @@ test('serve_plan saves the project, and asks for one when the plan names none', 
     return JSON.parse(toolText(result)) as Served
   }
   try {
+    // Both ways to read the names leave out deleted plans and other accounts.
+    const listed = JSON.parse(toolText(await client.callTool({ name: 'list_projects', arguments: {} })))
+    assert.deepEqual(listed, { projects: [{ name: 'Trail guide', plans: 1, last_used: '1970-01-01T00:00:00.000Z' }], plans_without_project: 0 })
+    const format = (await client.callTool({ name: 'plan_format', arguments: {} })) as { content: Array<{ text: string }> }
+    assert.match(format.content[1]?.text ?? '', /\["Trail guide"\]/)
     const named = await serve({ source: source('Community garden') })
-    assert.equal(named.project_hint, undefined)
+    assert.match(named.project_hint ?? '', /“Community garden” is a new project/)
+    assert.deepEqual(named.projects, ['Trail guide'])
+    // Said once.
+    assert.equal((await serve({ plan: named.id, source: source('Community garden') })).project_hint, undefined)
     const unnamed = await serve({ source: source() })
     assert.match(unnamed.project_hint ?? '', /names no project.*`project: <name>`/)
     assert.deepEqual(unnamed.projects, ['Community garden', 'Trail guide'])

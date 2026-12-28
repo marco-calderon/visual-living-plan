@@ -122,6 +122,60 @@ test('a page edit saves the project the plan names, and a move on the dashboard 
   assert.equal(await project(), null)
 })
 
+test('an account renames, merges, and removes its projects, and keeps the renames beside its settings', async () => {
+  const { env, db } = await fixture()
+  await db.prepare('ALTER TABLE plans ADD COLUMN heartbeat_at INTEGER').bind().run()
+  const add = (id: string, user: string, meta: unknown) =>
+    db.prepare(`INSERT INTO plans (id, user_id, title, mode, status, meta, started_at) VALUES (?, ?, 'Plan', 'watch', 'running', ?, 1)`).bind(id, user, JSON.stringify(meta)).run()
+  await add('garden-plan-0001', 'owner', { project: 'Community garden', phases: 3 })
+  await add('trail-plan-00001', 'owner', { project: 'trail', projectChoice: 'Trail guide' })
+  await add('gone-plan-000001', 'owner', { project: 'Old shed', deletedAt: 1 })
+  await add('bobs-plan-000001', 'bob', { project: 'Community garden' })
+  const app = createHostApp(env, { auth: authAs('owner') })
+  const call = (path: string, body?: unknown, host = app) =>
+    host.fetch(
+      new Request(`${BASE}/api/account/${path}`, body === undefined ? {} : { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+    )
+  const list = async () => {
+    const found = (await (await call('projects')).json()) as { projects: Array<{ name: string; plans: number }>; loose: number }
+    return [...found.projects.map((project) => [project.name, project.plans]), found.loose]
+  }
+  const edit = (name: string) => app.fetch(put({ base: '# Plan\n', source: `---\ntitle: Seeds\nproject: ${name}\n---\n# Plan\n` }))
+  const meta = async (id: string) => JSON.parse((await db.prepare('SELECT meta FROM plans WHERE id = ?').bind(id).first<{ meta: string }>())?.meta ?? '{}')
+
+  const signedOut = createHostApp(env, { auth: authAs(null) })
+  assert.equal((await call('projects', undefined, signedOut)).status, 401)
+  assert.equal((await call('projects', { project: 'Trail guide', name: null }, signedOut)).status, 401)
+  assert.deepEqual(await list(), [['Community garden', 1], ['Trail guide', 1], 1])
+
+  assert.equal((await call('projects', { project: 'Trail guide', name: '' })).status, 400)
+  assert.equal((await call('projects', { project: 'Old shed', name: 'New shed' })).status, 404)
+  assert.deepEqual(await (await call('projects', { project: 'community GARDEN', name: 'Greenhouse' })).json(), { ok: true, name: 'Greenhouse', plans: 1 })
+  assert.equal((await meta('garden-plan-0001')).phases, 3)
+  assert.equal(hostedProject(JSON.stringify(await meta('bobs-plan-000001'))), 'Community garden')
+
+  // Saving settings leaves the renames, and a later plan with the old name follows them.
+  const settings = await call('settings', { pageWidth: 'wide' })
+  assert.equal(settings.status, 200, await settings.clone().text())
+  assert.equal((await edit('Community garden')).status, 200)
+  assert.deepEqual(await list(), [['Greenhouse', 2], ['Trail guide', 1], 0])
+
+  const taken = await call('projects', { project: 'Greenhouse', name: 'trail guide' })
+  assert.equal(taken.status, 409)
+  assert.equal(((await taken.json()) as { name: string }).name, 'Trail guide')
+  assert.equal((await call('projects', { project: 'Greenhouse', name: 'trail guide', merge: true })).status, 200)
+  assert.deepEqual(await list(), [['Trail guide', 3], 0])
+
+  // Moving a plan to the old name ends its rename.
+  assert.equal((await call(`plans/${PLAN}/project`, { project: 'Community garden' })).status, 200)
+  const saved = JSON.parse((await db.prepare(`SELECT meta FROM user_settings WHERE user_id = 'owner'`).bind().first<{ meta: string }>())?.meta ?? '{}')
+  assert.deepEqual(saved.projectRenames, { greenhouse: 'Trail guide' })
+  assert.equal(saved.pageWidth, 'wide')
+
+  assert.deepEqual(await (await call('projects', { project: 'Trail guide', name: null })).json(), { ok: true, name: null, plans: 2 })
+  assert.deepEqual(await list(), [['Community garden', 1], 2])
+})
+
 test('another account and a signed-out page cannot publish an edit', async () => {
   for (const user of ['someone-else', null]) {
     const { env, calls } = await fixture()
