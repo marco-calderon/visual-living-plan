@@ -367,8 +367,9 @@ export function bindBlockMove(options: BlockMoveActions): BlockMoveBinding {
     const titleBar = (document.querySelector('.view-bar') ?? document.querySelector('header.titlebar'))?.getBoundingClientRect().bottom ?? 0
     // In the gutter left of the block when there is room, over its top-left corner when there is not.
     // The docked contents list ends 20px left of the plan column, so the grip keeps 2px from each.
-    const roomLeft = rect.left >= width + 2 * GRIP_GAP
-    const left = roomLeft ? rect.left - width - GRIP_GAP : Math.max(4, rect.left)
+    const edge = planEdges().left
+    const roomLeft = rect.left - edge >= width + 2 * GRIP_GAP
+    const left = roomLeft ? rect.left - width - GRIP_GAP : Math.max(edge + 4, rect.left)
     const firstLine = roomLeft ? rect.top + padTop + centre : rect.top + padTop - height - 2
     // Never under the toolbar: a block whose top has scrolled away keeps the grip below the bar.
     const top = Math.min(Math.max(firstLine, titleBar + 8), rect.bottom - height)

@@ -124,6 +124,60 @@ test('the reading place holds while the plan wraps to its new width', async ({ p
   await expect(toggle(page)).toBeFocused()
 })
 
+test('the reading place holds when the pane opens on the Workflow tab', async ({ page }) => {
+  await page.setViewportSize({ width: 820, height: 900 })
+  await load(page)
+  const heading = page.locator('#plan-fail-mode')
+  const top = () => heading.evaluate((node) => node.getBoundingClientRect().top)
+  await expect
+    .poll(() =>
+      heading.evaluate((node) => {
+        const off = node.getBoundingClientRect().top - 130
+        window.scrollBy({ top: off, behavior: 'instant' })
+        return Math.abs(off)
+      }),
+    )
+    .toBeLessThan(1)
+  const before = await top()
+  await page.getByRole('tab', { name: 'Workflow' }).click()
+  await openPane(page)
+  await page.getByRole('tab', { name: 'Plan', exact: true }).click()
+  expect(Math.abs((await top()) - before)).toBeLessThan(3)
+})
+
+test('Apply changes stays clear of the corner buttons', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await load(page)
+  await expect(page.locator('body')).toHaveAttribute('data-plan-editable', 'true')
+  // The first paragraph under the title. A click in a block's text opens its editor.
+  await page.locator('[data-plan-rendered] > p[data-plan-block]').first().click()
+  await expect(page.locator('[data-plan-block-editor] [contenteditable="true"]')).toBeFocused()
+  await page.keyboard.type('changed ')
+  const apply = page.locator('.plan-apply-bar').getByRole('button', { name: /Apply/ })
+  await expect(apply).toBeVisible()
+  await openPane(page)
+  for (const width of [1224, 1368, 1440, 1536, 1920]) {
+    await page.setViewportSize({ width, height: 900 })
+    await settled(page)
+    const hits = await apply.evaluate((node) => {
+      const box = node.getBoundingClientRect()
+      return [0.05, 0.5, 0.95].every((part) => node.contains(document.elementFromPoint(box.left + box.width * part, box.top + box.height / 2)))
+    })
+    expect(hits, `at ${width}px`).toBe(true)
+  }
+})
+
+test('a pane closed in a narrow window stays closed', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 800 })
+  await load(page)
+  await openPane(page)
+  await page.setViewportSize({ width: 600, height: 800 })
+  await page.getByRole('button', { name: 'Close messages' }).click()
+  await page.setViewportSize({ width: 900, height: 800 })
+  await load(page)
+  await expect(pane(page)).toBeHidden()
+})
+
 test('the edge resizes the pane, and the browser remembers side, width, and open', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await load(page)
@@ -182,7 +236,7 @@ test('a reply while the pane is closed marks the button and leaves the plan stil
   const left = () => page.locator('.plan-document').evaluate((node) => node.getBoundingClientRect().left)
   const before = await left()
   await page.request.post(`/api/comments/${comment.id}/reply`, { data: { text: 'The answer' } })
-  await expect(page.getByText('New reply')).toBeVisible()
+  await expect(page.locator('.plan-agent-new')).toBeVisible()
   await expect(pane(page)).toBeHidden()
   expect(await left()).toBe(before)
   await openPane(page)

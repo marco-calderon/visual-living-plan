@@ -130,14 +130,12 @@ export function planEdges(): { left: number; right: number } {
 const READING_BLOCKS = ':is(h1, h2, h3, h4, p, li, figure, pre, table, label, input, textarea, button)'
 let holding = 0
 
-/**
- * Keeps the reading place while the plan wraps to another width: the block at the top of the view
- * stays there. Holds for `ms`, or until the person scrolls. Returns one correction, for a drag.
- */
-export function keepReadingPlace(ms = 0): () => void {
-  const turn = ++holding
-  const article = document.querySelector('[data-plan-rendered], .plan-document')
-  if (!article || window.scrollY < 4 || article.closest('[hidden]')) return () => {}
+const planArticle = () => document.querySelector<HTMLElement>('[data-plan-rendered], .plan-document')
+
+/** Remembers the block at the top of the view. The result scrolls it back to where it is now. */
+function readingPlace(): (() => void) | null {
+  const article = planArticle()
+  if (!article || window.scrollY < 4 || article.closest('[hidden]')) return null
   const edge = document.querySelector('.view-bar')?.getBoundingClientRect().bottom ?? 0
   // The first block that starts in the upper half of the view. Without one, the block that fills it.
   const middle = (edge + window.innerHeight) / 2
@@ -151,18 +149,28 @@ export function keepReadingPlace(ms = 0): () => void {
     }
     block ??= node
   }
-  if (!block) return () => {}
+  if (!block) return null
   const held = block
   const at = held.getBoundingClientRect()
   // A block cut by the edge keeps the same part of itself there. One below it keeps its distance.
   const part = at.top < edge ? (edge - at.top) / at.height : 0
   const gap = Math.max(0, at.top - edge)
-  const correct = () => {
+  return () => {
     if (!held.isConnected) return
     const rect = held.getBoundingClientRect()
     const off = rect.top + part * rect.height - edge - gap
     if (Math.abs(off) >= 0.5) window.scrollBy({ top: off, left: 0, behavior: 'instant' })
   }
+}
+
+/**
+ * Keeps the reading place while the plan wraps to another width: the block at the top of the view
+ * stays there. Holds for `ms`, or until the person scrolls. Returns one correction, for a drag.
+ */
+export function keepReadingPlace(ms = 0): () => void {
+  const turn = ++holding
+  const correct = readingPlace()
+  if (!correct) return () => {}
   if (ms > 0) {
     const until = performance.now() + ms
     const release = () => {
@@ -179,4 +187,24 @@ export function keepReadingPlace(ms = 0): () => void {
     requestAnimationFrame(step)
   }
   return correct
+}
+
+/**
+ * The Plan tab comes back at its old scroll position, which is another place in the text when the
+ * pane changed the plan's width on the Workflow tab. The page's tab script sends both events.
+ */
+export function keepReadingPlaceAcrossTabs(): () => void {
+  let left: { width: number; correct: () => void } | null = null
+  const stop = new AbortController()
+  const onLeave = () => {
+    const correct = readingPlace()
+    left = correct ? { width: planArticle()?.clientWidth ?? 0, correct } : null
+  }
+  const onReturn = () => {
+    if (left && planArticle()?.clientWidth !== left.width) left.correct()
+    left = null
+  }
+  window.addEventListener('living-plan-leave-plan', onLeave, { signal: stop.signal })
+  window.addEventListener('living-plan-return-to-plan', onReturn, { signal: stop.signal })
+  return () => stop.abort()
 }

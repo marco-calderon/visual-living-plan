@@ -305,7 +305,8 @@ export async function openBrowserStore(signal: AbortSignal, returning = false): 
 
   function latestComments(): CommentRow[] {
     const rows = new Map([...comments.toArray].map((row) => [row.id, row]))
-    for (const [id, { row }] of writtenComments) rows.set(id, row)
+    // A change the person made and the host has not confirmed wins, as it does in the collection.
+    for (const [id, { row }] of writtenComments) if (!comments._state.optimisticUpserts.has(id)) rows.set(id, row)
     return [...rows.values()]
   }
 

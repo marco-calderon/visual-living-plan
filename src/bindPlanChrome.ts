@@ -50,7 +50,10 @@ function findPlanTarget(token: string): HTMLElement | null {
  */
 function activateTab(target: string): void {
   const previous = currentTab()
-  if (previous === 'plan' && target !== 'plan') planScrollY = window.scrollY
+  if (previous === 'plan' && target !== 'plan') {
+    planScrollY = window.scrollY
+    window.dispatchEvent(new Event('living-plan-leave-plan'))
+  }
   window.dispatchEvent(new CustomEvent('living-plan-activate-tab', { detail: { tab: target } }))
   document.querySelectorAll('[data-tab-target]').forEach((node) => {
     node.setAttribute('aria-selected', node.getAttribute('data-tab-target') === target ? 'true' : 'false')
@@ -61,6 +64,7 @@ function activateTab(target: string): void {
   if (previous !== target) {
     scrollGeneration += 1
     window.scrollTo({ left: 0, top: target === 'plan' ? planScrollY : 0, behavior: 'instant' })
+    if (target === 'plan') window.dispatchEvent(new Event('living-plan-return-to-plan'))
     // The contents dock beside the plan, and are a drawer over the diagram.
     syncTocDock()
   }

@@ -448,7 +448,10 @@ function clientScript(
   // reader left it. A jump or Back sets its own position after this.
   function activateTab(target) {
     const previous = document.querySelector('[data-tab-target][aria-selected="true"]')?.getAttribute('data-tab-target') || 'plan';
-    if (previous === 'plan' && target !== 'plan') planScrollY = window.scrollY;
+    if (previous === 'plan' && target !== 'plan') {
+      planScrollY = window.scrollY;
+      window.dispatchEvent(new Event('living-plan-leave-plan'));
+    }
     document.querySelectorAll('[data-tab-target]').forEach((node) => {
       node.setAttribute('aria-selected', node.getAttribute('data-tab-target') === target ? 'true' : 'false');
     });
@@ -458,6 +461,7 @@ function clientScript(
     if (previous !== target) {
       scrollGeneration += 1;
       window.scrollTo({ left: 0, top: target === 'plan' ? planScrollY : 0, behavior: 'instant' });
+      if (target === 'plan') window.dispatchEvent(new Event('living-plan-return-to-plan'));
       // The contents dock beside the plan, and are a drawer over the diagram.
       syncTocDock();
     }

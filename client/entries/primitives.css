@@ -2318,7 +2318,8 @@ body[data-plan-mode="comment"] .plan-add-block { display: none; }
 @media (max-width: 1000px) {
   .plan-apply-bar { bottom: calc(16px + 40px + var(--space-xs)); }
 }
-html:is([data-pane-room='compact'], [data-pane-room='narrow']) .plan-apply-bar { bottom: calc(16px + 40px + var(--space-xs)); }
+/* The pane moves the column toward the corner buttons, so the bar stays above them. */
+html[data-messages-pane='side'] .plan-apply-bar { bottom: calc(16px + 40px + var(--space-xs)); }
 html[data-messages-pane='sheet'] .plan-apply-bar { bottom: calc(var(--pane-bottom) + var(--space-xs)); }
 
 /* A new block keeps its room while the editor's code loads, so the page does not jump. */

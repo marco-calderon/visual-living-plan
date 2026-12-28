@@ -10,6 +10,7 @@ import {
   clearPane,
   DEFAULT_PANE_WIDTH,
   keepReadingPlace,
+  keepReadingPlaceAcrossTabs,
   maxPaneWidth,
   MIN_PANE_WIDTH,
   publishSheet,
@@ -165,6 +166,7 @@ export function AgentMessageTray({
   }, [attentionKey, open])
 
   useEffect(() => () => clearPane(), [])
+  useEffect(keepReadingPlaceAcrossTabs, [])
 
   // Whatever measures the page does it once the pane has its new size.
   useEffect(() => {
@@ -200,10 +202,10 @@ export function AgentMessageTray({
 
   function show(next: boolean, focus: 'composer' | 'toggle' | null) {
     if (next === open) return
-    if (!isSheet) {
-      keepReadingPlace(SETTLE_MS)
-      update({ open: next })
-    }
+    if (!isSheet) keepReadingPlace(SETTLE_MS)
+    // An open sheet is not remembered: a phone starts with the plan alone. A closed one is, so a
+    // window made wide again does not bring the pane back.
+    if (!isSheet || !next) update({ open: next })
     if (next) {
       setSheet('half')
       setOpeningReply(unread)

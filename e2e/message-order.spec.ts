@@ -201,6 +201,34 @@ for (const size of [
       expect(await fromBottom(page, '.plan-comment-chat')).toBe(0)
     })
 
+    test('a comment marked addressed stays so while the host has not answered', async ({ page }) => {
+      await open(page)
+      const part = page.locator('[data-plan-part]').filter({ hasText: 'Redis dependency' }).first()
+      const partId = (await part.getAttribute('data-plan-part'))!
+      const kind = (await part.getAttribute('data-plan-kind'))!
+      const id = await post(page, 'Part comment', partId, kind)
+      await reply(page, id, 'Part reply')
+      let release = () => {}
+      const released = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      await page.route('**/address', async (route) => {
+        await released
+        await route.continue()
+      })
+      const address = page.getByRole('button', { name: 'Mark addressed' })
+      await address.click()
+      await expect(address).toHaveCount(0)
+      // A refresh now brings the host's copy, which is not addressed yet.
+      await page.evaluate(() => (window as unknown as { __livingPlanOffline: { syncPlan: () => Promise<void> } }).__livingPlanOffline.syncPlan())
+      await page.waitForTimeout(500)
+      await expect(address).toHaveCount(0)
+      release()
+      await page.waitForResponse('**/address')
+      await page.waitForTimeout(500)
+      await expect(address).toHaveCount(0)
+    })
+
     for (const reducedMotion of ['no-preference', 'reduce'] as const) {
       test(`a reply to a middle comment is in view when it opens the comment box, motion ${reducedMotion}`, async ({ page }) => {
         await page.emulateMedia({ reducedMotion })
