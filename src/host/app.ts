@@ -1,5 +1,6 @@
 import { preparePlanSource, projectInSource } from '../planMdx/frontmatter'
-import { projectChoice } from '../planProject'
+import { projectChoice, renamedProject } from '../planProject'
+import { accountProjectsChange, accountProjectsRead, planOwnerRenames, reclaimAccountProject } from './projects'
 import { Elysia } from 'elysia'
 import type { ProgressFields } from '../processRecord'
 import { parseTimeZone } from '../dashboard'
@@ -91,6 +92,8 @@ export function createHostApp(env: HostEnv, options: { auth?: (request: Request)
     .put('/api/account/plans/:planId/project', ({ request, params }) =>
       moveAccountPlan(request, env, authFor(request), params.planId),
     )
+    .get('/api/account/projects', ({ request }) => accountProjectsApi(request, env, authFor(request)))
+    .put('/api/account/projects', ({ request }) => accountProjectsApi(request, env, authFor(request)))
     .post('/api/plans', ({ request }) => registerPlan(request, env, authFor(request), originFor(request, env)))
     .get('/api/plans/:planId/versions', ({ request, params }) => hostedPlanVersions(request, env, params.planId))
     .get('/api/auth/cli-session', ({ request }) => cliSession(request, env, authFor(request), new URL(request.url)))
@@ -279,7 +282,15 @@ async function moveAccountPlan(
     .bind(choice, planId, session.user.id)
     .run()
   if (!result.meta?.changes) return text(404, 'Plan not found')
+  if (choice) await reclaimAccountProject(env.DB, session.user.id, choice)
   return Response.json({ ok: true, project: choice || null })
+}
+
+async function accountProjectsApi(request: Request, env: HostEnv, auth: ReturnType<typeof createAuth>): Promise<Response> {
+  const session = await readSession(auth, request, env.DB)
+  if (!session) return text(401, 'Sign in required')
+  if (request.method === 'GET') return accountProjectsRead(env.DB, session.user.id)
+  return accountProjectsChange(env.DB, session.user.id, await request.json().catch(() => null))
 }
 
 async function listHostedPlanRows(env: HostEnv, userId: string): Promise<HostedPlanRow[]> {
@@ -348,7 +359,10 @@ export async function syncPlanProgress(env: HostEnv, planId: string, usedAt?: nu
     const body = (await response.json()) as { progress?: ProgressFields | null }
     // A source that does not parse is saved as no progress, so the dashboard does not measure it again on every load.
     const progress = body.progress ?? NO_PROGRESS
-    await saveHostedProgress(env.DB, planId, progress, usedAt, source === undefined ? undefined : projectInSource(source))
+    let project = source === undefined ? undefined : projectInSource(source)
+    // Saved under the name it has now, so the dashboard does not look up renames on every read.
+    if (project) project = renamedProject(project, await planOwnerRenames(env.DB, planId))
+    await saveHostedProgress(env.DB, planId, progress, usedAt, project)
     return progress
   } catch {
     return null

@@ -13,7 +13,7 @@ import { recordLog } from '../serviceLog'
 import { LocalWaitTasks } from './localWaitTasks'
 import { createOAuthServer, MCP_PATH } from './oauthServer'
 import { MCP_SCOPE, oauthDatabasePath, openOAuthStore, type LocalOAuthStore } from './oauthStore'
-import { createPlanToolServer } from './planTools'
+import { createPlanToolServer, type PlanToolOptions } from './planTools'
 
 export type McpEndpoint = {
   /** Answer `/mcp`, the OAuth routes, and their discovery documents. Undefined for any other path. */
@@ -32,6 +32,8 @@ export function createMcpEndpoint(options: {
   planHost: PlanHost
   planUrl: (id: string) => string
   openPage: (url: string) => Promise<OpenedIn | null | void>
+  projects: PlanToolOptions['projects']
+  planProject: PlanToolOptions['planProject']
   version: string
 }): McpEndpoint {
   const store = openOAuthStore(oauthDatabasePath(options.home))
@@ -51,6 +53,8 @@ export function createMcpEndpoint(options: {
         planHost: options.planHost,
         planUrl: options.planUrl,
         openPage: options.openPage,
+        projects: options.projects,
+        planProject: options.planProject,
         version: options.version,
         // Tasks are a 2026-07-28 extension, and each belongs to the agent that started it.
         ...(era === 'modern' && authInfo?.clientId ? { tasks: { store: tasks, owner: authInfo.clientId } } : {}),

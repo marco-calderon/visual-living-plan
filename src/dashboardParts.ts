@@ -210,6 +210,7 @@ export function dashboardMainHtml(): string {
           <fieldset><legend>Status</legend>${statuses}</fieldset>
           <fieldset><legend>View</legend>
             <label class="dash-option"><input type="checkbox" id="group-projects" checked />Group by project</label>
+            <button type="button" class="dash-menu-item" id="manage-projects">${DASHBOARD_ICONS.folder}Manage projects</button>
           </fieldset>
           <fieldset><legend>Search</legend>
             <label class="dash-option"><input type="checkbox" id="search-versions" />Include saved versions</label>
@@ -232,7 +233,12 @@ export function dashboardMainHtml(): string {
       <div class="dash-empty" id="empty" hidden></div>
       <button type="button" class="plan-btn plan-btn-secondary dash-more" id="more" hidden></button>
     </section>
-    <dialog id="move-dialog" class="dash-move" aria-labelledby="move-dialog-title">
+    <dialog id="projects-dialog" class="dash-move dash-sheet" aria-labelledby="projects-dialog-title"></dialog>
+    <div class="dash-pop dash-pop-menu" id="project-menu" popover="auto" role="menu" aria-label="Project">
+      <button type="button" class="dash-menu-item" role="menuitem" data-view="edit">Rename project</button>
+      <button type="button" class="dash-menu-item" role="menuitem" data-view="remove">Remove project</button>
+    </div>
+    <dialog id="move-dialog" class="dash-move dash-sheet" aria-labelledby="move-dialog-title">
       <h2 id="move-dialog-title">Move to project</h2>
       <p class="dash-move-plan" id="move-dialog-plan"></p>
       <div class="dash-move-list" id="move-dialog-list" role="group" aria-label="Projects"></div>
