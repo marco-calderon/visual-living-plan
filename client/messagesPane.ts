@@ -130,13 +130,35 @@ export function planEdges(): { left: number; right: number } {
 const READING_BLOCKS = ':is(h1, h2, h3, h4, p, li, figure, pre, table, label, input, textarea, button)'
 /** How long a restored place is held while the pane still moves: out on one side, then in on the other. */
 const RESTORE_HOLD_MS = 600
+const SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' '])
 let holding = 0
 
 /**
  * The block at the top of the view, and where it is there. Plain data, so the page's tab script can
- * keep it in the browser history. `index` and `count` are over the plan's reading blocks.
+ * keep it in the browser history. The block is known by its text, because blocks above it can come and
+ * go while the page loads or the agent edits. `index` and `count` are over the plan's reading blocks.
  */
-export type ReadingPlace = { index: number; count: number; part: number; gap: number; width: number }
+export type ReadingPlace = { text: string; index: number; count: number; part: number; gap: number; width: number }
+
+const blockText = (block: Element) => `${block.tagName} ${(block.textContent ?? '').trim().slice(0, 120)}`.trim()
+
+/** The block with the kept text, the nearest one when several have it. Else the one at the kept index, while the count is the same. */
+function placedBlock(article: Element, { text, index, count }: ReadingPlace): Element | null {
+  const blocks = [...article.querySelectorAll(READING_BLOCKS)]
+  let found: Element | null = null
+  let distance = Infinity
+  // A tag alone, such as an empty field, names no block.
+  if (text.includes(' ')) {
+    for (const [at, block] of blocks.entries()) {
+      const away = Math.abs(at - index)
+      if (away < distance && blockText(block) === text) {
+        found = block
+        distance = away
+      }
+    }
+  }
+  return found ?? (blocks.length === count ? (blocks[index] ?? null) : null)
+}
 
 const planArticle = () => document.querySelector<HTMLElement>('[data-plan-rendered], .plan-document')
 const barBottom = () => document.querySelector('.view-bar')?.getBoundingClientRect().bottom ?? 0
@@ -164,6 +186,7 @@ function findReadingPlace(): { place: ReadingPlace; block: Element } | null {
   return {
     block,
     place: {
+      text: blockText(block),
       index,
       count: blocks.length,
       // A block cut by the edge keeps the same part of itself there. One below it keeps its distance.
@@ -190,6 +213,11 @@ function hold(correct: () => void, ms: number): void {
     if (turn === holding) releaseReadingPlace()
   }
   for (const type of ['wheel', 'touchmove']) window.addEventListener(type, release, { passive: true, signal: stop.signal })
+  const onKey = (event: KeyboardEvent) => {
+    const typing = event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.matches('input, textarea, select'))
+    if (!typing && SCROLL_KEYS.has(event.key)) release()
+  }
+  window.addEventListener('keydown', onKey, { signal: stop.signal })
   const step = () => {
     if (turn !== holding) return stop.abort()
     correct()
@@ -219,14 +247,14 @@ export function keepReadingPlace(ms = 0): () => void {
 
 /** Scrolls to a place kept at another width. False when the plain scroll position is still right. */
 function restoreReadingPlace(place: ReadingPlace): boolean {
+  // The pane can still hold the place the person was at before this one.
+  releaseReadingPlace()
   const article = planArticle()
   if (!article || article.closest('[hidden]')) return false
   const moving = document.documentElement.getAnimations().length > 0
   if (article.clientWidth === place.width && !moving) return false
-  const blocks = article.querySelectorAll(READING_BLOCKS)
-  const block = blocks[place.index]
-  // Another number of blocks is another plan text, where the index can name any block.
-  if (!block || blocks.length !== place.count || block.getBoundingClientRect().height === 0) return false
+  const block = placedBlock(article, place)
+  if (!block || block.getBoundingClientRect().height === 0) return false
   const correct = () => scrollToPlace(block, place)
   correct()
   if (moving) hold(correct, RESTORE_HOLD_MS)

@@ -181,6 +181,19 @@ for (const target of ['workflow', 'section'] as const) {
   })
 }
 
+test('Back while the pane has just stopped moving stays at the reading place', async ({ page }) => {
+  const top = await readAt(page)
+  const before = await top()
+  await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('#plan-toc a[data-toc="section"]')].at(-1)!.click())
+  await page.waitForTimeout(800)
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>('.plan-agent-toggle')!.click()
+    setTimeout(() => history.back(), 255)
+  })
+  await page.waitForTimeout(900)
+  expect(Math.abs((await top()) - before)).toBeLessThan(3)
+})
+
 test('a jump right after the pane opens arrives', async ({ page }) => {
   await readAt(page)
   await page.evaluate(() => {
