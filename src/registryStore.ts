@@ -63,6 +63,8 @@ export type RegistryStore = {
   saveRun(record: PlanRecord): void
   /** Finished runs the dashboard shows. Runs deleted from the dashboard are left out. */
   listRuns(window?: RunWindow): PlanRecord[]
+  /** Finished runs with the steps saved for each, newest first, for the Progress page. */
+  listRunsWithSteps(window: RunWindow): PlanRecord[]
   /** Hide a plan and its finished runs from the dashboard. Nothing is removed. False when no row has that id. */
   softDelete(id: string, at?: number): boolean
   /** Move a plan and its finished runs to a project. Empty is "No project". False when no row has that id. */
@@ -235,6 +237,17 @@ export async function openRegistryStore(dbPath: string): Promise<RegistryStore> 
   function earlierChoice(id: string): string | null {
     const run = db.select({ meta: planRuns.meta }).from(planRuns).where(eq(planRuns.id, id)).orderBy(desc(planRuns.startedAt)).limit(1).get()
     return run ? readMeta(run.meta).projectChoice : null
+  }
+
+  function runRows(window?: RunWindow) {
+    const listed = window
+      ? and(
+          notDeleted(planRuns.meta),
+          lte(planRuns.startedAt, window.to),
+          gte(sql`COALESCE(${planRuns.endedAt}, ${planRuns.heartbeatAt}, ${planRuns.startedAt})`, window.from),
+        )
+      : notDeleted(planRuns.meta)
+    return db.select().from(planRuns).where(listed).orderBy(desc(planRuns.startedAt)).all()
   }
 
   const store: RegistryStore = {
@@ -431,21 +444,10 @@ export async function openRegistryStore(dbPath: string): Promise<RegistryStore> 
       else db.insert(planRuns).values({ runId, ...values }).run()
     },
     listRuns(window) {
-      const rows = window
-        ? db
-            .select()
-            .from(planRuns)
-            .where(
-              and(
-                notDeleted(planRuns.meta),
-                lte(planRuns.startedAt, window.to),
-                gte(sql`COALESCE(${planRuns.endedAt}, ${planRuns.heartbeatAt}, ${planRuns.startedAt})`, window.from),
-              ),
-            )
-            .orderBy(desc(planRuns.startedAt))
-            .all()
-        : db.select().from(planRuns).where(notDeleted(planRuns.meta)).orderBy(desc(planRuns.startedAt)).all()
-      return rows.map((row) => toRecord(row))
+      return runRows(window).map((row) => toRecord(row))
+    },
+    listRunsWithSteps(window) {
+      return runRows(window).map((row) => ({ ...toRecord(row), steps: readMeta(row.meta).steps }))
     },
     softDelete(id, at = Date.now()) {
       return db.transaction((tx) => {

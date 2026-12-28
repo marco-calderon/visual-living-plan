@@ -1,5 +1,6 @@
 import { preparePlanSource, projectInSource } from '../planMdx/frontmatter'
 import { projectChoice, renamedProject, type ProjectSummary } from '../planProject'
+import { NO_STEPS, readSteps, type PlanSteps } from '../planSteps'
 import { accountPlansMove, accountProjectsChange, accountProjectsCreate, accountProjectsRead, dashboardProjects, movePlans, planOwnerRenames } from './projects'
 import { Elysia } from 'elysia'
 import type { ProgressFields } from '../processRecord'
@@ -10,8 +11,8 @@ import { readAccountUsage } from './accountUsage'
 import { accountSearch } from './accountSearch'
 import { createAuth, createCliSession, sessionFromToken, type AuthSession } from './auth'
 import { listLinkedAccounts } from './linkedAccounts'
-import { NO_PROGRESS, backfillDue, saveBackfillFailure, hostedAgentPresence, hostedDashboard, hostedProgress, saveHostedProgress, type HostedPlanRow } from './hostedDashboard'
-import { LATEST_PLAN_VERSION_SQL, ensurePlanVersions, listPlanVersions, publishPlanVersion, readPlanVersion, storageAfterPublish } from './planVersions'
+import { NO_PROGRESS, backfillDue, saveBackfillFailure, hostedAgentPresence, hostedDashboard, hostedProgress, hostedProgressPage, hostedSteps, progressRows, saveHostedProgress, type HostedPlanRow } from './hostedDashboard'
+import { LATEST_PLAN_VERSION_SQL, PLAN_STEPS_SQL, ensurePlanVersions, listPlanVersions, publishPlanVersion, readPlanVersion, storageAfterPublish } from './planVersions'
 import { formatBytes } from '../formatBytes'
 import { bodyDidNotParse, rehydrateRequest } from './rehydrateRequest'
 import { reportError } from './reportError'
@@ -77,6 +78,7 @@ export function createHostApp(env: HostEnv, options: { auth?: (request: Request)
     .get('/api/account/dashboard', ({ request }) =>
       accountDashboardApi(request, env, authFor(request), originFor(request, env)),
     )
+    .get('/api/account/progress', ({ request }) => accountProgressApi(request, env, authFor(request), originFor(request, env)))
     .get('/api/account/agents', ({ request }) => accountAgents(request, env, authFor(request)))
     .get('/api/account/push', ({ request }) => accountPushRead(request, env, authFor(request)))
     .put('/api/account/push', ({ request }) => accountPushSave(request, env, authFor(request)))
@@ -232,6 +234,20 @@ async function accountDashboardApi(
   return Response.json({ ...hostedDashboard(await backfillHostedPlans(env, session.user.id, rows), selected, origin, Date.now(), timeZone), projects })
 }
 
+/** Every open plan of the account, and those finished in the last 30 days, each with its steps. */
+async function accountProgressApi(request: Request, env: HostEnv, auth: ReturnType<typeof createAuth>, origin: string): Promise<Response> {
+  const session = await readSession(auth, request, env.DB)
+  if (!session) return text(401, 'Sign in required')
+  let rows: HostedPlanRow[]
+  try {
+    rows = progressRows(await listHostedPlanRows(env, session.user.id, PLAN_STEPS_SQL))
+  } catch (error) {
+    reportError('Progress read failed', error)
+    return text(500, 'Could not read the progress of your plans.')
+  }
+  return Response.json(hostedProgressPage(await backfillPlanSteps(env, rows), origin))
+}
+
 async function accountSearchApi(request: Request, env: HostEnv, auth: ReturnType<typeof createAuth>): Promise<Response> {
   const session = await readSession(auth, request, env.DB)
   if (!session) return text(401, 'Sign in required')
@@ -296,10 +312,10 @@ async function accountProjectsApi(
   return write(env.DB, session.user.id, await request.json().catch(() => null))
 }
 
-async function listHostedPlanRows(env: HostEnv, userId: string): Promise<HostedPlanRow[]> {
+async function listHostedPlanRows(env: HostEnv, userId: string, sql = LATEST_PLAN_VERSION_SQL): Promise<HostedPlanRow[]> {
   try {
     await ensurePlanVersions(env.DB)
-    const listed = await env.DB.prepare(LATEST_PLAN_VERSION_SQL).bind(userId).all<HostedPlanRow>()
+    const listed = await env.DB.prepare(sql).bind(userId).all<HostedPlanRow>()
     return listed.results ?? []
   } catch {
     const listed = await env.DB.prepare(
@@ -330,13 +346,33 @@ async function backfillHostedPlans(env: HostEnv, userId: string, rows: HostedPla
     }
     // A plan last written before progress was saved is measured once here, then kept on its row.
     if (!hostedProgress(row.meta) && backfillDue(row.meta, 'progressBackfillFailedAt')) {
-      const progress = await syncPlanProgress(env, row.id)
-      if (progress) row = { ...row, meta: JSON.stringify({ ...parseMeta(row.meta), ...progress }) }
+      const measured = await syncPlanProgress(env, row.id)
+      if (measured) row = { ...row, meta: JSON.stringify({ ...parseMeta(row.meta), ...measured.progress }) }
       else row = { ...row, meta: (await saveBackfillFailure(env.DB, row.id, 'progressBackfillFailedAt')) ?? row.meta }
     }
     filled.push(row)
   }
   return filled
+}
+
+/** Plans one read of the Progress page measures. The page reads again until none is left. */
+const STEPS_BACKFILL_LIMIT = 12
+
+/** A plan last written before steps were saved is measured once here, then kept on its row. */
+async function backfillPlanSteps(env: HostEnv, rows: HostedPlanRow[]): Promise<HostedPlanRow[]> {
+  const due = rows.filter((row) => !hostedSteps(row.meta) && backfillDue(row.meta, 'stepsBackfillFailedAt')).slice(0, STEPS_BACKFILL_LIMIT)
+  const filled = new Map(
+    await Promise.all(
+      due.map(async (row): Promise<[string, HostedPlanRow]> => {
+        const measured = await syncPlanProgress(env, row.id)
+        const meta = measured
+          ? JSON.stringify({ ...parseMeta(row.meta), ...measured.progress, steps: measured.steps })
+          : ((await saveBackfillFailure(env.DB, row.id, 'stepsBackfillFailedAt')) ?? row.meta)
+        return [row.id, { ...row, meta }]
+      }),
+    ),
+  )
+  return rows.map((row) => filled.get(row.id) ?? row)
 }
 
 function parseMeta(meta: string | null | undefined): Record<string, unknown> {
@@ -354,19 +390,20 @@ function parseMeta(meta: string | null | undefined): Record<string, unknown> {
  * `source` is a version just published, whose project is saved with the progress.
  * Best effort: a failure leaves the last saved progress and never fails the write that called it.
  */
-export async function syncPlanProgress(env: HostEnv, planId: string, usedAt?: number, source?: string): Promise<ProgressFields | null> {
+export async function syncPlanProgress(env: HostEnv, planId: string, usedAt?: number, source?: string): Promise<{ progress: ProgressFields; steps: PlanSteps } | null> {
   try {
     const stub = env.PLANS.get(env.PLANS.idFromName(planId))
     const response = await stub.fetch(new Request('https://plan.internal/internal/progress'))
     if (!response.ok) return null
-    const body = (await response.json()) as { progress?: ProgressFields | null }
+    const body = (await response.json()) as { progress?: ProgressFields | null; steps?: unknown }
     // A source that does not parse is saved as no progress, so the dashboard does not measure it again on every load.
     const progress = body.progress ?? NO_PROGRESS
+    const steps = readSteps(body.steps) ?? NO_STEPS
     let project = source === undefined ? undefined : projectInSource(source)
     // Saved under the name it has now, so the dashboard does not look up renames on every read.
     if (project) project = renamedProject(project, await planOwnerRenames(env.DB, planId))
-    await saveHostedProgress(env.DB, planId, progress, usedAt, project)
-    return progress
+    await saveHostedProgress(env.DB, planId, progress, usedAt, project, steps)
+    return { progress, steps }
   } catch {
     return null
   }

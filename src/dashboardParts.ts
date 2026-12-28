@@ -182,6 +182,7 @@ export function dashboardToolsHtml(lede: string): string {
           <div class="dash-numbers" id="stats"></div>
           <p class="lede dash-footnote">${lede}</p>
         </div>
+        <a class="dash-icon-btn" href="/progress" aria-label="Progress of all plans" title="Progress of all plans">${DASHBOARD_ICONS.progress}</a>
         <button type="button" class="dash-icon-btn" id="refresh" aria-label="Refresh" title="Refresh">${DASHBOARD_ICONS.refresh}</button>
       </div>`
 }

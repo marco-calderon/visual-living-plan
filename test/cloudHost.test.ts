@@ -11,7 +11,7 @@ import { agentSlotsFull, allows } from '../src/host/access.ts'
 import { sessionFromToken } from '../src/host/auth.ts'
 import { mergeAccountSettings, readAccountSettings, saveAccountSettings } from '../src/host/accountSettings.ts'
 import { BACKFILL_RETRY_MS, NO_PROGRESS, backfillDue, hostedDashboard, hostedProgress, saveBackfillFailure, saveHostedProgress } from '../src/host/hostedDashboard.ts'
-import { LATEST_PLAN_VERSION_SQL, PLAN_VERSION_LIMIT, ensurePlanVersions, publishPlanVersion, readPlanVersion } from '../src/host/planVersions.ts'
+import { LATEST_PLAN_VERSION_SQL, PLAN_STEPS_SQL, PLAN_VERSION_LIMIT, ensurePlanVersions, publishPlanVersion, readPlanVersion } from '../src/host/planVersions.ts'
 import type { HostedPlanRow } from '../src/host/hostedDashboard.ts'
 import {
   ackEvents,
@@ -361,7 +361,8 @@ test('plan room measures progress from its source, answers, and live run', async
   const sql = sqlOf(db)
   const source = readFileSync(new URL('../examples/rate-limit.plan.md', import.meta.url), 'utf8')
   initPlan(sql, { token: 'plan-token', title: 'Rate limiting rollout', mode: 'watch', tier: 'free', source })
-  const first = await planProgress(sql)
+  const measured = await planProgress(sql)
+  const first = measured?.progress
   assert.equal(first?.phaseTotal, 3)
   assert.equal(first?.interactionTotal, 4)
   assert.equal(first?.completionRatio, 21)
@@ -369,11 +370,17 @@ test('plan room measures progress from its source, answers, and live run', async
 
   submitInteraction(sql, 'fail-mode', { kind: 'choice', id: 'fail-mode', optionId: 'open', label: 'Open' })
   putExecution(sql, { active: true, graph: { nodes: [{ id: 'implement', label: 'Implement', status: 'done' }] } })
-  const later = await planProgress(sql)
+  const after = await planProgress(sql)
+  const later = after?.progress
   assert.equal(later?.interactionDone, 1)
   assert.equal(later?.phaseDone, 2)
   // Phases 1 + 1 + 0, one answer: 3 of 7.
   assert.equal(later?.completionRatio, 43)
+
+  // The Progress page's steps are measured in the same read.
+  const step = (at: typeof after, id: string) => at?.steps.nodes.find((node) => node.id === id)
+  assert.deepEqual([step(measured, 'fail-mode')?.asks, step(measured, 'implement')?.status], [true, 'active'])
+  assert.deepEqual([step(after, 'fail-mode')?.asks, step(after, 'fail-mode')?.status, step(after, 'implement')?.status], [undefined, 'done', 'done'])
 
   // Old tag syntax does not parse.
   putSource(sql, { markdown: '{% phase id="x" %}', revision: planView(sql).revision })
@@ -835,8 +842,11 @@ test('the dashboard query reads only this account’s versions, through the inde
   )
 
   // D1 bills every scanned row. This query polls every few seconds, so it must never scan plan_versions.
-  const plan = db.query(`EXPLAIN QUERY PLAN ${LATEST_PLAN_VERSION_SQL}`).all('user-1') as { detail: string }[]
-  assert.ok(plan.every((step) => !/^SCAN plan_versions\b/.test(step.detail)), plan.map((step) => step.detail).join('\n'))
+  // The Progress page's read is the same query with the saved steps.
+  for (const query of [LATEST_PLAN_VERSION_SQL, PLAN_STEPS_SQL]) {
+    const plan = db.query(`EXPLAIN QUERY PLAN ${query}`).all('user-1') as { detail: string }[]
+    assert.ok(plan.every((step) => !/^SCAN plan_versions\b/.test(step.detail)), plan.map((step) => step.detail).join('\n'))
+  }
 })
 
 test('a failed dashboard backfill is saved on the row and skipped for an hour', async () => {

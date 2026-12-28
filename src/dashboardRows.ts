@@ -17,12 +17,13 @@ export const GROUP_ROWS_SHOWN = 5
 const svg = (body: string) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`
 
-/** The local page's icons. The hosted page draws the same Lucide ones: `chart-no-axes-column`, `refresh-ccw`, `list-filter`, `chevron-down`, `arrow-up-right`, `folder-input`, `check`, `chevron-right`, `ellipsis`, `folder`, `list-checks`, and `trash-2`. */
+/** The local page's icons. The hosted page draws the same Lucide ones: `chart-no-axes-column`, `workflow`, `refresh-ccw`, `list-filter`, `chevron-down`, `arrow-up-right`, `folder-input`, `check`, `chevron-right`, `ellipsis`, `folder`, `list-checks`, and `trash-2`. */
 export const DASHBOARD_ICONS = {
   activity: svg('<path d="M5 21v-6"/><path d="M12 21V3"/><path d="M19 21V9"/>'),
   refresh: svg(
     '<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/>',
   ),
+  progress: svg('<rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect width="8" height="8" x="13" y="13" rx="2"/>'),
   options: svg('<path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/>'),
   chevron: svg('<path d="m6 9 6 6 6-6"/>'),
   open: svg('<path d="M7 7h10v10"/><path d="M7 17 17 7"/>'),
@@ -827,6 +828,10 @@ ${dashboardDragCss()}
       .dash-row:not([data-asking]) .dash-row-head > .dash-row-ask { display: none; }
       .dash-row-body { padding-left: 34px; }
       .dash-running-word { display: none; }
+    }
+    @media (max-width: 480px) {
+      /* The bar has no room for it beside the three tools. The logo opens the same page. */
+      .dash-tools + .titlebar-action[href="/"] { display: none; }
     }
     @media (prefers-reduced-motion: reduce) {
       dialog.dash-sheet, .dash-chevron svg, .dash-group-chevron, .dash-row-name, .dash-row-fold, .dash-row-clip { transition: none; }

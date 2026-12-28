@@ -27,6 +27,7 @@
     "src/HostBar.tsx",
     "src/bindPlanChrome.ts",
     "src/planFns.ts",
+    "src/accountLoader.ts",
     "src/authClient.ts",
     "src/LinkSocialAccounts.tsx",
     "src/hostedRelease.ts",

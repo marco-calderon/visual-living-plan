@@ -85,3 +85,24 @@ On a phone, Settings and the question before you delete a plan open as drawers a
 - Settings on a phone has a handle, and a swipe down closes it. A long section scrolls first.
 - *Delete this plan?* is a drawer on a phone, on the local and the hosted dashboard. It stays open while the plan is being deleted.
 - Settings keep their contents in sight while they close.
+
+## 2.55.0
+
+**PR:** [#244](https://github.com/marco-calderon/visual-living-plan/pull/244)
+
+**Bump:** minor
+
+### Summary
+
+A new Progress page shows how far every plan is, by project, on a computer and on a phone, on the local and the hosted app. Open it from the workflow icon at the top of the dashboard.
+
+### New features
+
+- *General* shows each plan's steps as a line of icons: done, at work, waiting for you, stopped, or not started. Open a row to see its diagram, which scrolls sideways.
+- *Detailed* shows the diagrams of all plans on one canvas, a frame for each project. The canvas stops at the edges of its content. Buttons at the top go to each project.
+- Click a step to open the plan at that step.
+- The page remembers the view and the projects you closed. Plans that finished in the last 30 days are on it too.
+
+### Notes
+
+The first time you open the page, plans that nobody changed since this version are read once, so their steps can take some seconds to show. Local plans need the service to run this version.
