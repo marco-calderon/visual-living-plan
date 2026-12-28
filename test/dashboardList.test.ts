@@ -340,16 +340,29 @@ test('a row drawn again behind the Move to project dialog still gets the focus b
   try {
     await toggle(page, 'recipe').click()
     const move = page.locator('[data-plan="recipe"] [aria-label="Move to project"]')
-    await move.focus()
-    await page.keyboard.press('Enter')
-    await page.getByLabel('New project').fill('Cook book')
-    await rowsStill(page)
-    Object.assign(rows.find((entry) => entry.id === 'recipe')!, { title: 'Move the recipe box, again' })
-    await page.locator('#refresh').dispatchEvent('click')
-    await page.waitForFunction(() => document.querySelector('[data-plan="recipe"] .dash-row-title')?.textContent?.includes('again'))
-    await page.keyboard.press('Enter')
-    await page.getByRole('dialog').waitFor({ state: 'hidden' })
-    await page.waitForFunction(() => document.activeElement?.closest('[data-plan="recipe"]') && document.activeElement.getAttribute('aria-label') === 'Move to project', undefined, { timeout: 3000 })
+    const leave = {
+      name: async () => {
+        await page.getByLabel('New project').fill('Cook book')
+        await page.keyboard.press('Enter')
+      },
+      escape: () => page.keyboard.press('Escape'),
+      cancel: () => page.locator('#move-dialog-cancel').press('Enter'),
+      choice: () => page.locator('.dash-move-list').getByRole('button', { name: 'Trail guide' }).press('Enter'),
+    }
+    for (const [way, close] of Object.entries(leave)) {
+      await rowsStill(page)
+      await move.press('Enter')
+      await page.getByRole('dialog').waitFor()
+      Object.assign(rows.find((entry) => entry.id === 'recipe')!, { title: `Recipe box, ${way}` })
+      await page.locator('#refresh').dispatchEvent('click')
+      await page.waitForFunction((title) => document.querySelector('[data-plan="recipe"] .dash-row-title')?.textContent?.includes(title), `Recipe box, ${way}`)
+      await close()
+      await page.getByRole('dialog').waitFor({ state: 'hidden' })
+      // Past the moment in which the browser drops the focus of a closed dialog.
+      await page.waitForTimeout(200)
+      const held = await page.evaluate(() => [document.activeElement?.closest('.dash-row')?.getAttribute('data-plan'), document.activeElement?.getAttribute('aria-label')])
+      assert.deepEqual(held, ['recipe', 'Move to project'], way)
+    }
   } finally {
     await page.close()
   }

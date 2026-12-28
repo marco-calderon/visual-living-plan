@@ -528,7 +528,9 @@ export function dashboardClientScript(apiPath: string): string {
       document.getElementById('move-dialog-cancel').addEventListener('click', () => moveDialog.close());
       // The row can be drawn again while the dialog is open. Then the browser has no button to give the focus back to.
       moveDialog.addEventListener('close', () => {
-        if (document.activeElement && document.activeElement !== document.body) return;
+        // The closed dialog can still hold the focus for a moment.
+        const held = document.activeElement;
+        if (held && held !== document.body && !moveDialog.contains(held)) return;
         const button = movingPlan && rows.querySelector('[data-plan="' + CSS.escape(movingPlan.id) + '"] [data-focus="move"]');
         if (button) button.focus({ preventScroll: true });
       });
