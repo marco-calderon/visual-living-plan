@@ -28,7 +28,7 @@ This replaces the newest-first order from 2.32.2. No registry restart is needed 
 
 ## 2.51.0
 
-**PR:** #PRNUM
+**PR:** [#239](https://github.com/marco-calderon/visual-living-plan/pull/239)
 
 **Bump:** minor
 
