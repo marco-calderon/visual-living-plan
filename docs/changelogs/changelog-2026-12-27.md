@@ -2,7 +2,7 @@
 
 ## 2.49.0
 
-**PR:** not opened yet
+**PR:** [#237](https://github.com/marco-calderon/visual-living-plan/pull/237)
 
 **Bump:** minor
 
