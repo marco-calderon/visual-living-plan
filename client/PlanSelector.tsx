@@ -357,7 +357,7 @@ export function PlanSelector() {
     setError('')
     try {
       const response = await sendPlanMutation('comment', apiPath('/api/comments'), { partId: 'review:message', kind: 'message', text })
-      if (!response.ok && !response.queued) throw new Error(response.text || 'Could not send the message')
+      if (!response.ok && !response.queued) throw new Error(refusalReason(response.text) || 'Could not send the message')
       const body = response.body as { comment?: PlanComment } | null
       if (body?.comment) commitComments((current) => upsert(current, body.comment as PlanComment))
     } catch (cause) {
@@ -376,7 +376,9 @@ export function PlanSelector() {
     const next = mode === 'watch' ? 'comment' : 'watch'
     const response = await sendPlanMutation('mode', apiPath('/api/mode'), { mode: next })
     if (!response.ok && !response.queued) {
-      setError(response.text || 'Could not change mode')
+      // The comment box that shows `error` is closed here, so the reason goes in a toast.
+      const reason = refusalReason(response.text)
+      window.showPlanToast?.(reason ? `Could not change mode: ${reason}` : 'Could not change mode', 'error')
       return
     }
     setMode(next)
@@ -599,7 +601,7 @@ export function PlanSelector() {
         excerpt: locked.excerpt,
         text,
       })
-      if (!response.ok && !response.queued) throw new Error(response.text || 'Could not send the comment')
+      if (!response.ok && !response.queued) throw new Error(refusalReason(response.text) || 'Could not send the comment')
       const body = response.body as { comment?: PlanComment } | null
       if (body?.comment) commitComments((current) => upsert(current, body.comment as PlanComment))
     } catch (cause) {

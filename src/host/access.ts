@@ -6,11 +6,6 @@ const MB = 1024 * 1024
 /** Bytes of saved plan versions (title and body) an account may keep. */
 export const STORAGE_CAPS: Record<Tier, number> = { free: 50 * MB, pro: 500 * MB, business: 5 * 1024 * MB }
 export const SOCKET_CAPS: Record<Tier, number> = { free: 2, pro: 4, business: 50 }
-export const IDLE_MS: Record<Tier, number> = {
-  free: 60 * 60 * 1000,
-  pro: 6 * 60 * 60 * 1000,
-  business: 6 * 60 * 60 * 1000,
-}
 
 export type Actor = 'account' | 'viewer' | 'plan'
 

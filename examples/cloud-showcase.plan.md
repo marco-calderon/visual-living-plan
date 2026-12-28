@@ -98,21 +98,21 @@ Plan, Workflow, and Settings share one column. Default is 720px, Wide is 1120px,
 A phase mark follows its status. A choice, form, questions block, or approval is listed from its prompt. A callout or checklist is listed when it has an `id`.
 </callout>
 
-<callout id="tiers" kind="tip" title="Open plans by tier">
-Free is one open plan, two sockets, and a one-hour idle close. Pro is ten plans, four sockets, and six hours. Business is fifty plans, fifty sockets, and six hours.
+<callout id="tiers" kind="tip" title="Plans with an agent listening, by tier">
+Free is one plan with an agent listening and two sockets. Pro is ten plans and four sockets. Business is fifty plans and fifty sockets.
 
-<BarChart ariaLabel="Open plans by tier">
+<BarChart ariaLabel="Plans with an agent listening, by tier">
 Free, 1
 Pro, 10
 Business, 50
 </BarChart>
 </callout>
 
-| Tier | Open plans | Sockets | Idle close |
-| --- | ---: | ---: | ---: |
-| Free | 1 | 2 | 1 hour |
-| Pro | 10 | 4 | 6 hours |
-| Business | 50 | 50 | 6 hours |
+| Tier | Plans with an agent | Sockets |
+| --- | ---: | ---: |
+| Free | 1 | 2 |
+| Pro | 10 | 4 |
+| Business | 50 | 50 |
 
 <DataTable label="Commands that take the hosted URL">
 <Column id="command" header="Command" search sort />

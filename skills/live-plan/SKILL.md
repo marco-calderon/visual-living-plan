@@ -347,7 +347,7 @@ Use this when the CLI runs where no browser can reach `127.0.0.1`, such as a VM,
 
 The token is a session of its own. It lasts 30 days and stays valid when the user signs out in the browser. Each visit to the page makes a new token. `--token -` reads the token from stdin, which keeps it out of shell history.
 - Saved plan versions are limited per account: Free 50 MB, Pro 500 MB, Business 5 GB. Deleting a plan from the hosted dashboard frees its storage.
-- The tier limits plans with an agent listening at once, not open plans. Free allows 1 and closes an idle plan after 1 hour. Pro allows 10, with a 6-hour idle limit. A plan whose agent stopped frees its slot at once, or within 3 minutes if the agent vanished.
+- The tier limits plans with an agent listening at once, not open plans. Free allows 1 and Pro allows 10. A plan stays open until you or the person closes it. A plan whose agent stopped frees its slot at once, or within 3 minutes if the agent vanished.
 
 #### Cloud details
 

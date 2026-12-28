@@ -121,17 +121,17 @@ flowchart LR
 
 The account bearer is not written into the plan file. The plan bearer is not written there either. The CLI writes `cloudId` into the frontmatter and keeps the plan bearer in `~/.config/living-plan/cloud.json`. Only the account that owns a plan opens it. `planAccess` in `src/host/app.ts` decides that role. An old `GET /plans/:id/view/:sig` link clears its cookie and redirects to the plan page, which asks for sign-in.
 
-Plans with an agent listening, sockets, and idle time follow `user.tier`. Free is 1 listening plan, 2 sockets, and 1 hour. Pro is 10, 4, and 6 hours. Business is 50, 50, and 6 hours. A slot is a running plan whose presence lease is fresh; open plans with no agent take none. The Worker checks it when an agent opens `/api/agent-events` and on `POST /api/plans`, and answers `402` over the cap ([ADR 0031](decisions/0031-agent-slots.md)). Saved versions are limited per account: Free 50 MB, Pro 500 MB, Business 5 GB. A publish that would pass it is `413`, and deleting a plan from the dashboard closes it and removes its versions ([ADR 0032](decisions/0032-storage-limit.md)). There is no billing screen.
+Plans with an agent listening and sockets follow `user.tier`. Free is 1 listening plan and 2 sockets. Pro is 10 and 4. Business is 50 and 50. A slot is a running plan whose presence lease is fresh; open plans with no agent take none. The Worker checks it when an agent opens `/api/agent-events` and on `POST /api/plans`, and answers `402` over the cap ([ADR 0031](decisions/0031-agent-slots.md)). Saved versions are limited per account: Free 50 MB, Pro 500 MB, Business 5 GB. A publish that would pass it is `413`, and deleting a plan from the dashboard closes it and removes its versions ([ADR 0032](decisions/0032-storage-limit.md)). There is no billing screen.
 
 ## Durable Objects
 
 Each cloud plan is one SQLite Durable Object, class `PlanObject`, binding `PLANS`. Wrangler migration `v1` creates that class. The id is `cloudId`, not a hash of the file path.
 
-`src/host/planObject.ts` accepts the WebSocket, enforces the socket cap, and runs an alarm for idle close. Its other routes are Elysia. The SQL is `src/host/planRoom.ts`, on `this.ctx.storage.sql`.
+`src/host/planObject.ts` accepts the WebSocket, enforces the socket cap, and runs an alarm that renews the dashboard's presence lease while an agent is connected. Its other routes are Elysia. The SQL is `src/host/planRoom.ts`, on `this.ctx.storage.sql`.
 
 | Stored in the object | What it is |
 |---|---|
-| `meta` | Token, title, mode, tier, source, revision, responses, comments, review, execution, closed flag, last seen |
+| `meta` | Token, title, mode, tier, source, revision, responses, comments, review, execution, closed flag, close reason, last seen |
 | `events` | Submissions. `delivered_at` is set when the agent acks |
 
 The page and the agent share that object's hibernating WebSockets. A local plan still uses server-sent events on the Bun process. The Durable Object holds the live session. D1 holds the account and the published document versions. Uploading source writes the Durable Object first, then `plan_versions` in D1. A stale revision is HTTP 409.
@@ -140,7 +140,7 @@ The page and the agent share that object's hibernating WebSockets. A local plan 
 
 Both dashboards search across plans with the same module. The local service answers `GET /api/dashboard/search` from `plan_versions` in its SQLite store, and the Worker answers `GET /api/account/search` from D1 for the signed-in account (`src/host/accountSearch.ts`). The search runs on the host in both cases; the page sends only the text. A dashboard search matches each plan's title as well as its blocks: terms in the title count toward every block of that plan, and a title that holds every term lists the plan on its own, ranked first. With `fuzzy=on`, which both dashboards send, `src/searchMatch.ts` also accepts a word start, one typo in a word of four to seven letters or two from eight (a swapped pair of letters is one), and words run together. An exact match always scores above a fuzzy one, and each fuzzy hit carries the ranges to highlight. Without `fuzzy` the match is the exact substring test the CLI has always used. The field searches as you type, at most once every 300 ms from two characters, cancels the request it replaces, and keeps the last results dimmed until the next arrive. A plan's newest row is its live text. Older rows are read only with `version=all`, at most 10 per plan. Plans deleted from the dashboard are left out, at most 100 plans are read, and a response stops at 200 hits. Each hit links to the plan page, or to the saved version page on the host, at `#<blockId>`.
 
-The owner's account or the plan bearer can close a plan. Routes under `/internal/` on the object are for the Worker only, and `forwardPlan` does not pass them through. `close` sets the object closed and sets `plans.status` to `executed` with `ended_at` in D1. An idle alarm closes the object when no socket is open and last seen is older than the tier's idle time.
+The owner's account or the plan bearer can close a plan. Routes under `/internal/` on the object are for the Worker only, and `forwardPlan` does not pass them through. `close` sets the object closed and sets `plans.status` to `executed` with `ended_at` in D1. Nothing else closes a plan. Before 2.52.1 an idle alarm closed the object and left the D1 row `running`. `openIdleClosed` opens such an object again on its next request, and `close_reason` marks a close that was asked for.
 
 ## A plan page
 
