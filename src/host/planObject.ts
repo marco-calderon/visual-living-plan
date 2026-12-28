@@ -1,6 +1,5 @@
 import { DurableObject } from 'cloudflare:workers'
 import { Elysia } from 'elysia'
-import { IDLE_MS } from './access'
 import { AGENT_LEASE_REFRESH_MS, agentPresence, type AgentPresence } from '../agentPresence'
 import { bodyDidNotParse, rehydrateRequest } from './rehydrateRequest'
 import { hostedSearch } from './hostedSearch'
@@ -11,6 +10,7 @@ import {
   agentHello,
   bearerMatches,
   agentSeenAt,
+  closedWithoutReason,
   closePlan,
   markAgentSeen,
   planIdOf,
@@ -41,6 +41,7 @@ import {
   executionActive,
   liveExecution,
   settleRun,
+  settleUnexplainedClose,
   markCommentAddressing,
   replyToComment,
   touchPlan,
@@ -188,36 +189,42 @@ export class PlanObject extends DurableObject {
     if (this.ctx.getTags(socket).includes(AGENT_TAG)) await this.agentsChanged(socket)
   }
 
-  /** While an agent is connected the alarm comes back sooner, to renew the dashboard lease. */
+  /** While an agent is connected, the alarm renews the dashboard lease. A plan with no agent needs no alarm. */
   private async armAlarm(except?: WebSocket): Promise<void> {
-    const tier = planTier(this.sql())
-    const wait = this.agentSockets(except).length > 0 ? Math.min(AGENT_LEASE_REFRESH_MS, IDLE_MS[tier]) : IDLE_MS[tier]
-    await this.ctx.storage.setAlarm(Date.now() + wait)
+    if (this.agentSockets(except).length > 0) await this.ctx.storage.setAlarm(Date.now() + AGENT_LEASE_REFRESH_MS)
   }
 
   async alarm(): Promise<void> {
+    migratePlan(this.sql())
+    if (this.agentSockets().length === 0) return
+    await this.savePresence(this.presence())
+    await this.armAlarm()
+  }
+
+  /**
+   * Open a plan that an idle alarm closed. Before 2.51.1 the alarm closed the object and left the
+   * plan's D1 row running, so the plan looked open and refused every change. Nobody asked for that
+   * close, and the row says so. A failed read leaves the plan as it is, and the next request tries again.
+   */
+  private async openIdleClosed(): Promise<void> {
     const sql = this.sql()
-    migratePlan(sql)
-    if (this.agentSockets().length > 0) {
-      await this.savePresence(this.presence())
-      await this.armAlarm()
-      return
+    if (!closedWithoutReason(sql)) return
+    const id = planIdOf(sql)
+    const db = (this.env as unknown as { DB?: D1Database }).DB
+    if (!id || !db) return
+    try {
+      const row = await db.prepare('SELECT status FROM plans WHERE id = ?').bind(id).first<{ status: string }>()
+      settleUnexplainedClose(sql, row?.status === 'running')
+    } catch (error) {
+      reportError('Plan status read failed', error)
     }
-    if (this.ctx.getWebSockets().length > 0) {
-      await this.armAlarm()
-      return
-    }
-    const row = sql.exec(`SELECT value FROM meta WHERE key = ?`, 'last_seen').toArray()[0]
-    const last = Number(row?.value ?? 0)
-    const idle = IDLE_MS[planTier(sql)]
-    if (Date.now() - last >= idle) closePlan(sql)
-    else await this.ctx.storage.setAlarm(last + idle)
   }
 
   async fetch(request: Request): Promise<Response> {
     // An object that was never registered has no tables. Create them before any route reads one.
     migratePlan(this.sql())
     rememberPlanId(this.sql(), request.headers.get('x-living-plan-id'))
+    await this.openIdleClosed()
     if (request.headers.get('upgrade')?.toLowerCase() === 'websocket') return this.acceptSocket(request)
     return this.httpApp().fetch(request)
   }

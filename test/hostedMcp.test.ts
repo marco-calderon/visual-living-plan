@@ -336,6 +336,33 @@ test('serve_plan saves the project, and asks for one when the plan names none', 
   }
 })
 
+test('serve_plan tells a closed plan from one that changed on the page', async () => {
+  const db = d1()
+  let refused: () => Response = () => new Response()
+  const plans: HostEnv['PLANS'] = {
+    idFromName: () => 'id',
+    get: () => ({ fetch: async (request: Request) => (request.method === 'PUT' ? refused() : Response.json({ revision: 1, pending: [], mode: 'watch' })) }),
+  }
+  const env = hostEnv(db, plans)
+  const alice = addAccount(db, 'alice')
+  await db
+    .prepare(`INSERT INTO plans (id, user_id, token, title, mode, status, started_at, heartbeat_at, meta) VALUES ('shed-plan-0001', 'alice', 'secret', 'Shed', 'watch', 'running', 0, 0, '{}')`)
+    .run()
+  const source = '---\ntitle: Shed\nproject: Garden\n---\n# Shed\n\n<phase id="one" title="One" status="active">\nWork.\n</phase>\n\n<workflow id="path" title="Path">\n```workflow\none | One | one\n```\n</workflow>\n'
+  const client = await mcpClient(env, (await signIn(env, alice)).accessToken)
+  try {
+    refused = () => new Response('This plan is closed.', { status: 409, headers: { 'content-type': 'text/plain; charset=utf-8' } })
+    const closed = await client.callTool({ name: 'serve_plan', arguments: { plan: 'shed-plan-0001', source } })
+    assert.equal(closed.isError, true)
+    assert.equal(toolText(closed), 'This plan is closed.')
+    refused = () => Response.json({ revision: 2 }, { status: 409 })
+    const stale = await client.callTool({ name: 'serve_plan', arguments: { plan: 'shed-plan-0001', source } })
+    assert.match(toolText(stale), /The plan changed on the page while you published/)
+  } finally {
+    await client.close()
+  }
+})
+
 /** A stand-in agent socket: frames are pushed by the test, and closing it is recorded. */
 class FakeSocket {
   listeners = new Map<string, Array<(event: { data: unknown }) => void>>()

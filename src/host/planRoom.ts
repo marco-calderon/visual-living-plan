@@ -653,7 +653,21 @@ export function ackEvents(sql: PlanSql, ids: string[]): { delivered: string[]; o
 export function closePlan(sql: PlanSql): void {
   migratePlan(sql)
   setMeta(sql, 'closed', '1')
+  setMeta(sql, 'close_reason', 'request')
   setMeta(sql, 'last_seen', String(Date.now()))
+}
+
+/** Closed with no reason saved: by an idle alarm, or by a request, before 2.51.1. */
+export function closedWithoutReason(sql: PlanSql): boolean {
+  return meta(sql, 'closed') === '1' && meta(sql, 'close_reason') === null
+}
+
+/** Open the plan when its dashboard row is still running. Otherwise a request closed it, and it stays closed. */
+export function settleUnexplainedClose(sql: PlanSql, running: boolean): void {
+  // A close or a publish can land while the row is read. It wins.
+  if (!closedWithoutReason(sql)) return
+  if (running) setMeta(sql, 'closed', '0')
+  else setMeta(sql, 'close_reason', 'request')
 }
 
 export function addressComment(
