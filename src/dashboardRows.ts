@@ -16,7 +16,7 @@ export const GROUP_ROWS_SHOWN = 5
 const svg = (body: string) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`
 
-/** The local page's icons. The hosted page draws the same Lucide ones: `chart-no-axes-column`, `refresh-ccw`, `list-filter`, `chevron-down`, `arrow-up-right`, `folder-input`, `check`, and `trash-2`. */
+/** The local page's icons. The hosted page draws the same Lucide ones: `chart-no-axes-column`, `refresh-ccw`, `list-filter`, `chevron-down`, `arrow-up-right`, `folder-input`, `check`, `chevron-right`, `ellipsis`, `folder`, and `trash-2`. */
 export const DASHBOARD_ICONS = {
   activity: svg('<path d="M5 21v-6"/><path d="M12 21V3"/><path d="M19 21V9"/>'),
   refresh: svg(
@@ -29,6 +29,11 @@ export const DASHBOARD_ICONS = {
     '<path d="M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1"/><path d="M2 13h10"/><path d="m9 16 3-3-3-3"/>',
   ),
   check: svg('<path d="M20 6 9 17l-5-5"/>'),
+  next: svg('<path d="m9 18 6-6-6-6"/>'),
+  menu: svg('<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>'),
+  folder: svg(
+    '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  ),
   remove: svg(
     '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
   ),
@@ -94,6 +99,85 @@ export function placePopover(button: Element, popover: HTMLElement, fixed: boole
   popover.style.top = `${Math.round(box.bottom + 4 + (fixed ? 0 : window.scrollY))}px`
   popover.style.right = `${Math.round(right)}px`
   popover.style.maxHeight = fixed ? `${Math.max(160, Math.round(window.innerHeight - box.bottom - 20))}px` : ''
+}
+
+/**
+ * Makes a native dialog with the class `dash-sheet` follow a finger down on a phone, and closes it
+ * when the swipe is long or quick enough. A list that is scrolled down scrolls first. While
+ * `mayClose` says no, for example during a request, the drawer goes back up. It also keeps the
+ * drawer's contents over the software keyboard. The hosted page uses Base UI's drawer instead.
+ */
+export function bottomSheet(dialog: HTMLDialogElement, mayClose: () => boolean = () => true): void {
+  const phone = window.matchMedia('(max-width: 720px)')
+  let from: { x: number; y: number } | null = null
+  let dragging = false
+  let last = { y: 0, at: 0 }
+  let speed = 0
+
+  /** True when nothing between the finger and the drawer has scrolled down. */
+  function atTop(target: EventTarget | null): boolean {
+    for (let node = target instanceof Element ? target : null; node; node = node.parentElement) {
+      if (node.scrollTop > 0) return false
+      if (node === dialog) return true
+    }
+    return true
+  }
+  function rest() {
+    from = null
+    dragging = false
+    delete dialog.dataset.dragging
+    dialog.style.removeProperty('--sheet-drag')
+  }
+  dialog.addEventListener(
+    'touchstart',
+    (event) => {
+      const touch = event.touches[0]
+      const field = event.target instanceof Element && event.target.closest('input, textarea, select')
+      if (dragging) rest()
+      from = touch && phone.matches && event.touches.length === 1 && !field && atTop(event.target) ? { x: touch.clientX, y: touch.clientY } : null
+    },
+    { passive: true },
+  )
+  dialog.addEventListener(
+    'touchmove',
+    (event) => {
+      const touch = event.touches[0]
+      if (!from || !touch) return
+      const down = touch.clientY - from.y
+      if (!dragging) {
+        // Up or sideways first is a scroll.
+        if (down < -4 || Math.abs(touch.clientX - from.x) > 10) from = null
+        if (!from || down < 6) return
+        dragging = true
+        dialog.dataset.dragging = ''
+        last = { y: touch.clientY, at: event.timeStamp }
+        speed = 0
+      }
+      if (event.cancelable) event.preventDefault()
+      const passed = event.timeStamp - last.at
+      if (passed > 0) speed = (touch.clientY - last.y) / passed
+      last = { y: touch.clientY, at: event.timeStamp }
+      dialog.style.setProperty('--sheet-drag', `${Math.max(0, down)}px`)
+    },
+    { passive: false },
+  )
+  dialog.addEventListener('touchend', (event) => {
+    const far = dragging && from ? last.y - from.y : 0
+    const quick = speed > 0.5 && event.timeStamp - last.at < 100
+    const close = dragging && (quick || far > dialog.offsetHeight / 3) && mayClose()
+    rest()
+    if (close) dialog.close()
+  })
+  dialog.addEventListener('touchcancel', rest)
+
+  const view = window.visualViewport
+  function overKeyboard() {
+    const covered = view && dialog.open && phone.matches ? Math.max(0, window.innerHeight - view.height - view.offsetTop) : 0
+    // A pinch zoom also makes the visible part smaller. That is not a keyboard.
+    dialog.style.setProperty('--sheet-keyboard', `${view && view.scale === 1 ? Math.round(covered) : 0}px`)
+  }
+  view?.addEventListener('resize', overKeyboard)
+  dialog.addEventListener('close', overKeyboard)
 }
 
 /**
@@ -428,11 +512,56 @@ export function dashboardRowsCss(): string {
     .dash-ask + .dash-group-chevron { margin-left: 7px; }
     .dash-group-chevron svg { display: block; width: 18px; height: 18px; }
     .dash-group-toggle[aria-expanded="true"] .dash-group-chevron { transform: rotate(180deg); }
+    /* The project's menu lies over the line, left of the chevron, which leaves it room. */
+    .dash-group { position: relative; }
+    .dash-group[data-menu] .dash-group-count { margin-right: 38px; }
+    .dash-group[data-menu] .dash-ask { margin-right: 38px; }
+    .dash-group[data-menu] .dash-ask + .dash-group-chevron { margin-left: 0; }
+    .dash-group-menu {
+      position: absolute;
+      right: 18px;
+      bottom: 0;
+      display: grid;
+      place-items: center;
+      width: 44px;
+      height: 45px;
+      padding: 0;
+      border: 0;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .dash-group-menu:hover, .dash-group-menu[aria-expanded="true"] { color: var(--ink); }
+    .dash-group-menu:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+    .dash-group-menu svg { display: block; width: 20px; height: 20px; }
+    .dash-pop-menu { --pop-width: 200px; padding: var(--space-xxs); }
+    .dash-menu-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      min-height: 44px;
+      padding: 0 10px;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--ink);
+      font: inherit;
+      font-size: 15px;
+      text-align: left;
+      cursor: pointer;
+    }
+    .dash-menu-item:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+    .dash-menu-item:disabled { color: var(--muted); cursor: not-allowed; }
+    .dash-menu-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+    .dash-menu-item svg { display: block; flex: none; width: 18px; height: 18px; }
+    .plan-menu-popup.dash-project-menu .plan-menu-item { min-height: 44px; font-size: 15px; font-weight: 400; }
     .dash-group-more .plan-btn { width: 100%; height: 44px; margin-top: var(--space-xs); }
     /* The list's own first line is the first section's, not a second hairline over it. */
     .dash-rows[data-grouped] { border-top: 0; }
 
-    /* Move to project. */
+    /* The project dialogs. The hosted page draws the box itself (client/ui/sheetDialog.css). */
     dialog.dash-move {
       box-sizing: border-box;
       width: min(24rem, calc(100vw - 32px));
@@ -447,6 +576,33 @@ export function dashboardRowsCss(): string {
       box-shadow: 0 16px 40px rgba(0, 0, 0, 0.18);
     }
     dialog.dash-move::backdrop { background: rgba(0, 0, 0, 0.45); }
+    /* On a phone a native dialog with this class is a drawer at the bottom of the screen. bottomSheet() adds the swipe that closes it. */
+    @media (max-width: 720px) {
+      dialog.dash-sheet {
+        width: 100%;
+        max-width: none;
+        max-height: calc(100dvh - 48px);
+        margin: auto 0 0;
+        padding: 0 20px calc(20px + env(safe-area-inset-bottom, 0px) + var(--sheet-keyboard, 0px));
+        border-width: 1px 0 0;
+        border-radius: 16px 16px 0 0;
+        overscroll-behavior: contain;
+        transform: translateY(100%);
+        transition: transform 300ms cubic-bezier(0.32, 0.72, 0, 1), overlay 300ms allow-discrete, display 300ms allow-discrete;
+      }
+      dialog.dash-sheet[open] { transform: translateY(var(--sheet-drag, 0px)); }
+      dialog.dash-sheet[data-dragging] { transition: none; }
+      @starting-style { dialog.dash-sheet[open] { transform: translateY(100%); } }
+      dialog.dash-sheet::before {
+        content: "";
+        display: block;
+        width: 36px;
+        height: 4px;
+        margin: 10px auto 14px;
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--ink) 25%, transparent);
+      }
+    }
     .dash-move h2 { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.4; }
     .dash-move-plan { margin: 4px 0 var(--space-sm); color: var(--muted); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
     .dash-move-list { max-height: 264px; margin: 0 -10px; padding: 2px; overflow-y: auto; }
@@ -479,6 +635,34 @@ export function dashboardRowsCss(): string {
     .dash-move-error { margin: var(--space-sm) 0 0; color: var(--dash-delete); font-size: 14px; }
     .dash-move-actions { display: flex; justify-content: flex-end; gap: var(--space-xs); margin-top: var(--space-md); }
     .dash-move-actions .plan-btn { height: 44px; }
+    .dash-move h2:focus { outline: none; }
+    .dash-move h2 { overflow-wrap: anywhere; }
+    .dash-move form.dash-edit-project { margin: 0; padding: 0; border: 0; }
+    .dash-move-note { margin: var(--space-sm) 0 0; color: var(--muted); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+    .plan-btn.dash-remove { color: var(--dash-delete); }
+    .dash-remove-link { height: 44px; margin-right: auto; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--dash-delete); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+    .dash-remove-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .dash-projects { max-height: min(420px, 50dvh); margin: var(--space-xs) -2px 0; padding: 0 2px; overflow-y: auto; }
+    .dash-projects button {
+      display: flex;
+      align-items: center;
+      gap: var(--space-sm);
+      width: 100%;
+      min-height: 60px;
+      padding: 8px 0;
+      border: 0;
+      border-bottom: 1px solid var(--line);
+      background: transparent;
+      color: var(--ink);
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+    .dash-projects button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+    .dash-projects button > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .dash-projects strong { display: block; font-size: 16px; font-weight: 500; line-height: 1.4; }
+    .dash-projects small { color: var(--muted); font-size: 13px; line-height: 1.4; }
+    .dash-projects svg { display: block; flex: none; width: 18px; height: 18px; color: var(--muted); }
     .dash-row { border-bottom: 1px solid var(--line); cursor: pointer; -webkit-tap-highlight-color: transparent; }
     .dash-row-head {
       box-sizing: border-box;
@@ -633,7 +817,7 @@ export function dashboardRowsCss(): string {
       .dash-running-word { display: none; }
     }
     @media (prefers-reduced-motion: reduce) {
-      .dash-chevron svg, .dash-group-chevron, .dash-row-name, .dash-row-fold, .dash-row-clip { transition: none; }
+      dialog.dash-sheet, .dash-chevron svg, .dash-group-chevron, .dash-row-name, .dash-row-fold, .dash-row-clip { transition: none; }
       .dash-icon-btn[aria-busy="true"] svg { animation-duration: 1.6s; }
     }
   `

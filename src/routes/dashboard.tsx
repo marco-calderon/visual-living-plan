@@ -39,6 +39,8 @@ import { Button } from "../../client/ui/button.tsx";
 import { HostBar } from "../HostBar.tsx";
 import { loadAccount, type AccountPayload } from "../planFns.ts";
 import { PlanRowActions } from "./PlanRowActions.tsx";
+import { ManageProjects, type ProjectsView } from "./ManageProjects.tsx";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../../client/ui/dropdown-menu.tsx";
 import { MoveToProject } from "./MoveToProject.tsx";
 import { DashboardPopover } from "./DashboardPopover.tsx";
 import { DashboardSearch } from "./DashboardSearch.tsx";
@@ -47,7 +49,7 @@ import { startOfflineEngine } from "../../client/offline/engine.ts";
 import { refreshDeviceDashboards } from "../../client/offline/warmPlans.ts";
 import { dashboardAccountDecision, isAccountNetworkFailure } from "../offlineSync.ts";
 import "./dashboard.css";
-import { ChartNoAxesColumn, ChevronDown, RefreshCcw } from "lucide-react";
+import { ChartNoAxesColumn, ChevronDown, Ellipsis, Folder, RefreshCcw } from "lucide-react";
 
 const LEDE =
   "Hosted plans for this account. Summaries follow the local day, week, and month. Each published version is stored on this host, and the latest 10 are kept. Loopback plans stay on your machine.";
@@ -149,11 +151,13 @@ function DashboardPage() {
     lastShown.current = null;
   }, [fullGroups]);
   const [movingPlan, setMovingPlan] = useState<DashboardPlan | null>(null);
+  const [managing, setManaging] = useState<ProjectsView | null>(null);
+  /** The project whose menu gets the focus when the dialog closes. Empty is the options button. */
+  const managedProject = useRef("");
   const [shift, setShift] = useState<Shift>("enter");
   const [refreshing, setRefreshing] = useState(false);
-  const [online, setOnline] = useState(() =>
-    typeof navigator === "undefined" ? true : navigator.onLine,
-  );
+  // The server cannot know this, and React does not correct a `disabled` it rendered, so both start the same.
+  const [online, setOnline] = useState(true);
   const queryClient = useQueryClient();
 
   // Refreshes once a minute, and only while this window has focus, was used in the last few
@@ -242,6 +246,7 @@ function DashboardPage() {
       // Switch to this device's copy and its "Offline" line right away.
       void queryClient.refetchQueries({ queryKey: ["account-dashboard"] });
     }
+    setOnline(navigator.onLine);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
     return () => {
@@ -341,6 +346,34 @@ function DashboardPage() {
     chooseGrouping({ ...grouping, closed });
   }
 
+  function manageProjects(view: ProjectsView) {
+    managedProject.current = view.view === "list" ? "" : view.project;
+    document.getElementById("dash-options")?.hidePopover();
+    setManaging(view);
+  }
+
+  /** Show a rename, a merge, or a removal at once. The next read confirms it. */
+  async function projectChanged(project: string, name: string | null) {
+    const from = project.toLowerCase();
+    const to = (name ?? "").toLowerCase();
+    if (managedProject.current) managedProject.current = name ?? "";
+    // Show where the plans went, also when that section was collapsed.
+    chooseGrouping({ ...grouping, closed: grouping.closed.filter((key) => key !== from && key !== to) });
+    await queryClient.cancelQueries({ queryKey: ["account-dashboard"] });
+    queryClient.setQueriesData<DashboardResult>({ queryKey: ["account-dashboard"] }, (current) =>
+      current
+        ? {
+            ...current,
+            body: {
+              ...current.body,
+              plans: current.body.plans.map((row) => (row.project?.toLowerCase() === from ? { ...row, project: name } : row)),
+            },
+          }
+        : current,
+    );
+    void queryClient.invalidateQueries({ queryKey: ["account-dashboard"] });
+  }
+
   /** Move a plan to a project, or to none when it is empty. False when the request failed. */
   async function moveToProject(plan: DashboardPlan, name: string): Promise<boolean> {
     const response = await fetch(`/api/account/plans/${encodeURIComponent(plan.id)}/project`, {
@@ -424,7 +457,7 @@ function DashboardPage() {
    */
   const groupItems = (group: PlanGroup<DashboardPlan>) => {
     const open = !grouping.closed.includes(group.key);
-    const head = <GroupHead key={`group:${group.key}`} group={group} open={open} onToggle={() => toggleGroup(group.key)} />;
+    const head = <GroupHead key={`group:${group.key}`} group={group} open={open} onToggle={() => toggleGroup(group.key)} offline={offline} onManage={manageProjects} />;
     if (!open) return [head];
     const limit = fullGroups.includes(group.key) ? group.plans.length : Math.max(GROUP_ROWS_SHOWN, group.waiting);
     const hidden = group.plans.length - limit;
@@ -544,6 +577,10 @@ function DashboardPage() {
                 />
                 Group by project
               </label>
+              <button type="button" className="dash-menu-item" disabled={offline} onClick={() => manageProjects({ view: "list" })}>
+                <Folder aria-hidden="true" />
+                Manage projects
+              </button>
             </fieldset>
             </>
           }
@@ -603,6 +640,18 @@ function DashboardPage() {
           )}
         </section>
       </main>
+      {managing ? (
+        <ManageProjects
+          start={managing}
+          onChanged={projectChanged}
+          onClose={() => setManaging(null)}
+          finalFocus={() =>
+            (managedProject.current
+              ? document.querySelector<HTMLElement>(`[data-project="${CSS.escape(managedProject.current.toLowerCase())}"] .dash-group-menu`)
+              : null) ?? document.querySelector<HTMLElement>('[popovertarget="dash-options"]')
+          }
+        />
+      ) : null}
       {movingPlan ? (
         <MoveToProject
           key={movingPlan.id}
@@ -680,10 +729,22 @@ function Summary({ plan }: { plan: DashboardPlan }) {
   );
 }
 
-/** A project's section head. Collapsed, it still says how many questions wait inside. */
-function GroupHead({ group, open, onToggle }: { group: PlanGroup<DashboardPlan>; open: boolean; onToggle: () => void }) {
+/** A project's section head and its menu. Collapsed, it still says how many questions wait inside. */
+function GroupHead({
+  group,
+  open,
+  onToggle,
+  offline,
+  onManage,
+}: {
+  group: PlanGroup<DashboardPlan>;
+  open: boolean;
+  onToggle: () => void;
+  offline: boolean;
+  onManage: (view: ProjectsView) => void;
+}) {
   return (
-    <li className="dash-group">
+    <li className="dash-group" data-menu={group.key ? "" : undefined} data-project={group.key}>
       <h2>
         <button
           type="button"
@@ -704,6 +765,17 @@ function GroupHead({ group, open, onToggle }: { group: PlanGroup<DashboardPlan>;
           </span>
         </button>
       </h2>
+      {group.key ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger className="dash-group-menu" aria-label={`Menu for ${group.name}`} disabled={offline}>
+            <Ellipsis aria-hidden="true" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent className="dash-project-menu" sideOffset={4}>
+            <DropdownMenuItem onClick={() => onManage({ view: "edit", project: group.name })}>Rename project</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onManage({ view: "remove", project: group.name })}>Remove project</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : null}
     </li>
   );
 }

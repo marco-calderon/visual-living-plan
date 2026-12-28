@@ -169,6 +169,26 @@ export function plansText(count: number): string {
   return count === 1 ? '1 plan' : `${count} plans`
 }
 
+/** A project's second line in the list of projects: "7 plans, used 2h ago". Both parts are already text. Self-contained. */
+export function projectUseText(plans: string, used: string): string {
+  return `${plans}, used ${used === 'Now' ? 'now' : `${used} ago`}`
+}
+
+/** What a rename does, or a merge into `other`, the project that has the typed name. `plans` is null while unknown. Self-contained. */
+export function renameProjectText(project: string, plans: number | null, other: string | null): string {
+  if (!other) return `New plans that agents name “${project}” also go to the new name.`
+  const moved = plans === 1 ? `The plan in “${project}” moves` : `All plans in “${project}” move`
+  return `“${other}” is in use. ${moved} to it. To undo this, you must move the plans back one at a time.`
+}
+
+/** What removing a project does, one paragraph each. `plans` is null while unknown. Self-contained. */
+export function removeProjectText(plans: number | null): string[] {
+  return [
+    plans === 1 ? 'Its plan goes to “No project”. The plan is not deleted.' : `${plans === null ? 'Its plans go' : `Its ${plans} plans go`} to “No project”. No plan is deleted.`,
+    'If an agent makes a new plan with this name, the project comes back.',
+  ]
+}
+
 /** What this device remembers about sections: whether the list has them, and the collapsed ones by key. */
 export type GroupingChoice = { on: boolean; closed: string[] }
 

@@ -6,9 +6,9 @@ import { pendingFromHello, submissionEvent } from '../submissionEvent'
 import type { PlanSubmissionEvent } from '../types'
 import { agentSlotRefusal, planFetch, publishSource, registerPlanFor, type HostEnv } from './app'
 import { hostedTaskBackend, startHostedWait, type PollPlan } from './mcpWaitTasks'
-import { hostedProject, hostedProjectChosen } from './hostedDashboard'
+import { accountProjects, type AccountProjects } from './projects'
 import { projectInSource } from '../planMdx/frontmatter'
-import { distinctProjects } from '../planProject'
+import { projectHint, registerListProjectsTool } from '../mcp/projectTools'
 import { ExpectedError, reportError } from './reportError'
 
 /** How long `wait_for_events` waits by default, and at most. */
@@ -24,13 +24,13 @@ const MAX_SOURCE_CHARS = 1_000_000
 export const HOSTED_SERVER_INSTRUCTIONS = `Living Plan shows a plan you write as a page a person reads and answers, on their Living Plan account.
 
 1. Call plan_format once to learn the format, unless you have the live-plan skill. Write the plan in that .plan.md format.
-2. Name the project in the frontmatter, as \`project: <repository or product name>\`: the dashboard groups plans by it. Call serve_plan with the source. A plan with an error is refused with what to fix; fix it and call again. Otherwise it returns the plan id and the page URL. Give the URL to the person. This server cannot open it on their computer. When you run on that computer and can run commands, open it once after the first serve_plan, and again when the person asks: \`bunx visual-living-plan@latest open <url>\`. It opens in the Living Plan desktop app when installed, else in the installed web app, else in a browser tab. Without the CLI on macOS, run \`open "living-plan://cloud/plans/<id>"\`, and \`open <url>\` for a browser tab when that fails. Do not open it again to show a change: the open page follows each serve_plan.
+2. Name the project in the frontmatter, as \`project: <repository or product name>\`: the dashboard groups plans by it. When list_projects has a name that fits, use exactly that name. Call serve_plan with the source. A plan with an error is refused with what to fix; fix it and call again. Otherwise it returns the plan id and the page URL. Give the URL to the person. This server cannot open it on their computer. When you run on that computer and can run commands, open it once after the first serve_plan, and again when the person asks: \`bunx visual-living-plan@latest open <url>\`. It opens in the Living Plan desktop app when installed, else in the installed web app, else in a browser tab. Without the CLI on macOS, run \`open "living-plan://cloud/plans/<id>"\`, and \`open <url>\` for a browser tab when that fails. Do not open it again to show a change: the open page follows each serve_plan.
 3. Call wait_for_events with the plan id, again and again. Each call returns what the person submitted: answers (interaction), comments (comment), verdicts (review), and their own edits to the plan (edit, with the new source). An empty list means nothing came in yet; call it again. A client that speaks the MCP tasks extension gets a task back at once and polls it, so the wait does not hold up the agent.
 4. Answer each comment with reply_to_comment. To show progress, call serve_plan again with the plan id and the new source.
 5. Call set_mode with review when you need the person to approve, deny, or ask for another iteration. After an iterate verdict, update the plan and call it again. The person can comment at any time, without a mode change.
 6. Call close_plan when the work is done.
 
-Every tool but plan_format and the first serve_plan takes the plan id serve_plan returned.`
+list_projects gives the project names in use. Every tool but plan_format, list_projects, and the first serve_plan takes the plan id serve_plan returned.`
 
 export type HostedToolOptions = {
   env: HostEnv
@@ -118,30 +118,18 @@ async function checkSource(source: string): Promise<{ title?: string; error?: st
   }
 }
 
-/**
- * For a plan published without a project: ask for one, with the names this account already uses, so
- * agents do not spell one project two ways. Nothing when the plan names one or the person chose.
- */
-async function projectHint(env: HostEnv, userId: string, planId: string, source: string): Promise<{ project_hint?: string; projects?: string[] }> {
-  if (projectInSource(source)) return {}
+/** The account's projects before a plan is published. Null when they cannot be read, which is no reason not to publish. */
+async function projectsBefore(env: HostEnv, userId: string): Promise<AccountProjects | null> {
   try {
-    const listed = await env.DB.prepare('SELECT id, meta FROM plans WHERE user_id = ? ORDER BY started_at DESC')
-      .bind(userId)
-      .all<{ id: string; meta: string | null }>()
-    const rows = listed.results ?? []
-    if (hostedProjectChosen(rows.find((row) => row.id === planId)?.meta)) return {}
-    const projects = distinctProjects(rows.filter((row) => !deleted(row.meta)).map((row) => hostedProject(row.meta))).slice(0, 50)
-    return {
-      project_hint:
-        'This plan names no project. Add `project: <name>` to its frontmatter the next time you publish it, with the repository or product name, so the dashboard groups it.' +
-        (projects.length > 0 ? ' Use a name from projects when one fits.' : ''),
-      ...(projects.length > 0 ? { projects } : {}),
-    }
+    return await accountProjects(env.DB, userId)
   } catch (error) {
-    // The plan is published. A missing hint is no reason to say it is not.
     reportError('Project names read failed', error)
-    return {}
+    return null
   }
+}
+
+function hintFor(before: AccountProjects | null, planId: string, source: string) {
+  return before ? projectHint({ named: projectInSource(source), chosen: before.chosen(planId) }, before) : {}
 }
 
 function shown(event: PlanSubmissionEvent) {
@@ -285,7 +273,10 @@ export function createHostedPlanTools(options: HostedToolOptions): McpServer {
     { instructions: HOSTED_SERVER_INSTRUCTIONS },
   )
 
-  registerPlanFormatTool(server)
+  const projects = () => accountProjects(env.DB, user.id)
+  const projectsFailed = (error: unknown) => reportError('Project names read failed', error)
+  registerPlanFormatTool(server, projects, projectsFailed)
+  registerListProjectsTool(server, projects, projectsFailed)
   // Tasks are a 2026-07-28 extension; a 2025 client keeps the blocking call.
   const tasks = options.era === 'modern'
   if (tasks) registerTaskMethods(server, hostedTaskBackend(env.DB, user.id, pollPlan(env, user.id)))
@@ -306,11 +297,12 @@ export function createHostedPlanTools(options: HostedToolOptions): McpServer {
         const checked = await checkSource(markdown)
         if (checked?.error) return text(notServed(checked.error), true)
         const title = (checked?.title || 'Living plan').slice(0, 200)
+        const before = await projectsBefore(env, user.id)
         if (!plan) {
           const registered = await registerPlanFor(env, user, { markdown, title, mode: 'watch' }, origin)
           if (!registered.ok) return text(await refusal(registered, 'The plan could not be published'), true)
           const body = (await registered.json()) as { plan: { id: string; mode: string } }
-          return text({ id: body.plan.id, url: planUrl(body.plan.id), mode: body.plan.mode, ...(await projectHint(env, user.id, body.plan.id, markdown)) })
+          return text({ id: body.plan.id, url: planUrl(body.plan.id), mode: body.plan.mode, ...hintFor(before, body.plan.id, markdown) })
         }
         const owned = await ownedPlan(env, user.id, plan)
         if (owned.status !== 'running') {
@@ -339,7 +331,7 @@ export function createHostedPlanTools(options: HostedToolOptions): McpServer {
         }
         if (!published.ok) return text(await refusal(published, 'The plan could not be published'), true)
         const { revision } = (await published.json()) as { revision?: number }
-        return text({ id: owned.id, url: planUrl(owned.id), mode: current.mode ?? 'watch', revision, ...(await projectHint(env, user.id, owned.id, markdown)) })
+        return text({ id: owned.id, url: planUrl(owned.id), mode: current.mode ?? 'watch', revision, ...hintFor(before, owned.id, markdown) })
       }),
   )
 

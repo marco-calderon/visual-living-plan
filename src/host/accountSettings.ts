@@ -96,10 +96,11 @@ export async function readAccountSettings(db: D1Database, userId: string): Promi
 
 export async function saveAccountSettings(db: D1Database, userId: string, patch: unknown): Promise<AccountSettings> {
   const next = mergeAccountSettings(await readAccountSettings(db, userId), patch)
+  // The row also keeps the account's project renames (src/host/projects.ts), so it is patched, not replaced.
   await db
     .prepare(
       `INSERT INTO user_settings (user_id, meta) VALUES (?, ?)
-       ON CONFLICT(user_id) DO UPDATE SET meta = excluded.meta`,
+       ON CONFLICT(user_id) DO UPDATE SET meta = json_patch(user_settings.meta, excluded.meta)`,
     )
     .bind(userId, JSON.stringify(next))
     .run()

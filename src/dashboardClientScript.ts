@@ -17,13 +17,17 @@ import {
   projectNames,
   questionsText,
   rangeText,
+  projectUseText,
   readGrouping,
+  removeProjectText,
+  renameProjectText,
   ringFraction,
   saveGrouping,
   summaryFacts,
   usedAgo,
 } from './dashboardFormat'
-import { DASHBOARD_ICONS, GROUP_ROWS_SHOWN, keepDismissOffRows, phaseBar, placePopover, progressRing, rowClicks, ROWS_SHOWN, rowsStill } from './dashboardRows'
+import { PROJECT_NAME_LIMIT } from './planProject'
+import { bottomSheet, DASHBOARD_ICONS, GROUP_ROWS_SHOWN, keepDismissOffRows, phaseBar, placePopover, progressRing, rowClicks, ROWS_SHOWN, rowsStill } from './dashboardRows'
 import { rowSkeletonHtml, searchSkeletonHtml } from './dashboardLoading'
 import {
   highlightParts,
@@ -82,12 +86,18 @@ export function dashboardClientScript(apiPath: string): string {
       const usedAgo = (${usedAgo.toString()});
       const placePopover = (${placePopover.toString()});
       const keepDismissOffRows = (${keepDismissOffRows.toString()});
+      const projectUseText = (${projectUseText.toString()});
+      const removeProjectText = (${removeProjectText.toString()});
+      const renameProjectText = (${renameProjectText.toString()});
+      const bottomSheet = (${bottomSheet.toString()});
       const rowsStill = (${rowsStill.toString()});
       const rowClick = (${rowClicks.toString()})();
       const chevron = ${JSON.stringify(DASHBOARD_ICONS.chevron)};
       const openIcon = ${JSON.stringify(DASHBOARD_ICONS.open)};
       const moveIcon = ${JSON.stringify(DASHBOARD_ICONS.move)};
       const checkIcon = ${JSON.stringify(DASHBOARD_ICONS.check)};
+      const nextIcon = ${JSON.stringify(DASHBOARD_ICONS.next)};
+      const menuIcon = ${JSON.stringify(DASHBOARD_ICONS.menu)};
       const removeIcon = ${JSON.stringify(DASHBOARD_ICONS.remove)};
       const tabFilters = ${JSON.stringify(DASHBOARD_TABS.map((tab) => tab.id))};
       const rowsShown = ${JSON.stringify(ROWS_SHOWN)};
@@ -295,6 +305,22 @@ export function dashboardClientScript(apiPath: string): string {
         const heading = document.createElement('h2');
         heading.append(toggle);
         head.append(heading);
+        if (group.key) {
+          head.dataset.menu = '';
+          const menu = iconAction('button', 'dash-group-menu', 'Menu for ' + group.name, menuIcon);
+          menu.type = 'button';
+          menu.dataset.focus = 'group-menu';
+          menu.setAttribute('aria-haspopup', 'menu');
+          menu.setAttribute('aria-expanded', 'false');
+          menu.addEventListener('pointerdown', () => {
+            projectMenuPressed = projectMenu.matches(':popover-open') && projectMenuButton === menu;
+          });
+          menu.addEventListener('click', (event) => {
+            // The press closed the open menu already, so its click must not open it again.
+            if (event.detail === 0 || !projectMenuPressed) openProjectMenu(menu, group.name);
+          });
+          head.append(menu);
+        }
         return head;
       }
 
@@ -537,6 +563,329 @@ export function dashboardClientScript(apiPath: string): string {
       moveDialog.addEventListener('click', (event) => {
         if (event.target === moveDialog) moveDialog.close();
       });
+
+      bottomSheet(moveDialog, () => !moveBusy);
+
+      // A section's menu: one popover, put under the button that opened it.
+      const projectMenu = document.getElementById('project-menu');
+      const projectMenuItems = Array.from(projectMenu.querySelectorAll('button'));
+      let projectMenuFor = '';
+      let projectMenuButton = null;
+      let projectMenuPressed = false;
+      function openProjectMenu(button, project) {
+        projectMenuFor = project;
+        projectMenuButton = button;
+        placePopover(button, projectMenu, false);
+        projectMenu.showPopover();
+        button.setAttribute('aria-expanded', 'true');
+        projectMenuItems[0].focus({ preventScroll: true });
+      }
+      projectMenu.addEventListener('beforetoggle', (event) => {
+        if (event.newState === 'closed' && projectMenuButton) projectMenuButton.setAttribute('aria-expanded', 'false');
+      });
+      projectMenu.addEventListener('keydown', (event) => {
+        const at = projectMenuItems.indexOf(document.activeElement);
+        const count = projectMenuItems.length;
+        const to = { ArrowDown: (at + 1) % count, ArrowUp: (at + count - 1) % count, Home: 0, End: count - 1 }[event.key];
+        if (to !== undefined) {
+          event.preventDefault();
+          projectMenuItems[to].focus();
+        } else if (event.key === 'Tab') projectMenu.hidePopover();
+      });
+      for (const item of projectMenuItems) {
+        item.addEventListener('click', () => {
+          projectMenu.hidePopover();
+          openProjects({ view: item.dataset.view, project: projectMenuFor });
+        });
+      }
+
+      // The list of projects, and one project to rename, merge, or remove. The hosted dashboard
+      // draws the same views in src/routes/ManageProjects.tsx.
+      const projectsDialog = document.getElementById('projects-dialog');
+      let projectsStart = null;
+      let projectsAt = null;
+      let projectList = null;
+      let projectsUnread = false;
+      let projectsBusy = false;
+      let projectsError = '';
+      let typedName = '';
+      // Whose menu gets the focus when the dialog closes. Empty is the options button.
+      let managedProject = '';
+      // A read or a request that a closed and opened dialog left behind must not draw in the new one.
+      let projectsTurn = 0;
+
+      function openProjects(view) {
+        projectsTurn += 1;
+        projectsStart = view;
+        projectList = null;
+        projectsUnread = false;
+        projectsBusy = false;
+        managedProject = view.project || '';
+        typedName = view.project || '';
+        showProjects(view);
+        projectsDialog.showModal();
+        focusProjects();
+        readProjects();
+      }
+
+      function showProjects(view) {
+        projectsAt = view;
+        projectsError = '';
+        drawProjects();
+        if (projectsDialog.open) focusProjects();
+      }
+
+      // The name field on a computer. On a phone that would open the keyboard over the drawer.
+      function focusProjects() {
+        const field = projectsDialog.querySelector('input');
+        if (field && !window.matchMedia('(max-width: 720px)').matches) {
+          field.focus();
+          field.select();
+        } else projectsDialog.querySelector('h2').focus();
+      }
+
+      function leaveProject() {
+        if (projectsStart.view === 'list') showProjects({ view: 'list' });
+        else projectsDialog.close();
+      }
+
+      async function readProjects() {
+        const turn = projectsTurn;
+        projectsUnread = false;
+        let found = null;
+        try {
+          const response = await fetch('/api/dashboard/projects', { cache: 'no-store' });
+          if (response.ok) found = await response.json();
+        } catch (error) {
+          // Told below.
+        }
+        if (turn !== projectsTurn) return;
+        if (found) projectList = found;
+        else projectsUnread = true;
+        drawProjects();
+      }
+
+      async function sendProject(project, name, merge) {
+        if (projectsBusy) return;
+        const turn = projectsTurn;
+        projectsBusy = true;
+        projectsError = '';
+        drawProjects();
+        let response = null;
+        let saved = null;
+        try {
+          response = await fetch('/api/dashboard/projects', {
+            method: 'PUT',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ project, name, merge }),
+          });
+          if (response.ok) saved = await response.json();
+        } catch (error) {
+          response = null;
+        }
+        if (saved) await projectChanged(project, saved.name);
+        if (turn !== projectsTurn) return;
+        if (saved) {
+          if (managedProject) managedProject = saved.name || '';
+          if (projectsStart.view === 'list') await readProjects();
+          projectsBusy = false;
+          if (turn === projectsTurn && projectsDialog.open) leaveProject();
+          return;
+        }
+        // The name was taken after the list was read. Reading it again offers the merge.
+        if (response && response.status === 409) await readProjects();
+        else if (response && response.status === 400) projectsError = 'A project cannot have this name.';
+        else projectsError = name === null ? 'Could not remove the project. Try again.' : 'Could not rename the project. Try again.';
+        projectsBusy = false;
+        drawProjects();
+      }
+
+      // Show it at once. The next read confirms it.
+      async function projectChanged(project, name) {
+        const from = project.toLowerCase();
+        const to = (name || '').toLowerCase();
+        grouping = { ...grouping, closed: grouping.closed.filter((key) => key !== from && key !== to) };
+        saveGrouping(grouping);
+        await rowsStill(rows);
+        if (latest) {
+          paint({
+            ...latest,
+            plans: latest.plans.map((plan) => ((plan.project || '').toLowerCase() === from ? { ...plan, project: name } : plan)),
+          });
+        }
+        refresh();
+      }
+
+      function projectButton(className, label, act) {
+        const node = text('button', className, label);
+        node.type = 'button';
+        node.dataset.part = label;
+        node.addEventListener('click', act);
+        return node;
+      }
+
+      function projectHeading(value) {
+        const node = text('h2', '', value);
+        node.id = 'projects-dialog-title';
+        node.tabIndex = -1;
+        return node;
+      }
+
+      function errorLine(value) {
+        const node = text('p', 'dash-move-error', value);
+        node.setAttribute('role', 'alert');
+        return node;
+      }
+
+      const secondary = 'plan-btn plan-btn-secondary';
+      const primary = 'plan-btn plan-btn-primary';
+
+      function projectListView() {
+        const nodes = [projectHeading('Projects')];
+        const actions = text('div', 'dash-move-actions');
+        if (projectList && projectList.projects.length > 0) {
+          const list = text('div', 'dash-projects');
+          list.setAttribute('role', 'group');
+          list.setAttribute('aria-label', 'Projects');
+          for (const project of projectList.projects) {
+            const button = projectButton('', null, () => {
+              typedName = project.name;
+              showProjects({ view: 'edit', project: project.name });
+            });
+            button.dataset.part = 'project:' + project.name;
+            const lines = document.createElement('span');
+            lines.append(
+              text('strong', '', project.name),
+              text('small', '', projectUseText(plansText(project.plans), usedAgo(project.lastUsedAt, Date.now()))),
+            );
+            button.append(lines, icon('', nextIcon));
+            list.append(button);
+          }
+          nodes.push(list);
+          const loose = projectList.loose;
+          if (loose > 0) nodes.push(text('p', 'dash-move-note', loose === 1 ? '1 plan has no project.' : loose + ' plans have no project.'));
+        } else if (projectList) nodes.push(text('p', 'dash-move-note', 'No plan has a project yet.'));
+        else if (!projectsUnread) {
+          const waiting = text('p', 'dash-move-note', 'Loading projects…');
+          waiting.setAttribute('role', 'status');
+          nodes.push(waiting);
+        }
+        if (projectsUnread) {
+          nodes.push(errorLine('Could not read the projects.'));
+          actions.append(projectButton(primary, 'Try again', () => readProjects()));
+        }
+        actions.append(projectButton(secondary, 'Close', () => projectsDialog.close()));
+        nodes.push(actions);
+        return nodes;
+      }
+
+      function removeView(project, plans) {
+        const actions = text('div', 'dash-move-actions');
+        const remove = projectButton(secondary + ' dash-remove', 'Remove', () => sendProject(project, null, false));
+        remove.disabled = projectsBusy;
+        const cancel = () => (projectsStart.view === 'remove' ? projectsDialog.close() : showProjects({ view: 'edit', project }));
+        actions.append(projectButton(secondary, 'Cancel', cancel), remove);
+        return [
+          projectHeading('Remove “' + project + '”?'),
+          ...removeProjectText(plans).map((line) => text('p', 'dash-move-note', line)),
+          ...(projectsError ? [errorLine(projectsError)] : []),
+          actions,
+        ];
+      }
+
+      function editView(project, plans) {
+        const form = text('form', 'dash-edit-project');
+        const label = text('label', '', 'Name');
+        label.htmlFor = 'projects-dialog-name';
+        const field = document.createElement('input');
+        field.id = 'projects-dialog-name';
+        field.type = 'text';
+        field.maxLength = ${PROJECT_NAME_LIMIT};
+        field.autocomplete = 'off';
+        field.value = typedName;
+        field.dataset.part = 'name';
+        field.setAttribute('aria-describedby', 'projects-dialog-note');
+        const note = text('p', 'dash-move-note');
+        note.id = 'projects-dialog-note';
+        note.setAttribute('aria-live', 'polite');
+        const actions = text('div', 'dash-move-actions');
+        const save = text('button', primary);
+        save.type = 'submit';
+        save.dataset.part = 'save';
+        const typed = () => typedName.replace(/\\s+/g, ' ').trim();
+        const other = () => {
+          const key = typed().toLowerCase();
+          const found = key === project.toLowerCase() ? null : ((projectList && projectList.projects) || []).find((entry) => entry.name.toLowerCase() === key);
+          return found ? found.name : null;
+        };
+        const update = () => {
+          const into = other();
+          const said = renameProjectText(project, plans, into);
+          if (note.textContent !== said) note.textContent = said;
+          save.textContent = into ? 'Merge' : 'Rename';
+          save.disabled = projectsBusy || !typed() || typed() === project;
+        };
+        field.addEventListener('input', () => {
+          typedName = field.value;
+          if (projectsError) {
+            projectsError = '';
+            const shown = form.querySelector('.dash-move-error');
+            if (shown) shown.remove();
+          }
+          update();
+        });
+        form.addEventListener('submit', (event) => {
+          event.preventDefault();
+          if (typed() && typed() !== project) sendProject(project, typed(), Boolean(other()));
+          else field.focus();
+        });
+        update();
+        actions.append(
+          projectButton('dash-remove-link', 'Remove', () => showProjects({ view: 'remove', project })),
+          projectButton(secondary, projectsStart.view === 'list' ? 'Back' : 'Cancel', leaveProject),
+          save,
+        );
+        form.append(
+          projectHeading('Edit project'),
+          text('p', 'dash-move-plan', plans === null ? project : project + ', ' + plansText(plans)),
+          label,
+          field,
+          note,
+          ...(projectsError ? [errorLine(projectsError)] : []),
+          actions,
+        );
+        return [form];
+      }
+
+      // Draws the view again, and keeps the focus and the caret where they were.
+      function drawProjects() {
+        const { view, project } = projectsAt;
+        const key = (project || '').toLowerCase();
+        const entry = projectList && projectList.projects.find((found) => found.name.toLowerCase() === key);
+        const plans = entry ? entry.plans : null;
+        const held = projectsDialog.contains(document.activeElement) ? document.activeElement : null;
+        const part = held && held.dataset.part;
+        const caret = part === 'name' ? [held.selectionStart, held.selectionEnd] : null;
+        projectsDialog.replaceChildren(...(view === 'list' ? projectListView() : view === 'remove' ? removeView(project, plans) : editView(project, plans)));
+        if (!held) return;
+        const next = (part && projectsDialog.querySelector('[data-part="' + CSS.escape(part) + '"]:not(:disabled)')) || projectsDialog.querySelector('h2');
+        next.focus({ preventScroll: true });
+        if (caret) next.setSelectionRange(caret[0], caret[1]);
+      }
+
+      document.getElementById('manage-projects').addEventListener('click', () => {
+        document.getElementById('dash-options').hidePopover();
+        openProjects({ view: 'list' });
+      });
+      projectsDialog.addEventListener('click', (event) => {
+        if (event.target === projectsDialog) projectsDialog.close();
+      });
+      projectsDialog.addEventListener('close', () => {
+        projectsTurn += 1;
+        const head = managedProject && rows.querySelector('[data-plan="' + CSS.escape('group:' + managedProject.toLowerCase()) + '"] .dash-group-menu');
+        (head || optionsButton).focus({ preventScroll: true });
+      });
+      bottomSheet(projectsDialog);
 
       function motionOff() {
         return window.matchMedia('(prefers-reduced-motion: reduce)').matches;

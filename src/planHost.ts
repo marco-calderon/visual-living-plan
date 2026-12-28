@@ -37,6 +37,8 @@ export type PlanHost = {
   getSession(id: string): PlanSession | undefined
   /** The open session for a plan file, by its absolute path. */
   sessionForPath(planPath: string): PlanSession | undefined
+  /** The project an open plan names, or its repository, and whether the person chose one for it. */
+  namedProject(id: string): { named: string | null; chosen: boolean }
   authorize(request: Request, session: PlanSession): boolean
   close(): Promise<void>
 }
@@ -167,7 +169,7 @@ export async function createPlanHost(options: {
     return tokenEquals(options.serviceToken, presented) || tokenEquals(session.token, presented)
   }
 
-  function toRecord(session: PlanSession, choices = options.store.projectChoices()): ProcessRecord {
+  function toRecord(session: PlanSession, choices = options.store.projectChoices(), renames = options.store.projectRenames()): ProcessRecord {
     const state = session.getState()
     const directory = dirname(session.planPath)
     const snapshot = session.snapshot()
@@ -188,7 +190,7 @@ export async function createPlanHost(options: {
       title: state.plan.title,
       summary: state.plan.summary ?? null,
       agent: state.plan.agent ?? null,
-      project: planProject({ choice: choices.get(session.id), source: state.plan.project, repo: git.repo }),
+      project: planProject({ choice: choices.get(session.id), source: state.plan.project, repo: git.repo }, renames),
       mode: snapshot.mode,
       planPath: session.planPath,
       directory,
@@ -319,6 +321,12 @@ export async function createPlanHost(options: {
     dashboardRecords() {
       const choices = options.store.projectChoices()
       return [...sessions.values()].map((session) => dashboardRecord(session, 'running', choices))
+    },
+    namedProject(id) {
+      const session = sessions.get(id)
+      const chosen = options.store.projectChoices().has(id)
+      if (!session) return { named: null, chosen }
+      return { named: planProject({ source: session.getState().plan.project, repo: cachedGit(dirname(session.planPath)).repo }), chosen }
     },
     getSession(id) {
       return sessions.get(id)

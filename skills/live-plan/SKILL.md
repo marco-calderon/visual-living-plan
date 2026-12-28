@@ -34,6 +34,7 @@ Look for `serve_plan` and `wait_for_events` among your tools. If you have them, 
 | Tool | Does | Arguments |
 |---|---|---|
 | `plan_format` | Returns the plan format and an example plan | none |
+| `list_projects` | Lists the projects on the person's dashboard, with how many plans each has. Use one of these names as `project` when the plan belongs to it | none |
 | `serve_plan` | Checks the plan, publishes it, and returns its page URL | `source`, and `plan` once you have an id (account); `plan` (this computer) |
 | `wait_for_events` | Waits for what the person submits | `plan`, `timeout_seconds` (default 300, at most 3600) |
 | `set_mode` | Asks for a verdict (`review`), or withdraws that ask (`watch`) | `plan`, `mode` |
