@@ -1,6 +1,6 @@
 # ADR 0014: An agent reply is stored on the comment
 
-- Status: Accepted
+- Status: Accepted; a reply marks the Messages button instead of opening the tray by [0048](0048-messages-pane.md)
 - Date: 2026-10-19
 
 ## Context

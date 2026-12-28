@@ -134,6 +134,21 @@ test('another site cannot call the functions the pages use', async () => {
   await page.close()
 })
 
+test('the account menu opens over the Messages pane', async () => {
+  const registered = await owner.request.post(`${server.url}/api/plans`, {
+    data: { cloudId: 'harbor-plan-0002', title: 'Harbor review', markdown: `# Harbor review\n\n${BODY}\n`, mode: 'review' },
+  })
+  expect(registered.ok(), await registered.text()).toBe(true)
+  const page = await owner.newPage()
+  await page.goto(`${server.url}/plans/harbor-plan-0002`)
+  await page.locator('.plan-agent-toggle').click()
+  await expect(page.locator('#plan-agent-pane')).toHaveAttribute('data-side', 'right')
+  await page.getByRole('button', { name: 'Account menu' }).click()
+  // A trial click checks that nothing covers the item, without logging out.
+  await page.getByRole('menuitem', { name: 'Log out' }).click({ trial: true })
+  await page.close()
+})
+
 // Last: it breaks the database for the tests after it.
 test('an unexpected failure still answers 500', async () => {
   await server.sql('ALTER TABLE plans RENAME TO plans_away')

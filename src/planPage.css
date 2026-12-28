@@ -220,6 +220,9 @@ body {
   line-height: 1.5;
   background-color: var(--canvas);
   background-image: none;
+  /* The Messages pane's room (client/messagesPane.ts). A page without the pane has none. */
+  padding-inline: var(--pane-left, 0px) var(--pane-right, 0px);
+  padding-bottom: var(--pane-bottom, 0px);
   --shell-width: min(var(--page-column), calc(100% - 2rem));
   --toc-width: 220px;
   --toc-gap: 20px;
@@ -250,8 +253,8 @@ body.has-review-bar .shell {
   position: fixed;
   z-index: 7;
   top: var(--titlebar-offset);
-  bottom: 0;
-  left: 0;
+  bottom: var(--pane-bottom, 0px);
+  left: var(--pane-left, 0px);
   width: min(18rem, calc(100% - 3rem));
   margin: 0;
   padding: var(--space-md) var(--space-sm) var(--space-xl);
@@ -363,7 +366,7 @@ body.has-review-bar .shell {
 .plan-toc-toggle {
   position: fixed;
   z-index: 8;
-  left: 1rem;
+  left: calc(var(--pane-left, 0px) + 1rem);
   bottom: 1rem;
   width: 40px;
   height: 40px;
@@ -386,13 +389,15 @@ body.has-review-bar .plan-toc-toggle { bottom: 5.5rem; }
 }
 /* Default 720px column: dock when the left gutter fits 220px + 20px gap + 12px inset.
    (viewport - 720) / 2 >= 252 → 1224px. Wide 1120px needs 1624px. Full never docks.
+   An open Messages pane takes room too: the pair keeps its order with a 12px inset, the column moves
+   off center to make space, and data-pane-room says when the two no longer fit.
    On the Workflow tab the diagram takes the gutters too, so the contents are a drawer there. */
 @media (min-width: 1224px) {
-  body.layout-default:not(:has([data-tab-panel="workflow"]:not([hidden]))) .plan-toc {
+  html:not([data-pane-room="compact"], [data-pane-room="narrow"]) body.layout-default:not(:has([data-tab-panel="workflow"]:not([hidden]))) .plan-toc {
     --toc-dock: 1;
     top: calc(var(--titlebar-offset) + var(--space-md));
-    bottom: var(--space-md);
-    left: calc((100% - var(--shell-width)) / 2 - var(--toc-width) - var(--toc-gap));
+    bottom: var(--toc-bottom, var(--space-md));
+    left: calc(var(--pane-left, 0px) + max((100% - var(--pane-left, 0px) - var(--pane-right, 0px) - var(--page-column)) / 2 - var(--toc-width) - var(--toc-gap), 12px));
     width: var(--toc-width);
     padding: 0;
     background: transparent;
@@ -401,15 +406,23 @@ body.has-review-bar .plan-toc-toggle { bottom: 5.5rem; }
     transform: none;
     z-index: 4;
   }
-  body.layout-default:not(:has([data-tab-panel="workflow"]:not([hidden]))) .plan-toc-toggle,
-  body.layout-default:not(:has([data-tab-panel="workflow"]:not([hidden]))) .plan-toc-backdrop { display: none !important; }
+  html:not([data-pane-room="compact"], [data-pane-room="narrow"]) body.layout-default:not(:has([data-tab-panel="workflow"]:not([hidden]))) .shell {
+    margin-left: max(calc((100% - var(--shell-width)) / 2), 252px);
+  }
+  html:not([data-pane-room="compact"], [data-pane-room="narrow"]) body.layout-default:not(:has([data-tab-panel="workflow"]:not([hidden]))) .view-bar {
+    left: calc(var(--pane-left, 0px) + max((100% - var(--pane-left, 0px) - var(--pane-right, 0px)) / 2, 612px));
+  }
+  html:not([data-pane-room="compact"], [data-pane-room="narrow"]) body.layout-default:not(:has([data-tab-panel="workflow"]:not([hidden]))) .plan-toc-toggle,
+  html:not([data-pane-room="compact"], [data-pane-room="narrow"]) body.layout-default:not(:has([data-tab-panel="workflow"]:not([hidden]))) .plan-toc-backdrop { display: none !important; }
 }
+/* Deny sits at the bottom left, where the contents are once they move over. */
+html[data-messages-pane="side"] body.has-review-bar { --toc-bottom: 72px; }
 @media (min-width: 1624px) {
-  body.layout-wide:not(:has([data-tab-panel="workflow"]:not([hidden]))) .plan-toc {
+  html:not([data-pane-room="compact"], [data-pane-room="narrow"], [data-pane-room="default"]) body.layout-wide:not(:has([data-tab-panel="workflow"]:not([hidden]))) .plan-toc {
     --toc-dock: 1;
     top: calc(var(--titlebar-offset) + var(--space-md));
-    bottom: var(--space-md);
-    left: calc((100% - var(--shell-width)) / 2 - var(--toc-width) - var(--toc-gap));
+    bottom: var(--toc-bottom, var(--space-md));
+    left: calc(var(--pane-left, 0px) + max((100% - var(--pane-left, 0px) - var(--pane-right, 0px) - var(--page-column)) / 2 - var(--toc-width) - var(--toc-gap), 12px));
     width: var(--toc-width);
     padding: 0;
     background: transparent;
@@ -418,8 +431,14 @@ body.has-review-bar .plan-toc-toggle { bottom: 5.5rem; }
     transform: none;
     z-index: 4;
   }
-  body.layout-wide:not(:has([data-tab-panel="workflow"]:not([hidden]))) .plan-toc-toggle,
-  body.layout-wide:not(:has([data-tab-panel="workflow"]:not([hidden]))) .plan-toc-backdrop { display: none !important; }
+  html:not([data-pane-room="compact"], [data-pane-room="narrow"], [data-pane-room="default"]) body.layout-wide:not(:has([data-tab-panel="workflow"]:not([hidden]))) .shell {
+    margin-left: max(calc((100% - var(--shell-width)) / 2), 252px);
+  }
+  html:not([data-pane-room="compact"], [data-pane-room="narrow"], [data-pane-room="default"]) body.layout-wide:not(:has([data-tab-panel="workflow"]:not([hidden]))) .view-bar {
+    left: calc(var(--pane-left, 0px) + max((100% - var(--pane-left, 0px) - var(--pane-right, 0px)) / 2, 812px));
+  }
+  html:not([data-pane-room="compact"], [data-pane-room="narrow"], [data-pane-room="default"]) body.layout-wide:not(:has([data-tab-panel="workflow"]:not([hidden]))) .plan-toc-toggle,
+  html:not([data-pane-room="compact"], [data-pane-room="narrow"], [data-pane-room="default"]) body.layout-wide:not(:has([data-tab-panel="workflow"]:not([hidden]))) .plan-toc-backdrop { display: none !important; }
 }
 .stack,
 .tab-panel,
@@ -1381,7 +1400,7 @@ html.js .plan-card[data-closed] {
 /* The diagram takes the whole window under the title bar. The shell keeps no height, so the page does not scroll. */
 [data-tab-panel="workflow"] {
   position: fixed;
-  inset: var(--titlebar-offset) 0 0;
+  inset: var(--titlebar-offset) var(--pane-right, 0px) var(--pane-bottom, 0px) var(--pane-left, 0px);
 }
 body:has([data-tab-panel="workflow"]:not([hidden])) .shell { padding-block: 0; }
 #execution-root { height: 100%; }
@@ -1390,7 +1409,7 @@ body:has([data-tab-panel="workflow"]:not([hidden])) .shell { padding-block: 0; }
   position: fixed;
   z-index: 5;
   top: calc(var(--titlebar-offset) + var(--space-xs));
-  left: 50%;
+  left: calc(var(--pane-left, 0px) + (100% - var(--pane-left, 0px) - var(--pane-right, 0px)) / 2);
   transform: translateX(-50%);
   box-sizing: border-box;
   display: flex;
@@ -1783,7 +1802,7 @@ body.mermaid-maximized { overflow: hidden; }
 .mermaid-diagram.is-maximized {
   position: fixed;
   z-index: 20;
-  inset: 0;
+  inset: 0 var(--pane-right, 0px) var(--pane-bottom, 0px) var(--pane-left, 0px);
   margin: 0;
   border: 0;
   border-radius: 0;
@@ -2017,7 +2036,7 @@ textarea { min-height: 88px; resize: vertical; }
 .chip[hidden] { display: none; }
 .review-dock {
   position: fixed;
-  inset-inline: 0;
+  inset-inline: var(--pane-left, 0px) var(--pane-right, 0px);
   bottom: 0;
   z-index: 5;
   display: flex;
@@ -2080,7 +2099,7 @@ textarea { min-height: 88px; resize: vertical; }
 .toast {
   position: fixed;
   top: calc(var(--titlebar-offset) + 0.75rem);
-  left: 1rem;
+  left: calc(var(--pane-left, 0px) + 1rem);
   background: var(--toast-bg);
   color: var(--toast-fg);
   padding: 0.7rem 0.9rem;
