@@ -1,7 +1,7 @@
 import './chrome/mountChrome.tsx'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { inSubmissionOrder, newestFirst, withReviewNote } from '../src/commentOrder.ts'
+import { inSubmissionOrder, withReviewNote } from '../src/commentOrder.ts'
 import { replyArrival, replySurface } from '../src/commentReply.ts'
 import type { PlanComment, ReviewResult } from '../src/types.ts'
 import { AgentMessageTray, type AgentMessage, type AgentMessageStatus } from './AgentMessageTray.tsx'
@@ -150,13 +150,13 @@ function upsert(comments: PlanComment[], comment: PlanComment): PlanComment[] {
   return next
 }
 
-/** The tray's messages, newest first. A reply stays under the message it answers. */
+/** The tray's messages, oldest first. A reply stays under the message it answers. */
 function trayMessages(
   comments: PlanComment[],
   review: SentReview | null,
   fresh: ReadonlySet<string>,
 ): AgentMessage[] {
-  const messages: AgentMessage[] = newestFirst(comments).map((comment) => ({
+  const messages: AgentMessage[] = inSubmissionOrder(comments).map((comment) => ({
     id: comment.id,
     text: comment.text,
     status: messageStatus(comment),
@@ -189,6 +189,8 @@ export function PlanSelector() {
   const [comments, setComments] = useState<PlanComment[]>(() => inSubmissionOrder(readComments()))
   const commentsRef = useRef(comments)
   const [freshReplies, setFreshReplies] = useState<ReadonlySet<string>>(() => new Set())
+  /** The agent reply that opened the comment popover. Null when the person opened it. */
+  const [openingReply, setOpeningReply] = useState<string | null>(null)
   const [trayAttention, setTrayAttention] = useState<string | null>(null)
   const [replyReveal, setReplyReveal] = useState(false)
   const [hover, setHover] = useState<PlanPart | null>(null)
@@ -214,7 +216,7 @@ export function PlanSelector() {
     [comments],
   )
   const thread = useMemo(
-    () => (locked ? newestFirst(comments.filter((comment) => comment.partId === locked.partId)) : []),
+    () => (locked ? inSubmissionOrder(comments.filter((comment) => comment.partId === locked.partId)) : []),
     [comments, locked],
   )
 
@@ -317,6 +319,7 @@ export function PlanSelector() {
     setHoverRect(described.element.getBoundingClientRect())
     setError('')
     setReplyReveal(true)
+    setOpeningReply(latest)
     setOpen(true)
   }
 
@@ -406,6 +409,7 @@ export function PlanSelector() {
       event.preventDefault()
       event.stopPropagation()
       const described = describe(part)
+      setOpeningReply(null)
       setLocked(described)
       setHover(described)
       setHoverRect(described.element.getBoundingClientRect())
@@ -576,6 +580,7 @@ export function PlanSelector() {
     const element = findPartElement(partId)
     if (!element) return
     const described = describe(element)
+    setOpeningReply(null)
     setLocked(described)
     setHoverRect(described.element.getBoundingClientRect())
     setError('')
@@ -696,11 +701,13 @@ export function PlanSelector() {
         sending={sending}
         error={error}
         freshReplyIds={freshReplies}
+        openingReplyId={openingReply}
         onOpenChange={(next) => {
           setOpen(next)
           if (!next) {
             setLocked(null)
             setReplyReveal(false)
+            setOpeningReply(null)
           }
         }}
         onSend={send}

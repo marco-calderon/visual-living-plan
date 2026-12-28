@@ -1,9 +1,10 @@
 import { Circle, CircleCheck } from 'lucide-react'
-import { useState } from 'react'
-import type { FormEvent, KeyboardEvent } from 'react'
+import { useRef, useState } from 'react'
+import type { FormEvent, KeyboardEvent, RefObject } from 'react'
 import type { PlanComment } from '../src/types.ts'
 import { CommentProgress } from './CommentProgress.tsx'
 import { CommentReply } from './CommentReply.tsx'
+import { useFollowNewest } from './followNewest.ts'
 import type { PlanPartElement } from './planParts.ts'
 import { Bubble, BubbleContent } from './ui/Bubble.tsx'
 import { Button } from './ui/button.tsx'
@@ -21,6 +22,8 @@ export type CommentPopoverProps = {
   sending: boolean
   error: string
   freshReplyIds?: ReadonlySet<string>
+  /** The agent reply that opened the popover, if one did. */
+  openingReplyId: string | null
   onOpenChange: (open: boolean) => void
   onSend: (text: string) => Promise<void>
   onAddress: (id: string) => void
@@ -60,6 +63,48 @@ function CommentStatus({ comment, onAddress }: CommentStatusProps) {
   )
 }
 
+type CommentListProps = Pick<CommentPopoverProps, 'comments' | 'freshReplyIds' | 'openingReplyId' | 'onAddress' | 'onReplySettled'> & {
+  listRef: RefObject<HTMLDivElement | null>
+  followRef: RefObject<(() => void) | null>
+}
+
+/** Mounted each time the popover opens on a part, so it starts at the newest comment. */
+function CommentList({ comments, freshReplyIds, openingReplyId, onAddress, onReplySettled, listRef, followRef }: CommentListProps) {
+  followRef.current = useFollowNewest(listRef, { open: true, replyId: openingReplyId })
+  return (
+    <div ref={listRef} className="plan-comment-chat" tabIndex={-1}>
+      {comments.map((comment) => (
+        <div key={comment.id} className="plan-comment-turn">
+          <Message align="end">
+            <MessageContent>
+              <Bubble variant="muted" align="end">
+                <BubbleContent>{comment.text}</BubbleContent>
+              </Bubble>
+              <MessageFooter>
+                <CommentStatus comment={comment} onAddress={() => onAddress(comment.id)} />
+              </MessageFooter>
+            </MessageContent>
+          </Message>
+          {(comment.replies ?? []).map((reply) => (
+            <Message key={reply.id} align="start">
+              <MessageContent>
+                <Bubble variant="ghost" align="start">
+                  <BubbleContent>
+                    <CommentReply
+                      reply={{ id: reply.id, text: reply.text, fresh: freshReplyIds?.has(reply.id) }}
+                      onSettled={onReplySettled}
+                    />
+                  </BubbleContent>
+                </Bubble>
+              </MessageContent>
+            </Message>
+          ))}
+        </div>
+      ))}
+    </div>
+  )
+}
+
 export function CommentPopover({
   open,
   anchor,
@@ -69,23 +114,40 @@ export function CommentPopover({
   sending,
   error,
   freshReplyIds,
+  openingReplyId,
   onOpenChange,
   onSend,
   onAddress,
   onReplySettled,
 }: CommentPopoverProps) {
   const [draft, setDraft] = useState('')
+  const follow = useRef<(() => void) | null>(null)
+  const list = useRef<HTMLDivElement>(null)
+  const field = useRef<HTMLTextAreaElement>(null)
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const text = draft.trim()
     if (!text || sending) return
+    follow.current?.()
     try {
       await onSend(text)
       setDraft('')
     } catch {
       // PlanSelector keeps the error next to the field.
     }
+  }
+
+  /**
+   * By default the first button gets focus: "Mark addressed" on the oldest comment, which scrolls the
+   * list up to it. The field gets it instead, or the list when a reply opened it or on a touch screen,
+   * where the field would bring up the keyboard over the comments. Not the popup itself: that focus
+   * does not scroll the page, and a reply can open the popover below the fold.
+   */
+  function firstFocus(): HTMLElement | boolean | null {
+    if (comments.length === 0) return true
+    if (openingReplyId || window.matchMedia('(pointer: coarse)').matches) return list.current
+    return field.current
   }
 
   function onDraftKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -98,6 +160,7 @@ export function CommentPopover({
   return (
     <Popover open={open} onOpenChange={onOpenChange} modal={false}>
       <PopoverContent
+        initialFocus={firstFocus}
         className="plan-comment-popover"
         anchor={anchor}
         side="right"
@@ -112,39 +175,20 @@ export function CommentPopover({
           {excerpt ? <PopoverDescription>{excerpt}</PopoverDescription> : null}
         </PopoverHeader>
         {comments.length > 0 ? (
-          <div className="plan-comment-chat">
-            {comments.map((comment) => (
-              <div key={comment.id} className="plan-comment-turn">
-                <Message align="end">
-                  <MessageContent>
-                    <Bubble variant="muted" align="end">
-                      <BubbleContent>{comment.text}</BubbleContent>
-                    </Bubble>
-                    <MessageFooter>
-                      <CommentStatus comment={comment} onAddress={() => onAddress(comment.id)} />
-                    </MessageFooter>
-                  </MessageContent>
-                </Message>
-                {(comment.replies ?? []).map((reply) => (
-                  <Message key={reply.id} align="start">
-                    <MessageContent>
-                      <Bubble variant="ghost" align="start">
-                        <BubbleContent>
-                          <CommentReply
-                            reply={{ id: reply.id, text: reply.text, fresh: freshReplyIds?.has(reply.id) }}
-                            onSettled={onReplySettled}
-                          />
-                        </BubbleContent>
-                      </Bubble>
-                    </MessageContent>
-                  </Message>
-                ))}
-              </div>
-            ))}
-          </div>
+          <CommentList
+            key={comments[0]?.partId}
+            comments={comments}
+            freshReplyIds={freshReplyIds}
+            openingReplyId={openingReplyId}
+            onAddress={onAddress}
+            onReplySettled={onReplySettled}
+            listRef={list}
+            followRef={follow}
+          />
         ) : null}
         <form className="plan-comment-form" onSubmit={(event) => void submit(event)}>
           <Textarea
+            ref={field}
             value={draft}
             rows={3}
             placeholder="Message for the agent"
