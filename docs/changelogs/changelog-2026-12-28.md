@@ -28,7 +28,7 @@ A merge cannot be undone in one step. Local plans need the service to run this v
 
 ## 2.53.0
 
-**PR:** #PRNUM
+**PR:** [#241](https://github.com/marco-calderon/visual-living-plan/pull/241)
 
 **Bump:** minor
 
