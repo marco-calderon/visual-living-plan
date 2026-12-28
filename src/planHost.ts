@@ -5,6 +5,7 @@ import { createIdleExecutionState, type ExecutionState } from './execution'
 import { readGitSnapshot } from './gitStatus'
 import { openPlanSession, type PlanSession, type PlanSessionSnapshot } from './planSession'
 import { planIdForPath } from './planId'
+import { planProject } from './planProject'
 import { measurePlan } from './planProgress'
 import type { GitSnapshot, PlanMode, PlanRecord, ProcessRecord, ReviewOutcome } from './processRecord'
 import { runningPlan } from './processRecord'
@@ -166,11 +167,12 @@ export async function createPlanHost(options: {
     return tokenEquals(options.serviceToken, presented) || tokenEquals(session.token, presented)
   }
 
-  function toRecord(session: PlanSession): ProcessRecord {
+  function toRecord(session: PlanSession, choices = options.store.projectChoices()): ProcessRecord {
     const state = session.getState()
     const directory = dirname(session.planPath)
     const snapshot = session.snapshot()
     const presence = session.agentPresence()
+    const git = cachedGit(directory)
     let port = 0
     let host = '127.0.0.1'
     try {
@@ -186,6 +188,7 @@ export async function createPlanHost(options: {
       title: state.plan.title,
       summary: state.plan.summary ?? null,
       agent: state.plan.agent ?? null,
+      project: planProject({ choice: choices.get(session.id), source: state.plan.project, repo: git.repo }),
       mode: snapshot.mode,
       planPath: session.planPath,
       directory,
@@ -198,7 +201,7 @@ export async function createPlanHost(options: {
       pendingCount: state.pendingInteractionIds.length,
       executionActive: Boolean(state.execution.active),
       executionStep: state.execution.step ?? null,
-      git: cachedGit(directory),
+      git,
       agentConnected: presence.connected,
       agentSeenAt: presence.seenAt,
     }
@@ -265,11 +268,11 @@ export async function createPlanHost(options: {
     }
   }
 
-  function dashboardRecord(session: PlanSession, status: 'running' | 'executed' | 'interrupted' = 'running'): PlanRecord {
+  function dashboardRecord(session: PlanSession, status: 'running' | 'executed' | 'interrupted' = 'running', choices?: Map<string, string>): PlanRecord {
     const state = session.getState()
     const progress = measurePlan(state.plan, Object.keys(state.responses), state.execution)
     const now = Date.now()
-    const base = runningPlan(toRecord(session), now)
+    const base = runningPlan(toRecord(session, choices), now)
     return {
       ...base,
       ...progress,
@@ -310,10 +313,12 @@ export async function createPlanHost(options: {
     register,
     closePlan,
     listRecords() {
-      return [...sessions.values()].map((session) => toRecord(session))
+      const choices = options.store.projectChoices()
+      return [...sessions.values()].map((session) => toRecord(session, choices))
     },
     dashboardRecords() {
-      return [...sessions.values()].map((session) => dashboardRecord(session))
+      const choices = options.store.projectChoices()
+      return [...sessions.values()].map((session) => dashboardRecord(session, 'running', choices))
     },
     getSession(id) {
       return sessions.get(id)

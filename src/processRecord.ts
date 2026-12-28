@@ -1,6 +1,8 @@
 export type GitSnapshot = {
   isRepo: boolean
   root: string | null
+  /** The repository's name: from its `origin` remote, else its main folder. Missing on rows saved before 2.51. */
+  repo?: string | null
   branch: string | null
   commit: string | null
   dirty: boolean
@@ -45,6 +47,8 @@ export type ProcessRecord = {
   agentSeenAt?: number | null
   /** When the plan was last used, where the host knows more than `heartbeatAt` and `agentSeenAt`. */
   lastActiveAt?: number | null
+  /** The project the dashboard lists the plan under. See `planProject`. */
+  project?: string | null
 }
 
 export type ProcessRegistration = {
@@ -53,6 +57,7 @@ export type ProcessRegistration = {
   title: string
   summary?: string | null
   agent?: string | null
+  project?: string | null
   mode: PlanMode
   planPath: string
   directory: string
@@ -99,6 +104,7 @@ export type ProcessPulse = {
   title?: string
   summary?: string | null
   agent?: string | null
+  project?: string | null
   pendingCount?: number
   executionActive?: boolean
   executionStep?: string | null
@@ -180,6 +186,7 @@ export function emptyGitSnapshot(summary = 'not a git repository'): GitSnapshot 
   return {
     isRepo: false,
     root: null,
+    repo: null,
     branch: null,
     commit: null,
     dirty: false,

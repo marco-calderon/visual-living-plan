@@ -300,6 +300,11 @@ function SearchResults({ result, busy }: { result: DashboardSearchResponse; busy
       {result.plans.map((plan) => (
         <article className="dash-search-plan" key={plan.planId}>
           <PlanHeading plan={plan} />
+          {plan.project ? (
+            <span className="dash-search-project">
+              <Marked text={plan.project} terms={plan.projectMatched ?? []} />
+            </span>
+          ) : null}
           {plan.versions.length === 0 && (plan.titleMatched?.length ?? 0) > 0 ? (
             <span className="dash-search-title-match">Title match</span>
           ) : null}

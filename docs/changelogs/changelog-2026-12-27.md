@@ -25,3 +25,29 @@ Messages to the agent read like a chat: the oldest at the top, and the newest ri
 ### Notes
 
 This replaces the newest-first order from 2.32.2. No registry restart is needed for hosted plans. Local plan pages change once the service runs this version.
+
+## 2.51.0
+
+**PR:** #PRNUM
+
+**Bump:** minor
+
+### Summary
+
+The dashboard groups your plans by project, in sections you can collapse.
+
+### New features
+
+- Each project has its own section, on the local and the hosted dashboard. Projects with a question for you come first. A collapsed section still shows how many questions wait inside.
+- *Move to project* in an open row puts a plan in another project, a new one, or none. Your choice stays when the agent publishes a new version.
+- Agents name the project with `project:` in the plan's frontmatter. Without it, a local plan goes under its Git repository name.
+- *Group by project* in the options menu turns the sections off. Each device remembers this, and which sections are collapsed.
+
+### Improvements
+
+- Dashboard search finds plans by their project name, and shows the project in the results.
+- `serve_plan` on an account asks the agent for a project when the plan names none, and lists the names already in use.
+
+### Notes
+
+Hosted plans from before this version are under *No project* until the agent publishes them again or you move them. Local plans need the service to run this version.

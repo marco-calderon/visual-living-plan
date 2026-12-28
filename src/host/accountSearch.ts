@@ -1,5 +1,5 @@
 import type { DashboardSearchResponse } from '../planSearch'
-import { hostedDeleted } from './hostedDashboard'
+import { hostedDeleted, hostedProject } from './hostedDashboard'
 import { ensurePlanVersions, type VersionStore } from './planVersions'
 
 type PlanRow = { id: string; title: string | null; ended_at: number | null; meta: string | null }
@@ -47,6 +47,7 @@ export async function accountSearch(db: VersionStore, userId: string, url: URL):
     plans: plans.map((row) => ({
       planId: row.id,
       title: row.title || 'Living plan',
+      project: hostedProject(row.meta),
       // The dashboard opens a plan's page while it runs. A finished plan opens its saved version.
       url: row.ended_at == null ? `/plans/${row.id}/` : null,
       versionUrl: (seq: number) => `/plans/${row.id}/versions/${seq}`,

@@ -122,6 +122,75 @@ export function listPlans<T>(plans: T[], filter: string, read: PlanReader<T>): T
     .map((row) => row.plan)
 }
 
+/** One section of the grouped list. An empty `key` is "No project". */
+export type PlanGroup<T> = { key: string; name: string; plans: T[]; waiting: number; questions: number }
+
+/**
+ * Splits rows, already in list order, into one section per project. Capitals do not matter; the
+ * section reads as its most recently used plan spells it. Sections with a question for the person
+ * come first, then those with an agent at work, then newest use, and "No project" is last.
+ * Self-contained: the local dashboard script inlines it with `toString()`.
+ */
+export function groupPlans<T extends { project?: string | null }>(plans: T[], read: PlanReader<T>): PlanGroup<T>[] {
+  const groups = new Map<string, PlanGroup<T> & { rank: number; usedAt: number }>()
+  for (const plan of plans) {
+    const name = plan.project || ''
+    const key = name.toLowerCase()
+    const activity = read.activity(plan)
+    const asking = activity === 'executed' || activity === 'interrupted' ? 0 : read.asking(plan)
+    const usedAt = read.usedAt(plan)
+    const group = groups.get(key) || { key, name: name || 'No project', plans: [], waiting: 0, questions: 0, rank: 2, usedAt: -1 }
+    if (usedAt > group.usedAt) {
+      group.usedAt = usedAt
+      if (name) group.name = name
+    }
+    group.rank = Math.min(group.rank, asking > 0 ? 0 : activity === 'active' ? 1 : 2)
+    if (asking > 0) {
+      group.waiting += 1
+      group.questions += asking
+    }
+    group.plans.push(plan)
+    groups.set(key, group)
+  }
+  return Array.from(groups.values()).sort(
+    (left, right) => Number(!left.key) - Number(!right.key) || left.rank - right.rank || right.usedAt - left.usedAt,
+  )
+}
+
+/** The projects the listed plans use, each once, for "Move to project". Self-contained. */
+export function projectNames(plans: Array<{ project?: string | null }>): string[] {
+  const names = new Map<string, string>()
+  for (const plan of plans) if (plan.project && !names.has(plan.project.toLowerCase())) names.set(plan.project.toLowerCase(), plan.project)
+  return Array.from(names.values()).sort((left, right) => left.localeCompare(right))
+}
+
+/** "1 plan", "4 plans". Self-contained. */
+export function plansText(count: number): string {
+  return count === 1 ? '1 plan' : `${count} plans`
+}
+
+/** What this device remembers about sections: whether the list has them, and the collapsed ones by key. */
+export type GroupingChoice = { on: boolean; closed: string[] }
+
+/** The saved choice, or sections on and all open. Self-contained: the local dashboard script inlines it. */
+export function readGrouping(): GroupingChoice {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem('living-plan-dashboard-projects') || '{}')
+    return { on: saved.on !== false, closed: Array.isArray(saved.closed) ? saved.closed.filter((key: unknown) => typeof key === 'string') : [] }
+  } catch {
+    return { on: true, closed: [] }
+  }
+}
+
+/** Self-contained. A browser that refuses storage keeps the choice until the page closes. */
+export function saveGrouping(choice: GroupingChoice): void {
+  try {
+    window.localStorage.setItem('living-plan-dashboard-projects', JSON.stringify(choice))
+  } catch {
+    // Nothing to save to.
+  }
+}
+
 /**
  * The empty list's line for one filter, such as "No executed plans this week." Open plans are listed
  * whatever the period, so only a filter that can hold finished runs names it. Self-contained.

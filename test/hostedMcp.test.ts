@@ -296,6 +296,46 @@ test('hosted tools refuse a broken plan and a plan on another account', async ()
   }
 })
 
+test('serve_plan saves the project, and asks for one when the plan names none', async () => {
+  const db = d1()
+  const plans: HostEnv['PLANS'] = {
+    idFromName: () => 'id',
+    get: () => ({ fetch: async () => Response.json({ revision: 1, pending: [], mode: 'watch' }) }),
+  }
+  const env = hostEnv(db, plans)
+  const alice = addAccount(db, 'alice')
+  const add = (id: string, user: string, meta: unknown) =>
+    db
+      .prepare(`INSERT INTO plans (id, user_id, token, title, mode, status, started_at, heartbeat_at, meta) VALUES (?, ?, 'secret', 'Plan', 'watch', 'running', 0, 0, ?)`)
+      .bind(id, user, JSON.stringify(meta))
+      .run()
+  await add('trail-plan-01', 'alice', { project: 'trail', projectChoice: 'Trail guide' })
+  await add('gone-plan-001', 'alice', { project: 'Old shed', deletedAt: 1 })
+  await add('bobs-plan-001', 'bob', { project: 'Secret club' })
+  const source = (project?: string) =>
+    `---\ntitle: Seeds\n${project ? `project: ${project}\n` : ''}---\n# Seeds\n\n<phase id="one" title="One" status="active">\nWork.\n</phase>\n\n<workflow id="path" title="Path">\n\`\`\`workflow\none | One | one\n\`\`\`\n</workflow>\n`
+  const client = await mcpClient(env, (await signIn(env, alice)).accessToken)
+  type Served = { id: string; project_hint?: string; projects?: string[] }
+  const serve = async (args: Record<string, unknown>) => {
+    const result = await client.callTool({ name: 'serve_plan', arguments: args })
+    assert.notEqual(result.isError, true, toolText(result))
+    return JSON.parse(toolText(result)) as Served
+  }
+  try {
+    const named = await serve({ source: source('Community garden') })
+    assert.equal(named.project_hint, undefined)
+    const unnamed = await serve({ source: source() })
+    assert.match(unnamed.project_hint ?? '', /names no project.*`project: <name>`/)
+    assert.deepEqual(unnamed.projects, ['Community garden', 'Trail guide'])
+    // The person already chose where this one goes.
+    assert.equal((await serve({ plan: 'trail-plan-01', source: source() })).project_hint, undefined)
+    const row = await db.prepare('SELECT meta FROM plans WHERE id = ?').bind(named.id).first<{ meta: string }>()
+    assert.equal((JSON.parse(row?.meta ?? '{}') as { project?: string }).project, 'Community garden')
+  } finally {
+    await client.close()
+  }
+})
+
 /** A stand-in agent socket: frames are pushed by the test, and closing it is recorded. */
 class FakeSocket {
   listeners = new Map<string, Array<(event: { data: unknown }) => void>>()

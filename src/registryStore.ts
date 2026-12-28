@@ -12,7 +12,7 @@ import {
   type ProcessRecord,
   type ProgressFields,
 } from './processRecord'
-import { keepProgress, metaFromProcess, metaFromRecord, readMeta, type PlanMeta } from './store/meta'
+import { keepProgress, metaFromProcess, metaFromRecord, metaProject, readMeta, type PlanMeta } from './store/meta'
 import { migratePlanDatabase } from './store/migrate'
 import { planEvents, planRuns, planVersions, plans } from './store/tables'
 import { openSqliteStore } from './store/sqlite'
@@ -64,6 +64,10 @@ export type RegistryStore = {
   listRuns(window?: RunWindow): PlanRecord[]
   /** Hide a plan and its finished runs from the dashboard. Nothing is removed. False when no row has that id. */
   softDelete(id: string, at?: number): boolean
+  /** Move a plan and its finished runs to a project. Empty is "No project". False when no row has that id. */
+  setProject(id: string, choice: string): boolean
+  /** The projects the person moved open plans to, by plan id. */
+  projectChoices(): Map<string, string>
   /** Show the plan row again. Called when the plan is served again. Its earlier runs stay hidden. */
   restore(id: string): void
   /** Ids of plan rows deleted from the dashboard. */
@@ -97,6 +101,7 @@ function toProcess(row: PlanRow): LiveProcess | undefined {
     title: row.title,
     summary: meta.summary,
     agent: meta.agent,
+    project: metaProject(meta),
     mode: isPlanMode(row.mode) ? row.mode : 'watch',
     planPath: row.planPath ?? '',
     directory: meta.directory,
@@ -129,6 +134,7 @@ function toRecord(row: typeof planRuns.$inferSelect): PlanRecord {
     title: row.title,
     summary: meta.summary,
     agent: meta.agent,
+    project: metaProject(meta),
     mode,
     planPath: row.planPath ?? '',
     directory: meta.directory,
@@ -203,6 +209,12 @@ export async function openRegistryStore(dbPath: string): Promise<RegistryStore> 
   const db: Database = drizzle(sqlite.database)
   let closed = false
 
+  /** A plan served again after it closed keeps the project the person moved it to. */
+  function earlierChoice(id: string): string | null {
+    const run = db.select({ meta: planRuns.meta }).from(planRuns).where(eq(planRuns.id, id)).orderBy(desc(planRuns.startedAt)).limit(1).get()
+    return run ? readMeta(run.meta).projectChoice : null
+  }
+
   const store: RegistryStore = {
     upsert(record) {
       const incoming = metaFromProcess(record)
@@ -210,6 +222,7 @@ export async function openRegistryStore(dbPath: string): Promise<RegistryStore> 
         const existing = tx.select().from(plans).where(eq(plans.id, record.id)).get()
         // Progress the process just reported wins over the stored copy.
         const meta = { ...(existing ? keepProgress(readMeta(existing.meta), incoming) : incoming), ...readProgress(record) }
+        if (!existing) meta.projectChoice = earlierChoice(record.id)
         const values = {
           userId: existing?.userId ?? null,
           token: existing?.token ?? null,
@@ -252,6 +265,7 @@ export async function openRegistryStore(dbPath: string): Promise<RegistryStore> 
         title: pulse.title ?? current.title,
         summary: pulse.summary === undefined ? current.summary : pulse.summary,
         agent: pulse.agent === undefined ? current.agent : pulse.agent,
+        project: pulse.project === undefined ? current.project : pulse.project,
         pendingCount: pulse.pendingCount ?? current.pendingCount,
         executionActive: pulse.executionActive ?? current.executionActive,
         executionStep: pulse.executionStep === undefined ? current.executionStep : pulse.executionStep,
@@ -283,6 +297,7 @@ export async function openRegistryStore(dbPath: string): Promise<RegistryStore> 
       db.transaction((tx) => {
         const existing = tx.select().from(plans).where(eq(plans.id, session.id)).get()
         const meta = sessionMeta(existing ? readMeta(existing.meta) : readMeta(null), session)
+        if (!existing) meta.projectChoice = earlierChoice(session.id)
         const values = {
           userId: existing?.userId ?? null,
           token: session.token,
@@ -388,6 +403,7 @@ export async function openRegistryStore(dbPath: string): Promise<RegistryStore> 
       const planRow = db.select({ meta: plans.meta }).from(plans).where(eq(plans.id, record.id)).get()
       const deletedAt = (existing ? readMeta(existing.meta).deletedAt : null) ?? (planRow ? readMeta(planRow.meta).deletedAt : null)
       values.meta.deletedAt = deletedAt
+      values.meta.projectChoice = (planRow ? readMeta(planRow.meta).projectChoice : null) ?? (existing ? readMeta(existing.meta).projectChoice : null)
       if (existing) db.update(planRuns).set(values).where(eq(planRuns.runId, runId)).run()
       else db.insert(planRuns).values({ runId, ...values }).run()
     },
@@ -423,6 +439,28 @@ export async function openRegistryStore(dbPath: string): Promise<RegistryStore> 
         // Already deleted counts as done.
         return Boolean(tx.select({ runId: planRuns.runId }).from(planRuns).where(eq(planRuns.id, id)).get())
       })
+    },
+    setProject(id, choice) {
+      return db.transaction((tx) => {
+        const planRows = tx
+          .update(plans)
+          .set({ meta: sql`json_set(${plans.meta}, '$.projectChoice', ${choice})` })
+          .where(eq(plans.id, id))
+          .returning({ id: plans.id })
+          .all()
+        const runRows = tx
+          .update(planRuns)
+          .set({ meta: sql`json_set(${planRuns.meta}, '$.projectChoice', ${choice})` })
+          .where(eq(planRuns.id, id))
+          .returning({ runId: planRuns.runId })
+          .all()
+        return planRows.length > 0 || runRows.length > 0
+      })
+    },
+    projectChoices() {
+      const choice = sql<string | null>`json_extract(${plans.meta}, '$.projectChoice')`
+      const rows = db.select({ id: plans.id, choice }).from(plans).where(sql`${choice} IS NOT NULL`).all()
+      return new Map(rows.map((row) => [row.id, String(row.choice)]))
     },
     restore(id) {
       db.update(plans)

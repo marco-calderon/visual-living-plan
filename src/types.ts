@@ -91,6 +91,8 @@ export type PlanDocument = {
   title: string
   summary?: string
   agent?: string
+  /** The project the plan says it belongs to. */
+  project?: string
   mode?: 'watch' | 'review'
   sourcePath?: string
   source: string

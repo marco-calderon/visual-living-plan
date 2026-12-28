@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { checkRowClicks, checkRowMotion, checkUpdateMidway, chevron, expanded, rowPart, rowsStill, type RowPlans } from '../test/planRowChecks.ts'
+import { checkGroupSwitch, checkMove, checkSections, projectPlans, type ProjectHost } from '../test/projectGroupChecks.ts'
 import { startHostedServer, type HostedServer } from './fixtures/hostedServer'
 
 const HOUR = 3_600_000
@@ -51,8 +52,9 @@ test.afterAll(async () => {
 })
 
 /** A signed-in dashboard whose plan list is answered here. */
-async function open(page: Page, size: { name: string; width: number; height: number }): Promise<{ rows: Row[]; reads: () => number }> {
-  const rows = plans()
+async function open(page: Page, size: { name: string; width: number; height: number }, rows: Row[] = plans(), ready = 'library'): Promise<ProjectHost & { rows: Row[]; reads: () => number }> {
+  const moves: ProjectHost['moves'] = []
+  let failing = false
   let reads = 0
   await page.setViewportSize(size)
   const response = await page.context().request.post(`${server.url}/api/auth/sign-up/email`, {
@@ -66,11 +68,19 @@ async function open(page: Page, size: { name: string; width: number; height: num
     const summary = { period: 'day', label: 'Today', from: now - HOUR, to: now, plans: 4, started: 1, running: 3, active: 1, questions: 2, durationMs: HOUR }
     return route.fulfill({ json: { summary, plans: rows } })
   })
+  await page.route('**/api/account/plans/*/project', (route) => {
+    if (failing) return route.fulfill({ status: 500, body: 'Broken' })
+    const { project } = route.request().postDataJSON() as { project: string | null }
+    const id = new URL(route.request().url()).pathname.split('/').at(-2) ?? ''
+    moves.push({ id, project })
+    Object.assign(rows.find((entry) => entry.id === id) ?? {}, { project })
+    return route.fulfill({ json: { ok: true, project } })
+  })
   await page.goto(`${server.url}/dashboard`)
-  await chevron(page, 'library').waitFor()
+  await chevron(page, ready).waitFor()
   // The page answers clicks once React has it, and its first rows have risen in.
   await expect(page.locator('.dash-list')).toHaveAttribute('data-shift', 'quiet')
-  return { rows, reads: () => reads }
+  return { page, moves, failing: (on) => (failing = on), rows, reads: () => reads }
 }
 
 const rowPlans = (): RowPlans => ({
@@ -131,4 +141,14 @@ for (const size of SIZES) {
     await rowsStill(page)
     expect(await expanded(page, 'bike')).toBe(false)
   })
+
+  for (const [what, check] of [
+    ['plans are grouped by project, and collapsed sections stay collapsed', checkSections],
+    ['the Group by project switch gives the flat list back', checkGroupSwitch],
+    ['a plan moves to another project', checkMove],
+  ] as const) {
+    test(`${size.name}: ${what}`, async ({ page }) => {
+      await check(await open(page, size, projectPlans(row), 'recipe'))
+    })
+  }
 }

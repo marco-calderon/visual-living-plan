@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process'
+import { basename, dirname, resolve } from 'node:path'
 import type { GitSnapshot } from './processRecord'
 import { emptyGitSnapshot } from './processRecord'
 
@@ -23,7 +24,7 @@ export function formatGitSummary(snapshot: GitSnapshot): string {
  */
 export function parseGitPorcelain(
   porcelain: string,
-  options: { root: string; commit: string | null },
+  options: { root: string; commit: string | null; repo?: string | null },
 ): GitSnapshot {
   const lines = porcelain.split('\n').filter((line) => line.length > 0)
   const branchLine = lines.find((line) => line.startsWith('## ')) ?? ''
@@ -41,6 +42,7 @@ export function parseGitPorcelain(
   const snapshot: GitSnapshot = {
     isRepo: true,
     root: options.root,
+    repo: options.repo ?? null,
     branch,
     commit: options.commit,
     dirty: changed.length > 0,
@@ -75,6 +77,16 @@ function runGit(cwd: string, args: string[]): { ok: boolean; stdout: string; mis
   }
 }
 
+/**
+ * A repository's name: the last part of its remote address, else the folder that holds `.git`. A
+ * linked worktree shares that folder, so it gets the repository's name and not its own.
+ */
+export function repositoryName(remote: string, commonDir: string, root: string): string {
+  const named = remote.trim().replace(/[\\/]+$/, '').replace(/\.git$/, '').split(/[\\/:]/).pop()
+  if (named) return named
+  return basename(basename(commonDir) === '.git' ? dirname(commonDir) : root)
+}
+
 /** Git status for the directory a plan is linked to. Never throws. */
 export function readGitSnapshot(directory: string): GitSnapshot {
   const top = runGit(directory, ['rev-parse', '--show-toplevel'])
@@ -85,8 +97,11 @@ export function readGitSnapshot(directory: string): GitSnapshot {
   const status = runGit(root, ['status', '--porcelain=v1', '-b', '--untracked-files=normal'])
   if (!status.ok) return emptyGitSnapshot('not a git repository')
   const commit = runGit(root, ['rev-parse', '--short', 'HEAD'])
+  const remote = runGit(root, ['remote', 'get-url', 'origin'])
+  const common = runGit(root, ['rev-parse', '--git-common-dir'])
   return parseGitPorcelain(status.stdout, {
     root,
     commit: commit.ok ? commit.stdout.trim() || null : null,
+    repo: repositoryName(remote.ok ? remote.stdout : '', common.ok ? resolve(root, common.stdout.trim()) : '', root),
   })
 }

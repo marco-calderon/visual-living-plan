@@ -172,7 +172,7 @@ Document blocks show data in the prose with their own look: `<FileTree>` and `<F
 
 `Box`, `HStack`, `VStack`, `Stack`, `Row`, and `ResponsiveStack` arrange children. `<Chip>` and `<Pill>` are short labels (`tone` is `success`, `warning`, `danger`, or `neutral`). `<Mermaid>`, `<BarChart>`, and `<LineChart>` draw figures. A mermaid fence does the same as `<Mermaid>`. `<DataTable>` pages at 100 rows. `search` and `sort` on a column are off until set. One `filter` column gets a state select. Cells can hold chips, pills, lists, checkboxes, and other plan components.
 
-Frontmatter fields the parser reads: `title`, `summary`, `agent`, `mode` (`watch` or `review`). A leading `#` heading is the title when frontmatter has none.
+Frontmatter fields the parser reads: `title`, `summary`, `project`, `agent`, `mode` (`watch` or `review`). `project` is the repository or product name: the dashboards group plans by it. A leading `#` heading is the title when frontmatter has none.
 
 Full component shapes and the JSON each interaction returns are in [`skills/live-plan/primitives.md`](../skills/live-plan/primitives.md). An authored file is [`examples/rate-limit.plan.md`](../examples/rate-limit.plan.md). An execution graph is [`examples/execution-graph.json`](../examples/execution-graph.json).
 

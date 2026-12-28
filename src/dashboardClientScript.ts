@@ -7,18 +7,23 @@ import {
   emptyPlansText,
   formatDuration,
   formatWhen,
+  groupPlans,
   listPlans,
   outcomeLabel,
   phasesText,
   planPlace,
   planSummary,
+  plansText,
+  projectNames,
   questionsText,
   rangeText,
+  readGrouping,
   ringFraction,
+  saveGrouping,
   summaryFacts,
   usedAgo,
 } from './dashboardFormat'
-import { DASHBOARD_ICONS, keepDismissOffRows, phaseBar, placePopover, progressRing, rowClicks, ROWS_SHOWN, rowsStill } from './dashboardRows'
+import { DASHBOARD_ICONS, GROUP_ROWS_SHOWN, keepDismissOffRows, phaseBar, placePopover, progressRing, rowClicks, ROWS_SHOWN, rowsStill } from './dashboardRows'
 import { rowSkeletonHtml, searchSkeletonHtml } from './dashboardLoading'
 import {
   highlightParts,
@@ -58,6 +63,11 @@ export function dashboardClientScript(apiPath: string): string {
       const emptyPlansText = (${emptyPlansText.toString()});
       const formatDuration = (${formatDuration.toString()});
       const formatWhen = (${formatWhen.toString()});
+      const groupPlans = (${groupPlans.toString()});
+      const plansText = (${plansText.toString()});
+      const projectNames = (${projectNames.toString()});
+      const readGrouping = (${readGrouping.toString()});
+      const saveGrouping = (${saveGrouping.toString()});
       const listPlans = (${listPlans.toString()});
       const outcomeLabel = (${outcomeLabel.toString()});
       const phasesText = (${phasesText.toString()});
@@ -76,9 +86,12 @@ export function dashboardClientScript(apiPath: string): string {
       const rowClick = (${rowClicks.toString()})();
       const chevron = ${JSON.stringify(DASHBOARD_ICONS.chevron)};
       const openIcon = ${JSON.stringify(DASHBOARD_ICONS.open)};
+      const moveIcon = ${JSON.stringify(DASHBOARD_ICONS.move)};
+      const checkIcon = ${JSON.stringify(DASHBOARD_ICONS.check)};
       const removeIcon = ${JSON.stringify(DASHBOARD_ICONS.remove)};
       const tabFilters = ${JSON.stringify(DASHBOARD_TABS.map((tab) => tab.id))};
       const rowsShown = ${JSON.stringify(ROWS_SHOWN)};
+      const groupRowsShown = ${JSON.stringify(GROUP_ROWS_SHOWN)};
       const rowSkeleton = ${JSON.stringify(rowSkeletonHtml())};
       const periodPhrase = { day: 'today', week: 'this week', month: 'this month' };
       let period = 'day';
@@ -88,6 +101,11 @@ export function dashboardClientScript(apiPath: string): string {
       // The one open row, by plan id, and whether "Show more" was pressed.
       let openPlan = null;
       let showAll = false;
+      // The project sections: on or off, the collapsed ones, and the ones "Show more" was pressed in.
+      const groupProjects = document.getElementById('group-projects');
+      let grouping = readGrouping();
+      let fullGroups = new Set();
+      groupProjects.checked = grouping.on;
       // True once real rows replaced the skeleton. Until then a failed read shows Try again.
       let painted = false;
       // A read that answered and has not been painted yet. Its paint ends the loading state.
@@ -228,6 +246,11 @@ export function dashboardClientScript(apiPath: string): string {
           node.append(link);
         }
         if (record.id) {
+          const move = iconAction('button', 'plan-btn plan-btn-secondary', 'Move to project', moveIcon);
+          move.type = 'button';
+          move.dataset.focus = 'move';
+          move.addEventListener('click', () => askMove(record));
+          node.append(move);
           const remove = iconAction('button', 'dash-delete', 'Delete', removeIcon);
           remove.type = 'button';
           remove.dataset.focus = 'delete';
@@ -251,6 +274,57 @@ export function dashboardClientScript(apiPath: string): string {
         row.append(rowHead(record, open, fold.id), fold);
         row.addEventListener('click', (event) => rowClick(event, row, () => toggleRow(record.id)));
         return row;
+      }
+
+      // A project's section head. Collapsed, it still says how many questions wait inside.
+      function renderGroup(group, open) {
+        const head = text('li', 'dash-group');
+        head.dataset.plan = 'group:' + group.key;
+        const toggle = text('button', 'dash-group-toggle');
+        toggle.type = 'button';
+        toggle.dataset.focus = 'group';
+        toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        const count = text('span', 'dash-group-count', String(group.plans.length));
+        count.setAttribute('aria-hidden', 'true');
+        toggle.append(text('span', 'dash-group-name', group.name), count, text('span', 'dash-sr', plansText(group.plans.length)));
+        if (!open && group.questions > 0) toggle.append(text('span', 'dash-ask', questionsText(group.questions)));
+        toggle.append(icon('dash-group-chevron', chevron));
+        toggle.addEventListener('click', (event) => {
+          if (!event.defaultPrevented) toggleGroup(group.key);
+        });
+        const heading = document.createElement('h2');
+        heading.append(toggle);
+        head.append(heading);
+        return head;
+      }
+
+      async function toggleGroup(key) {
+        await rowsStill(rows);
+        const closed = grouping.closed.includes(key);
+        grouping = { ...grouping, closed: closed ? grouping.closed.filter((other) => other !== key) : [...grouping.closed, key] };
+        saveGrouping(grouping);
+        if (latest) drawRows(latest);
+      }
+
+      // The "Show more" of one section. Its plans with a question already show.
+      function renderGroupMore(group, hidden) {
+        const item = text('li', 'dash-group-more');
+        item.dataset.plan = 'more:' + group.key;
+        const button = text('button', 'plan-btn plan-btn-secondary', 'Show ' + hidden + ' more');
+        button.type = 'button';
+        button.dataset.focus = 'more';
+        button.setAttribute('aria-label', 'Show ' + hidden + ' more in ' + group.name);
+        button.addEventListener('click', async () => {
+          await rowsStill(rows);
+          const last = item.previousElementSibling;
+          fullGroups.add(group.key);
+          if (latest) drawRows(latest);
+          // The button is gone. Continue from the first row it added.
+          const next = last && last.nextElementSibling;
+          if (next) next.querySelector('.dash-row-head a, .dash-row-head button').focus({ preventScroll: true });
+        });
+        item.append(button);
+        return item;
       }
 
       function rowBody(record) {
@@ -304,7 +378,7 @@ export function dashboardClientScript(apiPath: string): string {
       // Replace only the rows that changed, and put focus back where it was.
       function setRows(next, animated) {
         const held = document.activeElement;
-        const heldRow = held && held.closest ? held.closest('.dash-row') : null;
+        const heldRow = held && held.closest ? held.closest('.dash-rows > li') : null;
         const before = Array.from(rows.children);
         const kept = new Map(before.map((node) => [node.dataset.plan, node]));
         const nodes = next.map((node) => {
@@ -383,6 +457,79 @@ export function dashboardClientScript(apiPath: string): string {
         return true;
       }
 
+      // Move to project: a tap on a project moves the plan at once, or a new name is typed.
+      const moveDialog = document.getElementById('move-dialog');
+      const movePlan = document.getElementById('move-dialog-plan');
+      const moveList = document.getElementById('move-dialog-list');
+      const moveForm = document.getElementById('move-dialog-form');
+      const moveName = document.getElementById('move-dialog-name');
+      const moveError = document.getElementById('move-dialog-error');
+      let movingPlan = null;
+      let moveBusy = false;
+
+      function askMove(shown) {
+        // A row that looks the same keeps its buttons, so read the plan as it is now.
+        const record = (latest && latest.plans.find((plan) => plan.id === shown.id)) || shown;
+        movingPlan = record;
+        movePlan.textContent = record.title || 'Untitled plan';
+        moveName.value = '';
+        moveError.hidden = true;
+        const current = (record.project || '').toLowerCase();
+        moveList.replaceChildren(
+          ...[...projectNames((latest && latest.plans) || []), ''].map((name) => {
+            const choice = text('button', '', name || 'No project');
+            choice.type = 'button';
+            if (name.toLowerCase() === current) {
+              choice.setAttribute('aria-current', 'true');
+              choice.append(icon('', checkIcon));
+            }
+            choice.addEventListener('click', () => sendMove(name));
+            return choice;
+          }),
+        );
+        moveDialog.showModal();
+      }
+
+      async function sendMove(name) {
+        if (!movingPlan || moveBusy) return;
+        moveBusy = true;
+        moveError.hidden = true;
+        const id = movingPlan.id;
+        try {
+          const response = await fetch('/api/dashboard/plans/' + encodeURIComponent(id) + '/project', {
+            method: 'PUT',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ project: name || null }),
+          });
+          if (!response.ok) throw new Error('Request failed');
+          const project = (await response.json()).project;
+          // Show where it went, also when that section was collapsed or cut short.
+          const key = (project || '').toLowerCase();
+          grouping = { ...grouping, closed: grouping.closed.filter((other) => other !== key) };
+          fullGroups.add(key);
+          saveGrouping(grouping);
+          await rowsStill(rows);
+          moveDialog.close();
+          if (latest) paint({ ...latest, plans: latest.plans.map((plan) => (plan.id === id ? { ...plan, project } : plan)) });
+          refresh();
+        } catch (error) {
+          moveError.hidden = false;
+        } finally {
+          moveBusy = false;
+        }
+      }
+
+      moveForm.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const name = moveName.value.trim();
+        if (name) sendMove(name);
+        else moveName.focus();
+      });
+      document.getElementById('move-dialog-cancel').addEventListener('click', () => moveDialog.close());
+      moveDialog.addEventListener('click', (event) => {
+        if (event.target === moveDialog) moveDialog.close();
+      });
+
       function motionOff() {
         return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       }
@@ -435,7 +582,9 @@ export function dashboardClientScript(apiPath: string): string {
           button.querySelector('span').textContent = String(listPlans(plans, button.dataset.filter, reader).length);
         }
         const matching = listPlans(plans, filter, reader);
-        const limit = showAll ? matching.length : Math.max(rowsShown, listPlans(matching, 'waiting', reader).length);
+        // Without a project on any plan there is nothing to group.
+        const grouped = grouping.on && plans.some((plan) => plan.project);
+        const limit = grouped || showAll ? matching.length : Math.max(rowsShown, listPlans(matching, 'waiting', reader).length);
         const hidden = Math.max(0, matching.length - limit);
         more.hidden = hidden === 0;
         more.textContent = 'Show ' + hidden + ' more';
@@ -447,13 +596,26 @@ export function dashboardClientScript(apiPath: string): string {
           return;
         }
         showEmpty([]);
-        const next = matching.slice(0, limit).map(renderRow);
+        listHead.hidden = grouped;
+        if (grouped) rows.dataset.grouped = '';
+        else delete rows.dataset.grouped;
+        const next = grouped ? groupPlans(matching, reader).flatMap(groupItems) : matching.slice(0, limit).map(renderRow);
         setRows(next, reveal || fade);
         // Added last, so the next poll does not take the class for a change and draw every row again.
         next.forEach((row, index) => {
           if (reveal || fade) row.classList.add('enter');
           if (reveal) row.style.animationDelay = Math.min(index, 8) * 30 + 'ms';
         });
+      }
+
+      function groupItems(group) {
+        const open = !grouping.closed.includes(group.key);
+        const head = renderGroup(group, open);
+        if (!open) return [head];
+        // Rows with a question come first in a section, so the count of them is a safe limit.
+        const limit = fullGroups.has(group.key) ? group.plans.length : Math.max(groupRowsShown, group.waiting);
+        const hidden = Math.max(0, group.plans.length - limit);
+        return [head, ...group.plans.slice(0, limit).map(renderRow), ...(hidden > 0 ? [renderGroupMore(group, hidden)] : [])];
       }
 
       // Nothing slides and nothing fades out first: the new rows replace the old ones in the same
@@ -572,12 +734,20 @@ export function dashboardClientScript(apiPath: string): string {
         if (next === filter) return;
         filter = next;
         showAll = false;
+        fullGroups = new Set();
         motion = 'filter';
         syncPressed();
         if (latest) paint(latest);
       }
       for (const button of tabButtons) button.addEventListener('click', () => chooseFilter(button.dataset.filter));
       for (const choice of statusChoices) choice.addEventListener('change', () => chooseFilter(choice.value));
+      groupProjects.addEventListener('change', async () => {
+        await rowsStill(rows);
+        grouping = { ...grouping, on: groupProjects.checked };
+        saveGrouping(grouping);
+        motion = 'filter';
+        if (latest) paint(latest);
+      });
       more.addEventListener('click', async () => {
         await rowsStill(rows);
         showAll = true;
@@ -690,6 +860,8 @@ export function dashboardClientScript(apiPath: string): string {
             heading.append(label);
           }
           card.append(heading);
+          const projectMatched = Array.isArray(plan.projectMatched) ? plan.projectMatched : [];
+          if (plan.project) card.append(markedNode('span', 'dash-search-project', plan.project, projectMatched));
           if (plan.versions.length === 0 && matched.length > 0) card.append(text('span', 'dash-search-title-match', 'Title match'));
           for (const version of plan.versions) {
             const block = text('section', 'dash-search-version');

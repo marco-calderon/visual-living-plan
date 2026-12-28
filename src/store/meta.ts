@@ -1,4 +1,5 @@
 import type { IdempotencyRecord } from '../offlineSync'
+import { planProject } from '../planProject'
 import {
   emptyGitSnapshot,
   type CompletionState,
@@ -13,6 +14,10 @@ export type PlanMeta = {
   pid: number | null
   summary: string | null
   agent: string | null
+  /** The project the plan had when it was last saved. */
+  project: string | null
+  /** The project the person moved the plan to. Empty is "No project"; null is no choice. */
+  projectChoice: string | null
   storedPath: string | null
   directory: string
   cwd: string
@@ -61,6 +66,8 @@ export function emptyMeta(patch: Partial<PlanMeta> = {}): PlanMeta {
     pid: null,
     summary: null,
     agent: null,
+    project: null,
+    projectChoice: null,
     storedPath: null,
     directory: '',
     cwd: '',
@@ -102,6 +109,7 @@ export function metaFromProcess(record: ProcessRecord): PlanMeta {
     pid: record.pid,
     summary: record.summary,
     agent: record.agent,
+    project: record.project ?? null,
     directory: record.directory,
     cwd: record.cwd,
     url: record.url,
@@ -121,6 +129,7 @@ export function metaFromRecord(record: PlanRecord): PlanMeta {
     pid: record.pid,
     summary: record.summary,
     agent: record.agent,
+    project: record.project ?? null,
     storedPath: record.storedPath,
     directory: record.directory,
     cwd: record.cwd,
@@ -147,6 +156,7 @@ export function metaFromRecord(record: PlanRecord): PlanMeta {
 export function keepProgress(current: PlanMeta, incoming: PlanMeta): PlanMeta {
   return {
     ...incoming,
+    projectChoice: current.projectChoice,
     storedPath: current.storedPath,
     durationMs: current.durationMs,
     phaseTotal: current.phaseTotal,
@@ -190,5 +200,12 @@ export function readMeta(value: unknown): PlanMeta {
   if (!Array.isArray(meta.syncMutations)) meta.syncMutations = []
   if (typeof meta.themeUpdatedAt !== 'number' || !Number.isFinite(meta.themeUpdatedAt)) meta.themeUpdatedAt = 0
   if (typeof meta.deletedAt !== 'number' || !Number.isFinite(meta.deletedAt)) meta.deletedAt = null
+  if (typeof meta.projectChoice !== 'string') meta.projectChoice = null
   return meta
+}
+
+/** The project a stored plan or run is listed under. Rows saved before 2.51 only know their Git folder. */
+export function metaProject(meta: PlanMeta): string | null {
+  const folder = meta.git.isRepo ? (meta.git.root ?? '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() : null
+  return planProject({ choice: meta.projectChoice, source: meta.project, repo: meta.git.repo ?? folder })
 }

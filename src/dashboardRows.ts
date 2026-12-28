@@ -10,10 +10,13 @@ import type { PlanActivity } from './dashboard'
 /** Rows the list shows before "Show more". Every plan with a question shows whatever the number. */
 export const ROWS_SHOWN = 12
 
+/** The same for each project's section. */
+export const GROUP_ROWS_SHOWN = 5
+
 const svg = (body: string) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`
 
-/** The local page's icons. The hosted page draws the same Lucide ones: `chart-no-axes-column`, `refresh-ccw`, `list-filter`, `chevron-down`, `arrow-up-right`, and `trash-2`. */
+/** The local page's icons. The hosted page draws the same Lucide ones: `chart-no-axes-column`, `refresh-ccw`, `list-filter`, `chevron-down`, `arrow-up-right`, `folder-input`, `check`, and `trash-2`. */
 export const DASHBOARD_ICONS = {
   activity: svg('<path d="M5 21v-6"/><path d="M12 21V3"/><path d="M19 21V9"/>'),
   refresh: svg(
@@ -22,6 +25,10 @@ export const DASHBOARD_ICONS = {
   options: svg('<path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/>'),
   chevron: svg('<path d="m6 9 6 6 6-6"/>'),
   open: svg('<path d="M7 7h10v10"/><path d="M7 17 17 7"/>'),
+  move: svg(
+    '<path d="M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1"/><path d="M2 13h10"/><path d="m9 16 3-3-3-3"/>',
+  ),
+  check: svg('<path d="M20 6 9 17l-5-5"/>'),
   remove: svg(
     '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
   ),
@@ -104,7 +111,7 @@ export function keepDismissOffRows(): () => void {
     // A click from the keyboard has no press before it, and a detail of 0.
     if (!dismissing || event.detail === 0) return
     dismissing = false
-    if (!(event.target instanceof Element) || !event.target.closest('.dash-row')) return
+    if (!(event.target instanceof Element) || !event.target.closest('.dash-row, .dash-group')) return
     if (!event.target.closest('.dash-delete, [aria-haspopup]')) event.preventDefault()
   }
   document.addEventListener('pointerdown', onPress, true)
@@ -390,6 +397,88 @@ export function dashboardRowsCss(): string {
       font-weight: 600;
     }
     .dash-rows { margin: 0; padding: 0; list-style: none; }
+    /* A project's section: its head and its rows are items of the same list. The whole head collapses it. */
+    .dash-group { border-bottom: 1px solid var(--line); }
+    .dash-row + .dash-group, .dash-group + .dash-group, .dash-group-more + .dash-group { padding-top: 20px; }
+    .dash-group h2 { margin: 0; font: inherit; }
+    .dash-group-toggle {
+      display: flex;
+      align-items: center;
+      gap: var(--space-xs);
+      width: 100%;
+      min-height: 45px;
+      padding: 0;
+      border: 0;
+      border-radius: 4px;
+      background: transparent;
+      color: var(--ink);
+      font: inherit;
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 23px;
+      text-align: left;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .dash-group-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .dash-group-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .dash-group-count { flex: none; color: var(--muted); font-size: 14px; font-weight: 400; font-variant-numeric: tabular-nums; }
+    .dash-group-toggle .dash-ask { flex: none; margin-left: auto; }
+    .dash-group-chevron { display: block; flex: none; width: 18px; height: 18px; margin-left: auto; transition: transform 200ms var(--ease-out); }
+    .dash-ask + .dash-group-chevron { margin-left: 7px; }
+    .dash-group-chevron svg { display: block; width: 18px; height: 18px; }
+    .dash-group-toggle[aria-expanded="true"] .dash-group-chevron { transform: rotate(180deg); }
+    .dash-group-more .plan-btn { width: 100%; height: 44px; margin-top: var(--space-xs); }
+    /* The list's own first line is the first section's, not a second hairline over it. */
+    .dash-rows[data-grouped] { border-top: 0; }
+
+    /* Move to project. */
+    dialog.dash-move {
+      box-sizing: border-box;
+      width: min(24rem, calc(100vw - 32px));
+      max-height: calc(100dvh - 32px);
+      margin: auto;
+      padding: var(--space-xl);
+      overflow-y: auto;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: var(--canvas);
+      color: var(--ink);
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.18);
+    }
+    dialog.dash-move::backdrop { background: rgba(0, 0, 0, 0.45); }
+    .dash-move h2 { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.4; }
+    .dash-move-plan { margin: 4px 0 var(--space-sm); color: var(--muted); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+    .dash-move-list { max-height: 264px; margin: 0 -10px; padding: 2px; overflow-y: auto; }
+    .dash-move-list button {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-xs);
+      width: 100%;
+      min-height: 44px;
+      padding: 8px 10px;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--ink);
+      font: inherit;
+      font-size: 15px;
+      text-align: left;
+      overflow-wrap: anywhere;
+      cursor: pointer;
+    }
+    .dash-move-list button:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+    .dash-move-list button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+    .dash-move-list button svg { flex: none; width: 18px; height: 18px; }
+    .dash-move form { margin: var(--space-sm) 0 0; padding-top: var(--space-md); border-top: 1px solid var(--line); }
+    .dash-move label { display: block; margin-bottom: var(--space-xs); font-size: 14px; font-weight: 500; }
+    /* Under 16px, iOS zooms the page when the field takes focus. */
+    .dash-move input { box-sizing: border-box; width: 100%; height: 44px; padding: 0 12px; border: 1px solid var(--hairline-strong); border-radius: 8px; background: var(--canvas); color: var(--ink); font: inherit; font-size: 16px; }
+    .dash-move input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+    .dash-move-error { margin: var(--space-sm) 0 0; color: var(--dash-delete); font-size: 14px; }
+    .dash-move-actions { display: flex; justify-content: flex-end; gap: var(--space-xs); margin-top: var(--space-md); }
+    .dash-move-actions .plan-btn { height: 44px; }
     .dash-row { border-bottom: 1px solid var(--line); cursor: pointer; -webkit-tap-highlight-color: transparent; }
     .dash-row-head {
       box-sizing: border-box;
@@ -531,7 +620,7 @@ export function dashboardRowsCss(): string {
       .titlebar .chrome-tools { gap: var(--space-xxs); }
       .dash-bar { gap: var(--space-xs); margin-bottom: var(--space-sm); }
       .dash-list-head { display: none; }
-      .dash-rows { border-top: 1px solid var(--line); }
+      .dash-rows:not([data-grouped]) { border-top: 1px solid var(--line); }
       .dash-row-head { grid-template-columns: 22px minmax(0, 1fr) auto 33px; gap: 0 12px; }
       /* The open row counts its questions itself, so the title takes the pill's place. */
       .dash-row[data-open][data-asking] .dash-row-head { grid-template-columns: 22px minmax(0, 1fr) 33px; }
@@ -544,7 +633,7 @@ export function dashboardRowsCss(): string {
       .dash-running-word { display: none; }
     }
     @media (prefers-reduced-motion: reduce) {
-      .dash-chevron svg, .dash-row-name, .dash-row-fold, .dash-row-clip { transition: none; }
+      .dash-chevron svg, .dash-group-chevron, .dash-row-name, .dash-row-fold, .dash-row-clip { transition: none; }
       .dash-icon-btn[aria-busy="true"] svg { animation-duration: 1.6s; }
     }
   `

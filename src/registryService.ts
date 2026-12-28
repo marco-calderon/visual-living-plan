@@ -15,6 +15,7 @@ import { acceptClientLog, installServiceLogCapture, readLogs, recordLog, recordU
 import { bindElysia } from './httpServer'
 import { archivePlanFile, archivedPlanPath, isPathInside } from './planArchive'
 import { createPlanHost, type PlanHost } from './planHost'
+import { projectChoice, projectName } from './planProject'
 import { registerPlanRoutes } from './planRoutes'
 import { createMcpEndpoint, type McpEndpoint } from './mcp/endpoint'
 import { choosePlanOpen, rememberPageOpened } from './openedPages'
@@ -88,6 +89,7 @@ function parseGit(value: unknown): GitSnapshot {
   const snapshot: GitSnapshot = {
     isRepo: Boolean(git.isRepo),
     root: clip(git.root, 500),
+    repo: clip(git.repo, 200),
     branch: clip(git.branch, 200),
     commit: clip(git.commit, 80),
     dirty: Boolean(git.dirty),
@@ -130,6 +132,7 @@ function parseRegistration(body: unknown, now: number): (ProcessRecord & Partial
     title,
     summary: clip(raw.summary, 500),
     agent: clip(raw.agent, 200),
+    project: projectName(raw.project),
     mode,
     planPath,
     directory,
@@ -151,6 +154,7 @@ function parsePulse(body: unknown): {
   title?: string
   summary?: string | null
   agent?: string | null
+  project?: string | null
   pendingCount?: number
   executionActive?: boolean
   executionStep?: string | null
@@ -163,6 +167,7 @@ function parsePulse(body: unknown): {
   if (title) pulse.title = title
   if ('summary' in raw) pulse.summary = clip(raw.summary, 500)
   if ('agent' in raw) pulse.agent = clip(raw.agent, 200)
+  if ('project' in raw) pulse.project = projectName(raw.project)
   if ('pendingCount' in raw && Number.isFinite(Number(raw.pendingCount))) {
     pulse.pendingCount = Math.max(0, Math.round(Number(raw.pendingCount)))
   }
@@ -351,6 +356,7 @@ export async function startRegistryServer(options: {
           plans: records.map((record) => ({
             planId: record.id,
             title: record.title,
+            project: record.project,
             url: record.status === 'running' ? record.url || null : null,
             documents: documents.get(record.id) ?? [],
           })),
@@ -364,6 +370,19 @@ export async function startRegistryServer(options: {
         }
         return { ok: true }
       })
+      .put('/api/dashboard/plans/:id/project', async ({ params, request, set }) => {
+        const id = routeId(params.id)
+        const choice = projectChoice(await request.json().catch(() => null))
+        if (choice === undefined) {
+          set.status = 400
+          return { error: 'project must be a name or null' }
+        }
+        if (!id || !store.setProject(id, choice)) {
+          set.status = 404
+          return { error: 'Plan not found' }
+        }
+        return { ok: true, project: choice || null }
+      }, { parse: 'none' })
       .get('/api/plans', () => {
         store.prune({ staleMs })
         return { plans: dashboardPlans() }

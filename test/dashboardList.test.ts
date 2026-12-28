@@ -3,6 +3,7 @@ import { after, before, test } from 'node:test'
 import { chromium, type Browser, type Page } from 'playwright'
 import { renderDashboardPage } from '../src/dashboardPage.ts'
 import { checkRowClicks, checkRowMotion, checkUpdateMidway, rowsStill, type RowPlans } from './planRowChecks.ts'
+import { checkGroupSwitch, checkMove, checkSections, projectPlans, type ProjectHost } from './projectGroupChecks.ts'
 
 const HOUR = 3_600_000
 const DAY = 24 * HOUR
@@ -61,12 +62,14 @@ after(async () => {
   await browser?.close()
 })
 
-type Host = { page: Page; deleted: string[]; polls: () => number; errors: string[]; rows: Row[] }
+type Host = ProjectHost & { page: Page; deleted: string[]; polls: () => number; errors: string[]; rows: Row[] }
 
 /** The local dashboard with its API answered here. A deleted plan leaves the next answer. */
 async function open(size: { width: number; height: number }, rows: Row[] = plans()): Promise<Host> {
   const page = await browser.newPage({ viewport: size })
   const deleted: string[] = []
+  const moves: ProjectHost['moves'] = []
+  let failing = false
   const errors: string[] = []
   let polls = 0
   page.on('pageerror', (error) => errors.push(error.message))
@@ -86,11 +89,19 @@ async function open(size: { width: number; height: number }, rows: Row[] = plans
       deleted.push(url.pathname.split('/').pop() ?? '')
       return route.fulfill({ json: { ok: true } })
     }
+    if (route.request().method() === 'PUT' && url.pathname.endsWith('/project')) {
+      if (failing) return route.fulfill({ status: 500, json: { error: 'Broken' } })
+      const { project } = route.request().postDataJSON() as { project: string | null }
+      const id = url.pathname.split('/').at(-2) ?? ''
+      moves.push({ id, project })
+      Object.assign(rows.find((entry) => entry.id === id) ?? {}, { project })
+      return route.fulfill({ json: { ok: true, project } })
+    }
     return route.abort()
   })
   await page.goto('http://127.0.0.1:9477/dashboard')
   await page.waitForFunction(() => !document.querySelector('#plans')?.hasAttribute('aria-busy'))
-  return { page, deleted, polls: () => polls, errors, rows }
+  return { page, deleted, moves, failing: (on) => (failing = on), polls: () => polls, errors, rows }
 }
 
 const titles = (page: Page) => page.locator('.dash-row-title').allTextContents()
@@ -144,7 +155,7 @@ for (const size of WIDTHS) {
       for (const box of [openBox, deleteBox]) assert.ok(box.width >= 44 && box.height >= 44)
       // Icons only: the names are for screen readers and tooltips.
       assert.equal(await body.locator('.dash-row-actions').innerText(), '')
-      assert.equal(await body.locator('.dash-row-actions svg').count(), 2)
+      assert.equal(await body.locator('.dash-row-actions svg').count(), 3)
 
       // The keyboard opens another row, which closes the first and keeps focus.
       await toggle(page, 'podcast').focus()
@@ -272,6 +283,22 @@ for (const size of WIDTHS) {
       await page.close()
     }
   })
+
+  for (const [what, check] of [
+    ['plans are grouped by project, and collapsed sections stay collapsed', checkSections],
+    ['the Group by project switch gives the flat list back', checkGroupSwitch],
+    ['a plan moves to another project', checkMove],
+  ] as const) {
+    test(`${size.name}: ${what}`, { timeout: 60_000 }, async () => {
+      const host = await open(size, projectPlans(row))
+      try {
+        await check(host)
+        assert.deepEqual(host.errors, [])
+      } finally {
+        await host.page.close()
+      }
+    })
+  }
 
   test(`${size.name}: an account with no plans says what will show up`, async () => {
     const { page } = await open(size, [])

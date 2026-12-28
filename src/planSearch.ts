@@ -237,6 +237,8 @@ export function searchPlanDocuments(input: {
 export type DashboardSearchSource = {
   planId: string
   title: string
+  /** The project the plan is listed under. */
+  project?: string | null
   /** What the dashboard links for this plan, or null when it has no page to open. */
   url: string | null
   /** Page for a saved version, when the host has one. */
@@ -256,6 +258,9 @@ export type DashboardSearchPlan = {
   titleMatched?: string[]
   /** Fuzzy search only: `[start, end)` offsets in `title` to highlight. */
   titleRanges?: Array<[number, number]>
+  project?: string | null
+  /** Terms found in the project name. They list the plan the way title terms do. */
+  projectMatched?: string[]
   versions: DashboardSearchVersion[]
 }
 
@@ -286,7 +291,7 @@ export function dashboardSearchParams(url: URL): {
 }
 
 /**
- * Search every plan a dashboard lists, by title and by content. Only each plan's live document
+ * Search every plan a dashboard lists, by title, project, and content. Only each plan's live document
  * is read unless `version` is `all`. Plans with the most matched terms come first, then plans
  * whose title matched, then the closest matches, then the dashboard's order.
  */
@@ -312,8 +317,11 @@ export function searchPlans(input: {
     const title = live.title || plan.title
     const titleScores = input.terms.map((term) => matcher.score(title, term))
     const titleMatched = input.terms.filter((_, index) => (titleScores[index] ?? 0) > 0)
-    const titleListed =
-      titleMatched.length > 0 && (input.match === 'any' || titleMatched.length === input.terms.length)
+    const project = plan.project || null
+    const projectMatched = project ? input.terms.filter((term) => matcher.score(project, term) > 0) : []
+    // The title and the project name the whole plan, so both count for every hit in it.
+    const named = input.terms.filter((term) => titleMatched.includes(term) || projectMatched.includes(term))
+    const nameListed = named.length > 0 && (input.match === 'any' || named.length === input.terms.length)
     const documents = input.version === 'all' ? newest.slice(0, DASHBOARD_VERSIONS_PER_PLAN) : [live]
     const versions: DashboardSearchVersion[] = []
     for (const document of documents) {
@@ -324,7 +332,7 @@ export function searchPlans(input: {
       const isLive = document === live
       // An older version with the live text adds nothing.
       if (!isLive && document.source === live.source) continue
-      const result = searchPlanSource(document.source, input.terms, input.match, { matcher, covered: titleMatched })
+      const result = searchPlanSource(document.source, input.terms, input.match, { matcher, covered: named })
       if (result.hits.length === 0) continue
       let hits = result.hits
       if (hits.length > remaining) {
@@ -343,10 +351,9 @@ export function searchPlans(input: {
         url: isLive ? (plan.url ?? plan.versionUrl?.(document.seq) ?? null) : (plan.versionUrl?.(document.seq) ?? null),
       })
     }
-    if (versions.length === 0 && !titleListed) return
+    if (versions.length === 0 && !nameListed) return
     const all = versions.flatMap((version) => version.hits)
-    // A hit counts the terms the title holds too, since the title names the whole plan.
-    const coverage = (matched: string[]) => new Set([...matched, ...titleMatched]).size
+    const coverage = (matched: string[]) => new Set([...matched, ...named]).size
     const titleScore = titleMatched.length > 0 ? average(titleScores.filter((value) => value > 0)) : 0
     found.push({
       plan: {
@@ -356,9 +363,10 @@ export function searchPlans(input: {
         openUrl: plan.url ?? plan.versionUrl?.(live.seq) ?? null,
         titleMatched,
         ...(fuzzy && titleMatched.length > 0 ? { titleRanges: matcher.ranges(title, titleMatched) } : {}),
+        ...(project ? { project, projectMatched } : {}),
         versions,
       },
-      best: Math.max(titleListed ? titleMatched.length : 0, ...all.map((hit) => coverage(hit.matched))),
+      best: Math.max(nameListed ? named.length : 0, ...all.map((hit) => coverage(hit.matched))),
       titled: titleMatched.length,
       score: Math.max(titleScore, ...all.map((hit) => hit.score ?? 1)),
       hits: all.length,
