@@ -5,7 +5,6 @@ import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
-  AlertDialogContent,
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
@@ -58,26 +57,24 @@ function DeleteDialog({
 
   return (
     <AlertDialog open={open} onOpenChange={(next) => (pending ? undefined : onOpenChange(next))}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Delete this plan?</AlertDialogTitle>
-          <AlertDialogDescription>
-            “{title}” will be closed and its saved versions deleted, which frees their storage. The file on your machine stays,
-            and serving it again starts the plan fresh.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        {failed ? (
-          <p className="plan-alert-error" role="alert">
-            Could not delete the plan. Try again.
-          </p>
-        ) : null}
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-          <AlertDialogAction variant="tertiary" className="plan-btn-destructive" disabled={pending} onClick={() => void confirm()}>
-            {pending ? 'Deleting…' : 'Delete'}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
+      <AlertDialogHeader>
+        <AlertDialogTitle>Delete this plan?</AlertDialogTitle>
+        <AlertDialogDescription>
+          “{title}” will be closed and its saved versions deleted, which frees their storage. The file on your machine stays,
+          and serving it again starts the plan fresh.
+        </AlertDialogDescription>
+      </AlertDialogHeader>
+      {failed ? (
+        <p className="plan-alert-error" role="alert">
+          Could not delete the plan. Try again.
+        </p>
+      ) : null}
+      <AlertDialogFooter>
+        <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
+        <AlertDialogAction variant="tertiary" className="plan-btn-destructive" disabled={pending} onClick={() => void confirm()}>
+          {pending ? 'Deleting…' : 'Delete'}
+        </AlertDialogAction>
+      </AlertDialogFooter>
     </AlertDialog>
   )
 }

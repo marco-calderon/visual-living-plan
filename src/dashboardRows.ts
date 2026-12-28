@@ -602,6 +602,8 @@ export function dashboardRowsCss(): string {
         border-radius: 999px;
         background: color-mix(in srgb, var(--ink) 25%, transparent);
       }
+      /* This one is a grid, whose gap is already under the handle. */
+      dialog.plan-alert-content.dash-sheet::before { margin-bottom: -2px; }
     }
     .dash-move h2 { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.4; }
     .dash-move-plan { margin: 4px 0 var(--space-sm); color: var(--muted); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }

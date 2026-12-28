@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { chromium, type Browser, type Page } from 'playwright'
 import { renderDashboardPage } from '../src/dashboardPage.ts'
+import { checkDelete } from './deletePlanChecks.ts'
 import { checkRowClicks, checkRowMotion, checkUpdateMidway, rowsStill, type RowPlans } from './planRowChecks.ts'
 import { answerProjects, checkGroupSwitch, checkManageList, checkMove, checkSectionMenu, checkSections, checkSwipe, projectPlans, type ProjectHost } from './projectGroupChecks.ts'
 
@@ -238,7 +239,7 @@ for (const size of WIDTHS) {
     try {
       await toggle(page, 'library').click()
       await page.locator('.dash-delete').click()
-      const dialog = page.getByRole('dialog', { name: 'Delete this plan?' })
+      const dialog = page.getByRole('alertdialog', { name: 'Delete this plan?' })
       assert.match(await dialog.innerText(), /summer reading challenge/)
       await dialog.getByRole('button', { name: 'Cancel' }).click()
       assert.deepEqual(deleted, [])
@@ -246,6 +247,16 @@ for (const size of WIDTHS) {
       await dialog.getByRole('button', { name: 'Delete' }).click()
       await toggle(page, 'library').waitFor({ state: 'detached' })
       assert.deepEqual(deleted, ['library'])
+    } finally {
+      await page.close()
+    }
+  })
+
+  test(`${size.name}: the Delete question closes only when it may`, { timeout: 60_000 }, async () => {
+    const { page, rows, errors } = await open(size)
+    try {
+      await checkDelete(page, rows, 'bike')
+      assert.deepEqual(errors, [])
     } finally {
       await page.close()
     }

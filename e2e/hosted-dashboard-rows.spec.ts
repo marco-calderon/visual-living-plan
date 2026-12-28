@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
+import { checkDelete } from '../test/deletePlanChecks.ts'
 import { checkRowClicks, checkRowMotion, checkUpdateMidway, chevron, expanded, rowPart, rowsStill, type RowPlans } from '../test/planRowChecks.ts'
-import { answerProjects, checkGroupSwitch, checkManageList, checkMove, checkSectionMenu, checkSections, checkSwipe, projectPlans, type ProjectHost } from '../test/projectGroupChecks.ts'
+import { answerProjects, checkGroupSwitch, checkManageList, checkMove, checkSectionMenu, checkSections, checkShape, checkSwipe, dialogStill, projectPlans, swipeDown, type ProjectHost } from '../test/projectGroupChecks.ts'
 import { startHostedServer, type HostedServer } from './fixtures/hostedServer'
 
 const HOUR = 3_600_000
@@ -145,6 +146,91 @@ for (const size of SIZES) {
     await rowPart(page, 'bike', '.dash-ring').click()
     await rowsStill(page)
     expect(await expanded(page, 'bike')).toBe(false)
+  })
+
+  test(`${size.name}: the Delete question closes only when it may`, async ({ page }) => {
+    const { rows } = await open(page, size)
+    await checkDelete(page, rows, 'bike')
+  })
+
+  test(`${size.name}: Settings open, change section, and close`, async ({ page }) => {
+    await open(page, size)
+    const settings = page.getByRole('dialog', { name: 'Settings' })
+    const show = async () => {
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent('living-plan-open-settings', { detail: { section: 'agents' } })))
+      await settings.waitFor()
+      await dialogStill(page)
+    }
+    const closed = async () => {
+      await expect(settings).toBeHidden()
+      await expect(page).toHaveURL(`${server.url}/dashboard`)
+    }
+    await show()
+    await checkShape(page)
+    expect(await settings.evaluate((node) => node === document.activeElement)).toBe(true)
+    const top = await settings.evaluate((node) => node.getBoundingClientRect().top)
+    expect(top).toBeGreaterThan(40)
+    await settings.getByRole('button', { name: 'General' }).click()
+    await expect(page).toHaveURL(/settings=general/)
+    await settings.getByRole('button', { name: 'Close settings' }).click()
+    await closed()
+    await show()
+    await page.keyboard.press('Escape')
+    await closed()
+    await show()
+    await page.goBack()
+    await closed()
+    await show()
+    await page.mouse.click(5, 5)
+    await closed()
+    await page.goForward()
+    await settings.waitFor()
+    await dialogStill(page)
+    await page.goBack()
+    await closed()
+    // A link to a section opens it, and closing leaves the page.
+    await page.goto(`${server.url}/dashboard?settings=usage`)
+    await settings.getByRole('heading', { name: 'Usage' }).waitFor()
+    await dialogStill(page)
+    await page.keyboard.press('Escape')
+    await closed()
+    if (size.name === 'desktop') return
+
+    // A long section scrolls under the finger. At its top, and from the handle, a swipe down closes.
+    await show()
+    const pane = settings.locator('.settings-pane')
+    await settings.getByRole('heading', { name: 'Agents' }).first().waitFor()
+    await expect.poll(() => pane.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeGreaterThan(400)
+    await pane.evaluate((node) => (node.scrollTop = 400))
+    await swipeDown(page, 250, 300)
+    await dialogStill(page)
+    await expect(settings).toBeVisible()
+    expect(await pane.evaluate((node) => node.scrollTop)).toBeLessThan(400)
+    const last = await pane.evaluate((node) => {
+      node.scrollTop = node.scrollHeight
+      return node.lastElementChild!.getBoundingClientRect().bottom
+    })
+    expect(last).toBeLessThanOrEqual(size.height)
+    await swipeDown(page, 40)
+    await dialogStill(page)
+    await expect(settings).toBeVisible()
+    // It goes down once. It does not come up again while the page goes back.
+    await page.evaluate(() => {
+      const tops: number[] = []
+      const watch = () => {
+        const node = document.querySelector('.settings-dialog')
+        if (node) tops.push(node.getBoundingClientRect().top)
+        Object.assign(window, { __tops: tops })
+        requestAnimationFrame(watch)
+      }
+      watch()
+    })
+    await swipeDown(page, 400)
+    await closed()
+    const tops = await page.evaluate(() => (window as Window & { __tops?: number[] }).__tops ?? [])
+    const lowest = tops.findIndex((value) => value > 400)
+    expect(lowest).toBeGreaterThan(0)
+    expect(Math.min(...tops.slice(lowest))).toBeGreaterThan(400)
   })
 
   for (const [what, check] of [

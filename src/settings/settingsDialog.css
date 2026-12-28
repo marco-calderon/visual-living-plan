@@ -988,7 +988,72 @@
   }
 }
 
-/* Phone: a full-height sheet, the section list becomes a row of pills above the body. */
+/* Over every part of the page, the title bar included. */
+.settings-layer {
+  position: relative;
+  z-index: 1000;
+}
+
+/*
+ * Phone: the bottom drawer of client/ui/sheetDialog.css at its full height. The frame's own place,
+ * size, and motion are for the window, so they are put back to the drawer's here.
+ */
+.settings-dialog.sheet-drawer {
+  position: static;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100dvh;
+  translate: none;
+  padding: 0 0 calc(var(--drawer-keyboard-inset, 0px) + var(--bleed));
+  overflow: hidden;
+  border: solid var(--hairline);
+  border-width: 1px 0 0;
+  border-radius: 16px 16px 0 0;
+  background: var(--elevated);
+  box-shadow: none;
+  color: var(--charcoal);
+  font-family: var(--font-display);
+  transition: transform 400ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.settings-dialog.sheet-drawer[data-starting-style],
+.settings-dialog.sheet-drawer[data-ending-style] {
+  opacity: 1;
+  transform: translateY(calc(100% - var(--bleed) + 2px));
+}
+
+.settings-dialog.sheet-drawer[data-ending-style] {
+  transition-duration: calc(var(--drawer-swipe-strength, 1) * 300ms);
+}
+
+.settings-dialog.sheet-drawer[data-swiping] {
+  transition-duration: 0ms;
+}
+
+.settings-dialog.sheet-drawer .sheet-handle {
+  flex: none;
+  margin-bottom: 0;
+}
+
+.settings-dialog.sheet-drawer .sheet-content {
+  flex: 1;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+}
+
+.settings-dialog.sheet-drawer .settings-pane {
+  padding-bottom: calc(var(--space-xl) + env(safe-area-inset-bottom, 0px));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-dialog.sheet-drawer {
+    transition: none;
+  }
+}
+
+/* Phone: the section list becomes a row of pills above the body. */
 @media (max-width: 720px) {
   .settings-dialog-body {
     grid-template-columns: minmax(0, 1fr);

@@ -138,7 +138,8 @@ export function dashboardDocumentCss(): string {
     .plan-btn-destructive { background: #dc2626; border-color: #dc2626; color: #ffffff; }
     .plan-btn-destructive:hover:not(:disabled) { background: #b91c1c; border-color: #b91c1c; }
     .plan-btn:disabled { opacity: 0.6; cursor: progress; }
-    dialog.plan-alert-content {
+    /* The class alone, so the drawer of dialog.dash-sheet wins on a phone. */
+    .plan-alert-content {
       width: min(28rem, calc(100vw - 32px));
       margin: auto;
       padding: 24px;
@@ -252,7 +253,7 @@ export function dashboardMainHtml(): string {
         </div>
       </form>
     </dialog>
-    <dialog id="delete-dialog" class="plan-alert-content" aria-labelledby="delete-dialog-title" aria-describedby="delete-dialog-text">
+    <dialog id="delete-dialog" class="plan-alert-content dash-sheet" role="alertdialog" aria-labelledby="delete-dialog-title" aria-describedby="delete-dialog-text">
       <div class="plan-alert-header">
         <h2 class="plan-alert-title" id="delete-dialog-title">Delete this plan?</h2>
         <p class="plan-alert-description" id="delete-dialog-text">“<span id="delete-dialog-name"></span>” will be removed from the dashboard. Its file and history stay stored, and serving the plan again brings it back.</p>

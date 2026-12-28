@@ -17,7 +17,7 @@ A project is only a name on a plan ([ADR 0049](0049-plan-projects.md)). A person
 - **Removing a project deletes no plan.** Its plans go to "No project". A later plan with that name makes the project again, because an agent's plan must not disappear into "No project" without the person seeing it.
 - **Using an old name again ends its rename.** When the person moves a plan to a name they renamed away, that name is a project of its own from then on.
 - **Agents see the names.** `list_projects` gives all of them. `plan_format` adds up to 50, and `serve_plan` says once when a plan starts a new project, or names a renamed one.
-- **Project dialogs are bottom drawers up to 720px.** The hosted page uses Base UI's Drawer. The local dashboard has no React, so a native dialog gets the same shape from CSS and the swipe from `bottomSheet`.
+- **Project dialogs are bottom drawers up to 720px.** The hosted page uses Base UI's Drawer. The local dashboard has no React, so a native dialog gets the same shape from CSS and the swipe from `bottomSheet`. Since 2.53.0 (PLAN-17) this is the rule for every modal: Settings and the Delete question use the same two parts.
 
 ## Consequences
 

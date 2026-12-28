@@ -446,9 +446,8 @@ export function dashboardClientScript(apiPath: string): string {
       confirmDialog.addEventListener('cancel', (event) => {
         if (deleting) event.preventDefault();
       });
-      confirmDialog.addEventListener('click', (event) => {
-        if (event.target === confirmDialog && !deleting) confirmDialog.close();
-      });
+      closeOnPressOutside(confirmDialog, () => !deleting);
+      bottomSheet(confirmDialog, () => !deleting);
       confirmButton.addEventListener('click', async () => {
         if (!confirming || deleting) return;
         const record = confirming;

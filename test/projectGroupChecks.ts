@@ -48,21 +48,24 @@ const heads = (page: Page) => page.locator('.dash-group-name').allTextContents()
 const head = (page: Page, name: string) => page.locator('.dash-group-toggle', { hasText: name })
 const dialog = (page: Page) => page.getByRole('dialog', { name: 'Move to project' })
 
+/** The open dialog: native on the local dashboard, Base UI's on the hosted one. */
+const OPEN_DIALOG = 'dialog[open], .sheet-popup, .plan-alert-content:not(dialog), .settings-dialog'
+
 /** Waits until the dialog has stopped moving. */
-async function dialogStill(page: Page) {
-  await page.waitForFunction(() => {
-    const open = [...document.querySelectorAll<HTMLElement>('dialog[open], .sheet-popup')]
+export async function dialogStill(page: Page) {
+  await page.waitForFunction((selector) => {
+    const open = [...document.querySelectorAll<HTMLElement>(selector)]
     return open.length === 1 && !open[0]!.hasAttribute('data-starting-style') && open[0]!.getAnimations().length === 0
-  })
+  }, OPEN_DIALOG)
 }
 
-const isPhone = (page: Page) => page.viewportSize()!.width <= 720
+export const isPhone = (page: Page) => page.viewportSize()!.width <= 720
 
 /** A window in the middle on a computer. On a phone a drawer, as wide as the screen and at its bottom edge. */
-async function checkShape(page: Page) {
+export async function checkShape(page: Page) {
   await dialogStill(page)
   const view = page.viewportSize()!
-  const box = await page.evaluate(() => document.querySelector('dialog[open], .sheet-popup')!.getBoundingClientRect().toJSON())
+  const box = await page.evaluate((selector) => document.querySelector(selector)!.getBoundingClientRect().toJSON(), OPEN_DIALOG)
   if (isPhone(page)) {
     assert.deepEqual([box.left, box.width], [0, view.width])
     // Base UI's drawer goes on below the edge of the screen.
@@ -73,9 +76,9 @@ async function checkShape(page: Page) {
 }
 
 /** One finger down on the drawer, from its handle or from a point below it. */
-async function swipeDown(page: Page, distance: number, below = 8) {
+export async function swipeDown(page: Page, distance: number, below = 8) {
   await dialogStill(page)
-  const top = await page.evaluate(() => document.querySelector('dialog[open], .sheet-popup')!.getBoundingClientRect().top)
+  const top = await page.evaluate((selector) => document.querySelector(selector)!.getBoundingClientRect().top, OPEN_DIALOG)
   const session = await page.context().newCDPSession(page)
   const x = page.viewportSize()!.width / 2
   const at = (y: number) => [{ x, y: top + below + y }]

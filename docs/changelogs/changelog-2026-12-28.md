@@ -1,5 +1,21 @@
 # Changelog — 2026-12-28
 
+## 2.53.0
+
+**PR:** (link to follow)
+
+**Bump:** minor
+
+### Summary
+
+On a phone, Settings and the question before you delete a plan open as drawers at the bottom of the screen. On a computer they stay windows.
+
+### Improvements
+
+- Settings on a phone has a handle, and a swipe down closes it. A long section scrolls first.
+- *Delete this plan?* is a drawer on a phone, on the local and the hosted dashboard. It stays open while the plan is being deleted.
+- Settings keep their contents in sight while they close.
+
 ## 2.52.0
 
 **PR:** [#240](https://github.com/marco-calderon/visual-living-plan/pull/240)
