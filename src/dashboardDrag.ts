@@ -9,7 +9,8 @@ export type PlanDragOptions = {
   plansWith: (id: string) => string[]
   /** The key of the project all of them are in, empty for "No project". Null when they are in several. */
   home: (ids: string[]) => string | null
-  onStart?: () => void
+  /** A press on a row, which can become a drag. New rows wait from here on. */
+  onPress?: () => void
   /** Dropped on the section of a project, or of "No project" (empty). */
   onDrop: (ids: string[], project: string) => void
 }
@@ -67,6 +68,7 @@ export function dragPlans(area: HTMLElement, options: PlanDragOptions): () => vo
     // New rows wait from here on: a finger loses a row that is replaced under it.
     area.dataset.dragging = ''
     listen(true)
+    options.onPress?.()
   }
 
   function lift() {
@@ -105,13 +107,14 @@ export function dragPlans(area: HTMLElement, options: PlanDragOptions): () => vo
       held = true
       navigator.vibrate?.(10)
     }
-    options.onStart?.()
     follow()
     drag.loop = requestAnimationFrame(tick)
   }
 
   function onMove(event: PointerEvent) {
     if (!press || event.pointerId !== press.pointer) return
+    // The page did not hear the release, for example under a context menu.
+    if (event.buttons === 0) return stop()
     const far = Math.hypot(event.clientX - press.x, event.clientY - press.y)
     if (!drag) {
       if (press.touch) {
@@ -143,7 +146,8 @@ export function dragPlans(area: HTMLElement, options: PlanDragOptions): () => vo
     drag.target = undefined
     const under = drag.moved ? document.elementFromPoint(middle, y) : null
     const item = under && area.contains(under) ? under.closest('.dash-rows > li') : null
-    const head = headOf(item)
+    // Not before the pointer has left the row: a slip on one of several selected plans must not gather them.
+    const head = item === press.row ? null : headOf(item)
     if (!head || head.dataset.project === undefined || head.dataset.project === drag.home) {
       frame.hidden = true
       return
@@ -223,11 +227,14 @@ export function dragPlans(area: HTMLElement, options: PlanDragOptions): () => vo
       drag.frame.remove()
       drag = null
     }
-    delete area.dataset.dragging
     delete document.documentElement.dataset.planDrag
     for (const row of area.querySelectorAll<HTMLElement>('[data-dragged]')) delete row.dataset.dragged
-    // rowsStill() waits for this before it draws new rows.
-    area.dispatchEvent(new Event('plandragend'))
+    // rowsStill() waits for this before it draws new rows. The click of this press comes first.
+    window.setTimeout(() => {
+      if (press) return
+      delete area.dataset.dragging
+      area.dispatchEvent(new Event('plandragend'))
+    })
   }
 
   /** A held row must not scroll, and its release must not click. */

@@ -405,6 +405,7 @@ function DashboardPage() {
     }).catch(() => null);
     if (!response?.ok) return false;
     const { project, plans: moved } = (await response.json()) as { project: string | null; plans: string[] };
+    if (moved.length === 0) return false;
     // Show where it went, also when that section was collapsed or cut short.
     const key = (project ?? "").toLowerCase();
     chooseGrouping({ ...grouping, closed: grouping.closed.filter((other) => other !== key) });
@@ -507,7 +508,7 @@ function DashboardPage() {
     enabled: () => !offline && !asked && !managing,
     plansWith: (id) => (selected.includes(id) ? selected : [id]),
     home: (ids) => sharedProject(plansOf(ids)),
-    onStart: () => setMoving(true),
+    onPress: () => setMoving(true),
     onDrop: (ids, project) => {
       void moveToProject(ids, project).then((ok) => {
         if (!ok) setToast(ids.length === 1 ? "Could not move the plan. Try again." : "Could not move the plans. Try again.");
@@ -520,7 +521,7 @@ function DashboardPage() {
       enabled: () => now().enabled(),
       plansWith: (id) => now().plansWith(id),
       home: (ids) => now().home(ids),
-      onStart: () => now().onStart?.(),
+      onPress: () => now().onPress?.(),
       onDrop: (ids, project) => now().onDrop(ids, project),
     });
   }, []);

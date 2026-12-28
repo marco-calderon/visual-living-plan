@@ -578,7 +578,8 @@ export function dashboardClientScript(apiPath: string): string {
         } catch (error) {
           // Told by the caller.
         }
-        if (!moved) return false;
+        // None moved when another tab deleted them a moment ago.
+        if (!moved || moved.plans.length === 0) return false;
         // Show where they went, also when that section was collapsed or cut short.
         const key = (moved.project || '').toLowerCase();
         grouping = { ...grouping, closed: grouping.closed.filter((other) => other !== key) };
@@ -605,7 +606,8 @@ export function dashboardClientScript(apiPath: string): string {
       moveDialog.addEventListener('close', () => {
         // The closed dialog can still hold the focus for a moment.
         const held = document.activeElement;
-        if (held && held !== document.body && !moveDialog.contains(held)) return;
+        // So can the bar's button, which is gone after a move.
+        if (held && held !== document.body && !moveDialog.contains(held) && held.getClientRects().length > 0) return;
         const row = rows.querySelector('[data-plan="' + CSS.escape(movingPlans[0] || '') + '"]');
         // The row's own button when it is open. Otherwise what is always on the row.
         const button = row && (row.querySelector('[data-focus="move"]') || row.querySelector('[data-focus="check"], [data-focus="toggle"]'));
@@ -1125,6 +1127,8 @@ export function dashboardClientScript(apiPath: string): string {
           button.querySelector('span').textContent = String(listPlans(plans, button.dataset.filter, reader).length);
         }
         const matching = listPlans(plans, filter, reader);
+        matchingCount = matching.length;
+        drawSelection();
         // Projects the person made have a section also without a plan in the period.
         const unused = (payload.projects || []).filter((project) => project.created).map((project) => project.name);
         // Without a project on any plan there is nothing to group.
@@ -1193,6 +1197,8 @@ export function dashboardClientScript(apiPath: string): string {
       // Selecting plans, to move them together. The rows show a check in place of the ring.
       const selectionBar = document.getElementById('selection');
       const selectionCount = document.getElementById('selection-count');
+      // Plans the tab shows, also those in collapsed sections.
+      let matchingCount = 0;
       const selectButton = document.getElementById('select-plans');
       const selectionMove = document.getElementById('selection-move');
 
@@ -1209,7 +1215,7 @@ export function dashboardClientScript(apiPath: string): string {
         const said = count + ' selected';
         if (selectionCount.textContent !== said) selectionCount.textContent = said;
         selectionMove.disabled = count === 0;
-        selectButton.disabled = Boolean(selection) || list.hidden || !latest || latest.plans.length === 0;
+        selectButton.disabled = Boolean(selection) || list.hidden || matchingCount === 0;
       }
 
       async function startSelection() {

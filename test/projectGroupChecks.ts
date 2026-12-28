@@ -528,7 +528,7 @@ async function pointer(page: Page) {
 
 const toast = (page: Page) => page.locator('.dash-toast')
 const toasted = (page: Page, text: string) => toast(page).getByText(text, { exact: true }).waitFor()
-const noDrag = async (page: Page) => assert.equal(await page.locator('.dash-ghost, .dash-drop, [data-dragged], [data-dragging]').count(), 0)
+const noDrag = (page: Page) => page.waitForFunction(() => !document.querySelector('.dash-ghost, .dash-drop, [data-dragged], [data-dragging]'), undefined, { timeout: 5000 })
 
 /** A plan dragged to another section, and to nowhere. The row keeps its look and moves up and down only. */
 export async function checkDrag({ page, server }: ProjectHost) {
@@ -698,6 +698,7 @@ export async function checkSelection({ page, server }: ProjectHost) {
   await dialog(page).waitFor({ state: 'hidden' })
   await toasted(page, '3 plans moved to “Trail guide”.')
   await bar(page).waitFor({ state: 'hidden' })
+  await page.waitForFunction(() => document.activeElement !== document.body, undefined, { timeout: 5000 })
   assert.equal(await checks(page).count(), 0)
   assert.deepEqual(server.moves.splice(0), [{ ids: ['recipe', 'trail', 'loose'], project: 'Trail guide' }])
   assert.deepEqual(await heads(page), ['Trail guide', 'Community garden'])
@@ -752,6 +753,15 @@ export async function checkSelection({ page, server }: ProjectHost) {
     await noSideScroll(page)
     await page.setViewportSize({ width: 390, height: 844 })
   }
+
+  // A slip inside the row itself moves nothing.
+  await hand.press('podcast')
+  const slip = (await rowPart(page, 'podcast', '.dash-row-title').boundingBox())!
+  await hand.goTo(slip.x + 20, slip.y + slip.height / 2 + 12)
+  assert.equal(await page.locator('.dash-drop').isVisible(), false)
+  await hand.release()
+  await noDrag(page)
+  assert.deepEqual(server.moves, [])
 
   // Another plan goes alone and leaves the selection. A drag of one selected plan takes all of them.
   await hand.press('podcast')
@@ -853,6 +863,39 @@ export async function checkNewProject({ page, server }: ProjectHost) {
   await closed(page)
   await head(page, 'Spring market').waitFor({ state: 'detached' })
   assert.deepEqual(server.created, [])
+}
+
+/** New rows that arrive while a plan is pressed wait, so the press still drags that plan, or still clicks it. */
+export async function checkPressDuringRefresh({ page, server }: ProjectHost) {
+  await head(page, 'Trail guide').waitFor()
+  const hand = await pointer(page)
+  const refresh = async (title: string) => {
+    Object.assign(server.rows.find((row) => row.id === 'recipe')!, { title })
+    const answered = page.waitForResponse((response) => /\/dashboard\?/.test(response.url()))
+    await page.getByRole('button', { name: 'Refresh' }).first().dispatchEvent('click')
+    await answered
+    await page.waitForTimeout(80)
+  }
+  const title = rowPart(page, 'recipe', '.dash-row-title')
+  await hand.press('recipe', 0)
+  await refresh('Recipe box, first')
+  assert.equal(await title.innerText(), 'Move the recipe box to the new search index')
+  await page.waitForTimeout(400)
+  await hand.toSection('Trail guide')
+  await hand.release()
+  await toasted(page, 'Plan moved to “Trail guide”.')
+  await title.getByText('Recipe box, first').waitFor()
+  assert.equal(server.moves.length, 1)
+
+  if (isPhone(page)) return
+  const ring = (await rowPart(page, 'recipe', '.dash-ring').boundingBox())!
+  await page.mouse.move(ring.x + 10, ring.y + 20)
+  await page.mouse.down()
+  await refresh('Recipe box, second')
+  await page.mouse.up()
+  await title.getByText('Recipe box, second').waitFor()
+  await rowsStill(page)
+  assert.equal(await chevron(page, 'recipe').getAttribute('aria-expanded'), 'true')
 }
 
 /** On a phone a swipe over the plans scrolls the page and drags nothing, and a tap still opens a row. */

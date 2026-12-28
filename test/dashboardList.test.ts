@@ -10,6 +10,7 @@ import {
   checkManageList,
   checkMove,
   checkNewProject,
+  checkPressDuringRefresh,
   checkSectionMenu,
   checkSections,
   checkSelection,
@@ -301,6 +302,7 @@ for (const size of WIDTHS) {
     ['a section has a menu to rename and remove its project', checkSectionMenu],
     ['a plan is dragged to another section', checkDrag],
     ['a dragged plan scrolls the page at its edges', checkDragScroll],
+    ['a refresh during a press waits for it', checkPressDuringRefresh],
     ['several plans are selected and move together', checkSelection],
     ['a project is created before a plan uses it', checkNewProject],
     ...(size.name === 'phone'
