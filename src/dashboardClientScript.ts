@@ -922,7 +922,7 @@ export function dashboardClientScript(apiPath: string): string {
         if (!held) return;
         const next = (part && projectsDialog.querySelector('[data-part="' + CSS.escape(part) + '"]:not(:disabled)')) || projectsDialog.querySelector('h2');
         next.focus({ preventScroll: true });
-        if (caret) next.setSelectionRange(caret[0], caret[1]);
+        if (caret && next.dataset.part === 'name') next.setSelectionRange(caret[0], caret[1]);
       }
 
       document.getElementById('manage-projects').addEventListener('click', () => {

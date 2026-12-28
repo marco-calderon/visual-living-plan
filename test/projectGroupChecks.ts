@@ -309,7 +309,7 @@ export async function checkManageList({ page, changes, failing }: ProjectHost) {
   await openList(page)
   await listed(page).filter({ hasText: 'Cookbook' }).click()
   await name.fill('Cook book')
-  await rename.click()
+  await page.keyboard.press('Enter')
   await page.getByRole('dialog', { name: 'Projects' }).waitFor()
 
   // A name in use, in any capitals, says that it merges before anything is sent.
