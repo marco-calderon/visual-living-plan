@@ -34,6 +34,8 @@ export function ManageProjects({
   const [name, setName] = useState(start.view === 'list' ? '' : start.project)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
+  /** What the server said another project has: the text that was sent, and that project's name. */
+  const [taken, setTaken] = useState<{ typed: string; name: string } | null>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const field = useRef<HTMLInputElement>(null)
 
@@ -80,6 +82,7 @@ export function ManageProjects({
       credentials: 'include',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ project, name: next, merge }),
+      signal: AbortSignal.timeout(20_000),
     }).catch(() => null)
     if (response?.ok) {
       const saved = (await response.json()) as { name: string | null }
@@ -89,9 +92,13 @@ export function ManageProjects({
       leave()
       return
     }
-    // The name was taken after the list was read. Reading it again offers the merge.
-    if (response?.status === 409) await load()
-    else if (response?.status === 400) setError('A project cannot have this name.')
+    // A name that another project has offers the merge.
+    const other = response?.status === 409 ? ((await response.json().catch(() => null)) as { name?: string } | null)?.name : undefined
+    if (other && next) setTaken({ typed: next, name: other })
+    else if (response?.status === 404) {
+      setError('This project is not in use any more.')
+      await load()
+    } else if (response?.status === 400) setError('A project cannot have this name.')
     else setError(next === null ? 'Could not remove the project. Try again.' : 'Could not rename the project. Try again.')
     setPending(false)
   }
@@ -166,7 +173,7 @@ export function ManageProjects({
             </p>
           ) : null}
           <div className="dash-move-actions">
-            <Button type="button" variant="secondary" onClick={() => (start.view === 'remove' ? setOpen(false) : show({ view: 'edit', project }))}>
+            <Button type="button" variant="secondary" disabled={pending} onClick={() => (start.view === 'remove' ? setOpen(false) : show({ view: 'edit', project }))}>
               Cancel
             </Button>
             <Button type="button" variant="secondary" className="dash-remove" disabled={pending} onClick={() => void send(project, null, false)}>
@@ -177,9 +184,9 @@ export function ManageProjects({
       )
     } else {
       const typed = name.replace(/\s+/g, ' ').trim()
-      const other = list?.projects.find(
-        (entry) => entry.name.toLowerCase() === typed.toLowerCase() && entry.name.toLowerCase() !== project.toLowerCase(),
-      )
+      const other =
+        list?.projects.find((entry) => entry.name.toLowerCase() === typed.toLowerCase() && entry.name.toLowerCase() !== project.toLowerCase())?.name ??
+        (taken?.typed === typed ? taken.name : null)
       const submit = (event: FormEvent) => {
         event.preventDefault()
         if (typed && typed !== project) void send(project, typed, Boolean(other))
@@ -206,7 +213,7 @@ export function ManageProjects({
             }}
           />
           <p className="dash-move-note" id="project-dialog-note" aria-live="polite">
-            {renameProjectText(project, plans, other?.name ?? null)}
+            {renameProjectText(project, plans, other)}
           </p>
           {error ? (
             <p className="dash-move-error" role="alert">
@@ -214,10 +221,10 @@ export function ManageProjects({
             </p>
           ) : null}
           <div className="dash-move-actions">
-            <button type="button" className="dash-remove-link" onClick={() => show({ view: 'remove', project })}>
+            <button type="button" className="dash-remove-link" disabled={pending} onClick={() => show({ view: 'remove', project })}>
               Remove
             </button>
-            <Button type="button" variant="secondary" onClick={leave}>
+            <Button type="button" variant="secondary" disabled={pending} onClick={leave}>
               {start.view === 'list' ? 'Back' : 'Cancel'}
             </Button>
             <Button type="submit" variant="primary" disabled={pending || !typed || typed === project}>
@@ -230,7 +237,17 @@ export function ManageProjects({
   }
 
   return (
-    <SheetDialog open={open} onOpenChange={setOpen} onClosed={onClose} className="dash-move" initialFocus={firstFocus} finalFocus={finalFocus}>
+    <SheetDialog
+      open={open}
+      // It stays open during a request, so a failure has a place to show.
+      onOpenChange={(next) => {
+        if (next || !pending) setOpen(next)
+      }}
+      onClosed={onClose}
+      className="dash-move"
+      initialFocus={firstFocus}
+      finalFocus={finalFocus}
+    >
       {content}
     </SheetDialog>
   )

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import type { Page } from 'playwright'
-import { listProjects, planProjectChange, type ProjectChange } from '../src/planProject.ts'
+import { listProjects, planProjectChange, projectChange, type ProjectChange } from '../src/planProject.ts'
 import { chevron, rowPart, rowsStill } from './planRowChecks.ts'
 
 const HOUR = 3_600_000
@@ -24,8 +24,9 @@ type ProjectRow = Record<string, unknown> & { id: string }
 export function answerProjects(rows: ProjectRow[], changes: ProjectChange[], method: string, body: unknown): { status: number; json: unknown } {
   const list = listProjects(rows.map((row) => ({ id: row.id, project: (row.project as string | null | undefined) ?? null, usedAt: row.heartbeatAt as number })))
   if (method === 'GET') return { status: 200, json: list }
-  const change = body as ProjectChange
-  changes.push(change)
+  changes.push(body as ProjectChange)
+  const change = projectChange(body)
+  if ('error' in change) return { status: 400, json: change }
   const planned = planProjectChange(change, list.projects, new Map())
   if (planned.status === 'missing') return { status: 404, json: { error: 'Not found' } }
   if (planned.status === 'taken') return { status: 409, json: { error: 'Taken', name: planned.name } }
@@ -224,7 +225,9 @@ export async function checkMove({ page, moves, failing }: ProjectHost) {
 
 const anyDialog = (page: Page) => page.getByRole('dialog')
 const listed = (page: Page) => anyDialog(page).locator('.dash-projects button')
-const focused = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent?.trim() ?? '')
+/** A closed dialog gives the focus back a moment after it is gone. */
+const focusOn = (page: Page, label: string) =>
+  page.waitForFunction((want) => [document.activeElement?.getAttribute('aria-label'), document.activeElement?.textContent?.trim()].includes(want), label, { timeout: 5000 })
 const closed = (page: Page) => anyDialog(page).waitFor({ state: 'hidden' })
 
 async function openList(page: Page) {
@@ -263,7 +266,32 @@ export async function checkManageList({ page, changes, failing }: ProjectHost) {
   await rename.click()
   assert.equal(await edit.getByRole('alert').innerText(), 'Could not rename the project. Try again.')
   assert.equal(await name.inputValue(), 'Cook book')
+
+  // Its own edge is not outside, and it stays open while a request runs, so a failure has a place to show.
+  const box = await edit.boundingBox()
+  assert.ok(box)
+  await page.mouse.click(box.x + 6, box.y + 60)
+  let answer = () => {}
+  const waiting = new Promise<void>((resolve) => (answer = resolve))
+  await page.route('**/projects', async (route) => {
+    await waiting
+    await route.fallback()
+  })
+  await rename.click()
+  await page.keyboard.press('Escape')
+  await page.mouse.click(5, 5)
+  assert.equal(await edit.getByRole('button', { name: 'Back' }).isDisabled(), true)
+  answer()
+  await edit.getByRole('alert').waitFor()
+  assert.equal(await name.inputValue(), 'Cook book')
   failing(false)
+
+  // The server finds a name in use that the page could not see: the merge is offered.
+  await name.fill('Trail\u200b guide')
+  await rename.click()
+  await edit.getByText('“Trail guide” is in use.').waitFor()
+  await edit.getByRole('button', { name: 'Merge' }).waitFor()
+  await name.fill('Cook book')
   await rename.click()
   await page.getByRole('dialog', { name: 'Projects' }).waitFor()
   assert.deepEqual(await listed(page).locator('strong').allInnerTexts(), ['Community garden', 'Cook book', 'Trail guide'])
@@ -296,11 +324,11 @@ export async function checkManageList({ page, changes, failing }: ProjectHost) {
   assert.deepEqual(await listed(page).locator('strong').allInnerTexts(), ['Trail guide'])
   await anyDialog(page).getByRole('button', { name: 'Close' }).click()
   await closed(page)
-  assert.equal(await focused(page), 'Filter and search options')
+  await focusOn(page, 'Filter and search options')
   assert.deepEqual(await heads(page), ['Trail guide', 'No project'])
   assert.deepEqual(
     changes.map((change) => [change.project, change.name, change.merge]),
-    [['Recipe box', 'Cook book', false], ['Cook book', 'trail GUIDE', true], ['Community garden', null, false]],
+    [['Recipe box', 'Trail\u200b guide', false], ['Recipe box', 'Cook book', false], ['Cook book', 'trail GUIDE', true], ['Community garden', null, false]],
   )
 }
 
@@ -326,10 +354,10 @@ export async function checkSectionMenu({ page, changes }: ProjectHost) {
   await menu.waitFor()
   await page.waitForFunction(() => document.activeElement?.textContent?.trim() === 'Rename project')
   await page.keyboard.press('ArrowDown')
-  assert.equal(await focused(page), 'Remove project')
+  await focusOn(page, 'Remove project')
   await page.keyboard.press('Escape')
   await menu.waitFor({ state: 'hidden' })
-  assert.equal(await focused(page), 'Menu for Trail guide')
+  await focusOn(page, 'Menu for Trail guide')
 
   // Rename closes the dialog when it is done, and the focus goes to the section under its new name.
   await menuButton('Trail guide').click()
@@ -352,13 +380,13 @@ export async function checkSectionMenu({ page, changes }: ProjectHost) {
   await askRemove()
   await anyDialog(page).getByRole('button', { name: 'Cancel' }).click()
   await closed(page)
-  assert.equal(await focused(page), 'Menu for Trail maps')
+  await focusOn(page, 'Menu for Trail maps')
   await askRemove()
   await anyDialog(page).getByRole('button', { name: 'Remove' }).click()
   await closed(page)
   await head(page, 'Trail maps').waitFor({ state: 'detached' })
   assert.equal((await under(page, 'No project')).length, 3)
-  assert.equal(await focused(page), 'Filter and search options')
+  await focusOn(page, 'Filter and search options')
   assert.deepEqual(changes.map((change) => change.name), ['Trail maps', null])
 }
 
@@ -373,7 +401,7 @@ export async function checkSwipe({ page, changes, moves }: ProjectHost) {
   assert.equal(await anyDialog(page).isVisible(), true)
   await swipeDown(page, 260)
   await closed(page)
-  assert.equal(await focused(page), 'Filter and search options')
+  await focusOn(page, 'Filter and search options')
 
   await chevron(page, 'recipe').click()
   await rowsStill(page)
