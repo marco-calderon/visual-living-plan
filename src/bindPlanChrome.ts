@@ -1,4 +1,7 @@
+import type { PlanReading, ReadingPlace } from '../client/messagesPane.ts'
+
 type PlanWindow = Window & {
+  livingPlanReading?: PlanReading
   livingPlanPendingWorkflowFocus?: string | null
   livingPlanFocusPlanRef?: (ref: string) => void
   livingPlanWorkflowFocusMissed?: () => void
@@ -6,7 +9,7 @@ type PlanWindow = Window & {
   __planChromeBound?: boolean
 }
 
-type ViewState = { tab: string; x: number; y: number; captured: boolean }
+type ViewState = { tab: string; x: number; y: number; place?: ReadingPlace | null; captured: boolean }
 
 type JumpState = {
   livingPlanJump?: string
@@ -18,6 +21,8 @@ type JumpState = {
 let scrollGeneration = 0
 /** Where the reader left the Plan tab. */
 let planScrollY = 0
+/** The same place in the text, for a plan that wrapped to another width since. */
+let planPlace: ReadingPlace | null = null
 
 function decodeToken(value: string): string {
   const raw = value.replace(/^#/, '')
@@ -52,7 +57,7 @@ function activateTab(target: string): void {
   const previous = currentTab()
   if (previous === 'plan' && target !== 'plan') {
     planScrollY = window.scrollY
-    window.dispatchEvent(new Event('living-plan-leave-plan'))
+    planPlace = (window as PlanWindow).livingPlanReading?.place() ?? null
   }
   window.dispatchEvent(new CustomEvent('living-plan-activate-tab', { detail: { tab: target } }))
   document.querySelectorAll('[data-tab-target]').forEach((node) => {
@@ -64,7 +69,7 @@ function activateTab(target: string): void {
   if (previous !== target) {
     scrollGeneration += 1
     window.scrollTo({ left: 0, top: target === 'plan' ? planScrollY : 0, behavior: 'instant' })
-    if (target === 'plan') window.dispatchEvent(new Event('living-plan-return-to-plan'))
+    if (target === 'plan' && planPlace) (window as PlanWindow).livingPlanReading?.restore(planPlace)
     // The contents dock beside the plan, and are a drawer over the diagram.
     syncTocDock()
   }
@@ -148,7 +153,7 @@ function historyState(): JumpState {
 
 /** Save where the reader is on the current entry, so Back returns there. */
 function snapshotView(): void {
-  const view: ViewState = { tab: currentTab(), x: window.scrollX, y: window.scrollY, captured: true }
+  const view: ViewState = { tab: currentTab(), x: window.scrollX, y: window.scrollY, place: (window as PlanWindow).livingPlanReading?.place() ?? null, captured: true }
   history.replaceState({ ...historyState(), livingPlanView: view }, '')
 }
 
@@ -161,6 +166,7 @@ function scrollToPlanTarget(section: Element, instant: boolean): void {
   // A target inside a hidden tab (ADR 0039) asks its Tabs to show it before the scroll.
   section.dispatchEvent(new CustomEvent('living-plan-reveal', { bubbles: true }))
   const generation = ++scrollGeneration
+  ;(window as PlanWindow).livingPlanReading?.release()
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const run = () => {
     if (generation !== scrollGeneration) return
@@ -171,10 +177,13 @@ function scrollToPlanTarget(section: Element, instant: boolean): void {
   else requestAnimationFrame(() => requestAnimationFrame(run))
 }
 
-function pinScroll(x: number, y: number): void {
+function pinScroll({ x = 0, y = 0, place }: ViewState): void {
   const generation = scrollGeneration
   const apply = () => {
-    if (generation === scrollGeneration) window.scrollTo({ left: x, top: y, behavior: 'instant' })
+    if (generation !== scrollGeneration) return
+    if (place && (window as PlanWindow).livingPlanReading?.restore(place)) return
+    ;(window as PlanWindow).livingPlanReading?.release()
+    window.scrollTo({ left: x, top: y, behavior: 'instant' })
   }
   apply()
   requestAnimationFrame(() => {
@@ -299,7 +308,7 @@ function onPopState(): void {
     scrollGeneration += 1
     if (view.tab) activateTab(view.tab)
     highlightPlanTarget(findPlanTarget(state.livingPlanJump))
-    pinScroll(view.x || 0, view.y || 0)
+    pinScroll(view)
     return
   }
   if (state.livingPlanJump) {
@@ -315,7 +324,7 @@ function onPopState(): void {
     highlightPlanTarget(null)
     ;(window as PlanWindow).livingPlanPendingWorkflowFocus = null
     if (view.tab) activateTab(view.tab)
-    pinScroll(view.x || 0, view.y || 0)
+    pinScroll(view)
     if (view.tab === 'workflow' && state.livingPlanWorkflow) {
       ;(window as PlanWindow).livingPlanPendingWorkflowFocus = state.livingPlanWorkflow
       window.dispatchEvent(new CustomEvent('living-plan-focus-workflow', { detail: { ref: state.livingPlanWorkflow } }))

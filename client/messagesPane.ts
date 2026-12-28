@@ -128,39 +128,80 @@ export function planEdges(): { left: number; right: number } {
 }
 
 const READING_BLOCKS = ':is(h1, h2, h3, h4, p, li, figure, pre, table, label, input, textarea, button)'
+/** How long a restored place is held while the pane still moves: out on one side, then in on the other. */
+const RESTORE_HOLD_MS = 600
 let holding = 0
 
-const planArticle = () => document.querySelector<HTMLElement>('[data-plan-rendered], .plan-document')
+/**
+ * The block at the top of the view, and where it is there. Plain data, so the page's tab script can
+ * keep it in the browser history. `index` and `count` are over the plan's reading blocks.
+ */
+export type ReadingPlace = { index: number; count: number; part: number; gap: number; width: number }
 
-/** Remembers the block at the top of the view. The result scrolls it back to where it is now. */
-function readingPlace(): (() => void) | null {
+const planArticle = () => document.querySelector<HTMLElement>('[data-plan-rendered], .plan-document')
+const barBottom = () => document.querySelector('.view-bar')?.getBoundingClientRect().bottom ?? 0
+
+function findReadingPlace(): { place: ReadingPlace; block: Element } | null {
   const article = planArticle()
   if (!article || window.scrollY < 4 || article.closest('[hidden]')) return null
-  const edge = document.querySelector('.view-bar')?.getBoundingClientRect().bottom ?? 0
+  const edge = barBottom()
   // The first block that starts in the upper half of the view. Without one, the block that fills it.
   const middle = (edge + window.innerHeight) / 2
-  let block: Element | null = null
-  for (const node of article.querySelectorAll(READING_BLOCKS)) {
+  const blocks = [...article.querySelectorAll(READING_BLOCKS)]
+  let index = -1
+  for (const [at, node] of blocks.entries()) {
     const rect = node.getBoundingClientRect()
     if (rect.height === 0 || rect.bottom <= edge) continue
     if (rect.top >= edge) {
-      if (rect.top < middle || !block) block = node
+      if (rect.top < middle || index === -1) index = at
       break
     }
-    block ??= node
+    if (index === -1) index = at
   }
+  const block = blocks[index]
   if (!block) return null
-  const held = block
-  const at = held.getBoundingClientRect()
-  // A block cut by the edge keeps the same part of itself there. One below it keeps its distance.
-  const part = at.top < edge ? (edge - at.top) / at.height : 0
-  const gap = Math.max(0, at.top - edge)
-  return () => {
-    if (!held.isConnected) return
-    const rect = held.getBoundingClientRect()
-    const off = rect.top + part * rect.height - edge - gap
-    if (Math.abs(off) >= 0.5) window.scrollBy({ top: off, left: 0, behavior: 'instant' })
+  const at = block.getBoundingClientRect()
+  return {
+    block,
+    place: {
+      index,
+      count: blocks.length,
+      // A block cut by the edge keeps the same part of itself there. One below it keeps its distance.
+      part: at.top < edge ? (edge - at.top) / at.height : 0,
+      gap: Math.max(0, at.top - edge),
+      width: article.clientWidth,
+    },
   }
+}
+
+function scrollToPlace(block: Element, { part, gap }: ReadingPlace): void {
+  if (!block.isConnected) return
+  const rect = block.getBoundingClientRect()
+  const off = rect.top + part * rect.height - barBottom() - gap
+  if (Math.abs(off) >= 0.5) window.scrollBy({ top: off, left: 0, behavior: 'instant' })
+}
+
+/** Repeats `correct` in every frame for `ms`, or until the person scrolls or a jump starts. */
+function hold(correct: () => void, ms: number): void {
+  const turn = ++holding
+  const until = performance.now() + ms
+  const stop = new AbortController()
+  const release = () => {
+    if (turn === holding) releaseReadingPlace()
+  }
+  for (const type of ['wheel', 'touchmove']) window.addEventListener(type, release, { passive: true, signal: stop.signal })
+  const step = () => {
+    if (turn !== holding) return stop.abort()
+    correct()
+    if (performance.now() < until) requestAnimationFrame(step)
+    else stop.abort()
+  }
+  requestAnimationFrame(step)
+}
+
+/** Lets go of the place, for a scroll that goes somewhere else. */
+function releaseReadingPlace(): void {
+  holding += 1
 }
 
 /**
@@ -168,43 +209,44 @@ function readingPlace(): (() => void) | null {
  * stays there. Holds for `ms`, or until the person scrolls. Returns one correction, for a drag.
  */
 export function keepReadingPlace(ms = 0): () => void {
-  const turn = ++holding
-  const correct = readingPlace()
-  if (!correct) return () => {}
-  if (ms > 0) {
-    const until = performance.now() + ms
-    const release = () => {
-      if (turn === holding) holding += 1
-    }
-    const stop = new AbortController()
-    for (const type of ['wheel', 'touchmove']) window.addEventListener(type, release, { passive: true, signal: stop.signal })
-    const step = () => {
-      if (turn !== holding) return stop.abort()
-      correct()
-      if (performance.now() < until) requestAnimationFrame(step)
-      else stop.abort()
-    }
-    requestAnimationFrame(step)
-  }
+  releaseReadingPlace()
+  const found = findReadingPlace()
+  if (!found) return () => {}
+  const correct = () => scrollToPlace(found.block, found.place)
+  if (ms > 0) hold(correct, ms)
   return correct
 }
 
+/** Scrolls to a place kept at another width. False when the plain scroll position is still right. */
+function restoreReadingPlace(place: ReadingPlace): boolean {
+  const article = planArticle()
+  if (!article || article.closest('[hidden]')) return false
+  const moving = document.documentElement.getAnimations().length > 0
+  if (article.clientWidth === place.width && !moving) return false
+  const blocks = article.querySelectorAll(READING_BLOCKS)
+  const block = blocks[place.index]
+  // Another number of blocks is another plan text, where the index can name any block.
+  if (!block || blocks.length !== place.count || block.getBoundingClientRect().height === 0) return false
+  const correct = () => scrollToPlace(block, place)
+  correct()
+  if (moving) hold(correct, RESTORE_HOLD_MS)
+  return true
+}
+
 /**
- * The Plan tab comes back at its old scroll position, which is another place in the text when the
- * pane changed the plan's width on the Workflow tab. The page's tab script sends both events.
+ * For the page's tab script (src/render.ts, src/bindPlanChrome.ts). The Plan tab and Back return to
+ * an old scroll position, which is another place in the text once the pane changed the plan's width.
  */
-export function keepReadingPlaceAcrossTabs(): () => void {
-  let left: { width: number; correct: () => void } | null = null
-  const stop = new AbortController()
-  const onLeave = () => {
-    const correct = readingPlace()
-    left = correct ? { width: planArticle()?.clientWidth ?? 0, correct } : null
+export type PlanReading = {
+  place: () => ReadingPlace | null
+  restore: (place: ReadingPlace) => boolean
+  release: () => void
+}
+
+export function shareReadingPlace(): () => void {
+  const page = window as Window & { livingPlanReading?: PlanReading }
+  page.livingPlanReading = { place: () => findReadingPlace()?.place ?? null, restore: restoreReadingPlace, release: releaseReadingPlace }
+  return () => {
+    delete page.livingPlanReading
   }
-  const onReturn = () => {
-    if (left && planArticle()?.clientWidth !== left.width) left.correct()
-    left = null
-  }
-  window.addEventListener('living-plan-leave-plan', onLeave, { signal: stop.signal })
-  window.addEventListener('living-plan-return-to-plan', onReturn, { signal: stop.signal })
-  return () => stop.abort()
 }

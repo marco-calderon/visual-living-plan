@@ -124,11 +124,11 @@ test('the reading place holds while the plan wraps to its new width', async ({ p
   await expect(toggle(page)).toBeFocused()
 })
 
-test('the reading place holds when the pane opens on the Workflow tab', async ({ page }) => {
+/** Puts a section 130px from the top at a width where the pane makes the plan wrap. Returns its place, read again on each call. */
+async function readAt(page: Page) {
   await page.setViewportSize({ width: 820, height: 900 })
   await load(page)
   const heading = page.locator('#plan-fail-mode')
-  const top = () => heading.evaluate((node) => node.getBoundingClientRect().top)
   await expect
     .poll(() =>
       heading.evaluate((node) => {
@@ -138,11 +138,58 @@ test('the reading place holds when the pane opens on the Workflow tab', async ({
       }),
     )
     .toBeLessThan(1)
+  return () => heading.evaluate((node) => node.getBoundingClientRect().top)
+}
+
+test('the reading place holds when the pane opens on the Workflow tab', async ({ page }) => {
+  const top = await readAt(page)
   const before = await top()
   await page.getByRole('tab', { name: 'Workflow' }).click()
   await openPane(page)
   await page.getByRole('tab', { name: 'Plan', exact: true }).click()
   expect(Math.abs((await top()) - before)).toBeLessThan(3)
+
+  // Also when the plan comes back while the pane still moves.
+  await page.getByRole('tab', { name: 'Workflow' }).click()
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>('[aria-label="Close messages"]')!.click()
+    setTimeout(() => document.querySelector<HTMLElement>('[data-tab-target="plan"]')!.click(), 60)
+  })
+  await expect(page.getByRole('tab', { name: 'Plan', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await page.waitForTimeout(700)
+  expect(Math.abs((await top()) - before)).toBeLessThan(3)
+})
+
+for (const target of ['workflow', 'section'] as const) {
+  test(`Back returns to the reading place after a jump to a ${target} and a pane change`, async ({ page }) => {
+    const top = await readAt(page)
+    const before = await top()
+    const jump = () => page.evaluate((kind) => [...document.querySelectorAll<HTMLElement>(`#plan-toc a[data-toc="${kind}"]`)].at(-1)!.click(), target)
+    await jump()
+    await page.waitForTimeout(800)
+    await openPane(page)
+    await page.goBack()
+    await page.waitForTimeout(200)
+    expect(Math.abs((await top()) - before)).toBeLessThan(3)
+    await jump()
+    await page.waitForTimeout(800)
+    await page.getByRole('button', { name: 'Close messages' }).click()
+    await page.waitForTimeout(400)
+    await page.goBack()
+    await page.waitForTimeout(200)
+    expect(Math.abs((await top()) - before)).toBeLessThan(3)
+  })
+}
+
+test('a jump right after the pane opens arrives', async ({ page }) => {
+  await readAt(page)
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>('.plan-agent-toggle')!.click()
+    setTimeout(() => [...document.querySelectorAll<HTMLElement>('#plan-toc a[data-toc="section"]')].at(-1)!.click(), 100)
+  })
+  await expect(page.locator('.plan-ref-focus')).toBeInViewport({ timeout: 3000 })
+  await page.waitForTimeout(500)
+  await expect(page.locator('.plan-ref-focus')).toBeInViewport()
 })
 
 test('Apply changes stays clear of the corner buttons', async ({ page }) => {

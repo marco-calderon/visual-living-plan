@@ -443,6 +443,8 @@ function clientScript(
   let scrollGeneration = 0;
   // Where the reader left the Plan tab.
   let planScrollY = 0;
+  // The same place in the text, for a plan that wrapped to another width since (client/messagesPane.ts).
+  let planPlace = null;
 
   // The tabs share the window's scroll. Workflow and Settings open at their top, and Plan opens where the
   // reader left it. A jump or Back sets its own position after this.
@@ -450,7 +452,7 @@ function clientScript(
     const previous = document.querySelector('[data-tab-target][aria-selected="true"]')?.getAttribute('data-tab-target') || 'plan';
     if (previous === 'plan' && target !== 'plan') {
       planScrollY = window.scrollY;
-      window.dispatchEvent(new Event('living-plan-leave-plan'));
+      planPlace = window.livingPlanReading?.place() ?? null;
     }
     document.querySelectorAll('[data-tab-target]').forEach((node) => {
       node.setAttribute('aria-selected', node.getAttribute('data-tab-target') === target ? 'true' : 'false');
@@ -461,7 +463,7 @@ function clientScript(
     if (previous !== target) {
       scrollGeneration += 1;
       window.scrollTo({ left: 0, top: target === 'plan' ? planScrollY : 0, behavior: 'instant' });
-      if (target === 'plan') window.dispatchEvent(new Event('living-plan-return-to-plan'));
+      if (target === 'plan' && planPlace) window.livingPlanReading?.restore(planPlace);
       // The contents dock beside the plan, and are a drawer over the diagram.
       syncTocDock();
     }
@@ -545,11 +547,12 @@ function clientScript(
   function snapshotView() {
     const here = history.state && typeof history.state === 'object' ? history.state : {};
     const view = currentView();
-    history.replaceState({ ...here, livingPlanView: { tab: view.tab, x: view.x, y: view.y, captured: true } }, '');
+    history.replaceState({ ...here, livingPlanView: { tab: view.tab, x: view.x, y: view.y, place: window.livingPlanReading?.place() ?? null, captured: true } }, '');
   }
 
   function scrollToPlanTarget(section, instant) {
     const generation = ++scrollGeneration;
+    window.livingPlanReading?.release();
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const run = () => {
       if (generation !== scrollGeneration) return;
@@ -588,11 +591,13 @@ function clientScript(
     updateTocCurrent();
   }
 
-  function pinScroll(x, y) {
+  function pinScroll(x, y, place) {
     // A later jump (a quick Forward after Back) starts a new generation. Its scroll must not be undone here.
     const generation = scrollGeneration;
     const apply = () => {
       if (generation !== scrollGeneration) return;
+      if (place && window.livingPlanReading?.restore(place)) return;
+      window.livingPlanReading?.release();
       window.scrollTo({ left: x, top: y, behavior: 'instant' });
     };
     apply();
@@ -607,7 +612,7 @@ function clientScript(
     highlightPlanTarget(null);
     window.livingPlanPendingWorkflowFocus = null;
     if (view && view.tab) activateTab(view.tab);
-    if (view && typeof view.y === 'number') pinScroll(view.x || 0, view.y);
+    if (view && typeof view.y === 'number') pinScroll(view.x || 0, view.y, view.place);
   }
 
   function focusWorkflowStep(ref, options) {
@@ -823,7 +828,7 @@ function clientScript(
       const section = findPlanTarget(state.livingPlanJump);
       if (state.livingPlanView.tab) activateTab(state.livingPlanView.tab);
       highlightPlanTarget(section);
-      pinScroll(state.livingPlanView.x || 0, state.livingPlanView.y || 0);
+      pinScroll(state.livingPlanView.x || 0, state.livingPlanView.y || 0, state.livingPlanView.place);
       return;
     }
     if (state.livingPlanJump) {

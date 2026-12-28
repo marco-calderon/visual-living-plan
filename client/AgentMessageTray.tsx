@@ -10,13 +10,13 @@ import {
   clearPane,
   DEFAULT_PANE_WIDTH,
   keepReadingPlace,
-  keepReadingPlaceAcrossTabs,
   maxPaneWidth,
   MIN_PANE_WIDTH,
   publishSheet,
   publishSidePane,
   readPanePreference,
   savePanePreference,
+  shareReadingPlace,
   SHEET_QUERY,
   sheetRest,
   type SheetSize,
@@ -166,7 +166,7 @@ export function AgentMessageTray({
   }, [attentionKey, open])
 
   useEffect(() => () => clearPane(), [])
-  useEffect(keepReadingPlaceAcrossTabs, [])
+  useEffect(shareReadingPlace, [])
 
   // Whatever measures the page does it once the pane has its new size.
   useEffect(() => {
