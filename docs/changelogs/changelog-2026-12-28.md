@@ -69,3 +69,19 @@ You can drag plans between projects, move several plans together, and create a p
 ### Notes
 
 On a phone, holding a plan's title no longer opens the browser's own menu for links. Local plans need the service to run this version.
+
+## 2.54.0
+
+**PR:** [#243](https://github.com/marco-calderon/visual-living-plan/pull/243)
+
+**Bump:** minor
+
+### Summary
+
+On a phone, Settings and the question before you delete a plan open as drawers at the bottom of the screen. On a computer they stay windows.
+
+### Improvements
+
+- Settings on a phone has a handle, and a swipe down closes it. A long section scrolls first.
+- *Delete this plan?* is a drawer on a phone, on the local and the hosted dashboard. It stays open while the plan is being deleted.
+- Settings keep their contents in sight while they close.

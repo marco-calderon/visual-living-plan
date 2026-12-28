@@ -39,6 +39,12 @@
   transform: translate(-50%, -50%) scale(0.96);
 }
 
+/* On a phone the drawer of sheetDialog.css holds the same parts. */
+.plan-alert .sheet-content {
+  display: grid;
+  gap: var(--space-md, 16px);
+}
+
 .plan-alert-header {
   display: grid;
   gap: var(--space-xs, 8px);

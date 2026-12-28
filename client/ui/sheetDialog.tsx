@@ -1,3 +1,4 @@
+import { AlertDialog } from '@base-ui/react/alert-dialog'
 import { Dialog } from '@base-ui/react/dialog'
 import { Drawer } from '@base-ui/react/drawer'
 import { useSyncExternalStore, type ReactNode, type RefObject } from 'react'
@@ -20,6 +21,13 @@ type SheetDialogProps = {
   onClosed?: () => void
   /** On the window or the drawer, for the styles of its contents. */
   className?: string
+  /** The classes of a window that has its own look on a computer, in place of the usual ones. */
+  windowClasses?: { overlay: string; popup: string }
+  /** Holds the overlay and the dialog. It sets their place over the page. */
+  layerClassName?: string
+  /** A question that needs an answer: an alert dialog, which a press outside does not close. */
+  alert?: boolean
+  popupRef?: RefObject<HTMLDivElement | null>
   initialFocus?: RefObject<HTMLElement | null> | (() => HTMLElement | null)
   finalFocus?: RefObject<HTMLElement | null> | (() => HTMLElement | null)
   children: ReactNode
@@ -30,7 +38,19 @@ type SheetDialogProps = {
  * closes. Name it with a `SheetTitle` inside. Keep the state of its contents outside of it: they are
  * drawn again when the window changes shape.
  */
-export function SheetDialog({ open, onOpenChange, onClosed, className, initialFocus, finalFocus, children }: SheetDialogProps) {
+export function SheetDialog({
+  open,
+  onOpenChange,
+  onClosed,
+  className,
+  windowClasses,
+  layerClassName,
+  alert = false,
+  popupRef,
+  initialFocus,
+  finalFocus,
+  children,
+}: SheetDialogProps) {
   const sheet = useSyncExternalStore(watchWidth, () => window.matchMedia(SHEET_QUERY).matches, () => false)
   const root = {
     open,
@@ -39,26 +59,30 @@ export function SheetDialog({ open, onOpenChange, onClosed, className, initialFo
       if (!next) onClosed?.()
     },
   }
-  const popup = (shape: string) => ({ className: ['sheet-popup', shape, className].filter(Boolean).join(' '), initialFocus, finalFocus })
+  const popup = (shape: string) => ({ ref: popupRef, className: [shape, className].filter(Boolean).join(' '), initialFocus, finalFocus })
+  // A press inside a dialog never picks a part of the plan under it.
+  const layer = { className: layerClassName, 'data-plan-grab-ignore': '' }
   if (!sheet) {
+    // The other parts of an alert dialog are the same as a dialog's.
+    const Root = alert ? AlertDialog.Root : Dialog.Root
     return (
-      <Dialog.Root {...root}>
-        <Dialog.Portal>
-          <Dialog.Backdrop className="sheet-overlay" />
-          <Dialog.Popup {...popup('sheet-window')}>{children}</Dialog.Popup>
+      <Root {...root}>
+        <Dialog.Portal {...layer}>
+          <Dialog.Backdrop className={windowClasses?.overlay ?? 'sheet-overlay'} />
+          <Dialog.Popup {...popup(windowClasses?.popup ?? 'sheet-popup sheet-window')}>{children}</Dialog.Popup>
         </Dialog.Portal>
-      </Dialog.Root>
+      </Root>
     )
   }
   return (
-    <Drawer.Root {...root}>
+    <Drawer.Root {...root} disablePointerDismissal={alert}>
       <Drawer.VirtualKeyboardProvider>
-        <Drawer.Portal>
+        <Drawer.Portal {...layer}>
           <Drawer.Backdrop className="sheet-overlay sheet-drawer-overlay" />
           <Drawer.Viewport className="sheet-viewport">
-            <Drawer.Popup {...popup('sheet-drawer')}>
+            <Drawer.Popup {...popup('sheet-popup sheet-drawer')} {...(alert ? { role: 'alertdialog' } : {})}>
               <div className="sheet-handle" aria-hidden="true" />
-              <Drawer.Content>{children}</Drawer.Content>
+              <Drawer.Content className="sheet-content">{children}</Drawer.Content>
             </Drawer.Popup>
           </Drawer.Viewport>
         </Drawer.Portal>
