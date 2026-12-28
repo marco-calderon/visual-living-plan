@@ -41,7 +41,7 @@ Other agents take the same URL in their MCP config. The first time, the agent si
 | MCP tool | CLI command | Arguments besides `plan` |
 |---|---|---|
 | `plan_format` | none (the skill's `primitives.md`) | takes no `plan`; returns the format and an example plan |
-| `list_projects` | none | takes no `plan`; returns the projects on the dashboard, with how many plans each has and when it was last used |
+| `list_projects` | none | takes no `plan`; returns the projects on the dashboard, with how many plans each has and when it was last used. A project the person made that has no plans yet is in the list too |
 | `serve_plan` | `check`, then `serve` | `source` on the account server |
 | `wait_for_events` | `events` | `timeout_seconds` (default 300, at most 3600) |
 | `set_mode` | `mode` | `mode` (`review` or `watch`) |

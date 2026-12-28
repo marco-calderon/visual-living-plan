@@ -4,7 +4,23 @@ import { chromium, type Browser, type Page } from 'playwright'
 import { renderDashboardPage } from '../src/dashboardPage.ts'
 import { checkDelete } from './deletePlanChecks.ts'
 import { checkRowClicks, checkRowMotion, checkUpdateMidway, rowsStill, type RowPlans } from './planRowChecks.ts'
-import { answerProjects, checkGroupSwitch, checkManageList, checkMove, checkSectionMenu, checkSections, checkSwipe, projectPlans, type ProjectHost } from './projectGroupChecks.ts'
+import {
+  checkDrag,
+  checkDragScroll,
+  checkGroupSwitch,
+  checkManageList,
+  checkMove,
+  checkNewProject,
+  checkPressDuringRefresh,
+  checkSectionMenu,
+  checkSections,
+  checkSelection,
+  checkSwipe,
+  checkSwipeScrolls,
+  ProjectAnswers,
+  projectPlans,
+  type ProjectHost,
+} from './projectGroupChecks.ts'
 
 const HOUR = 3_600_000
 const DAY = 24 * HOUR
@@ -69,9 +85,7 @@ type Host = ProjectHost & { page: Page; deleted: string[]; polls: () => number; 
 async function open(size: { width: number; height: number }, rows: Row[] = plans()): Promise<Host> {
   const page = await browser.newPage({ viewport: size })
   const deleted: string[] = []
-  const moves: ProjectHost['moves'] = []
-  const changes: ProjectHost['changes'] = []
-  let failing = false
+  const server = new ProjectAnswers(rows)
   const errors: string[] = []
   let polls = 0
   page.on('pageerror', (error) => errors.push(error.message))
@@ -82,32 +96,23 @@ async function open(size: { width: number; height: number }, rows: Row[] = plans
       polls += 1
       const now = Date.now()
       const summary = { period: 'day', label: 'Today', from: now - HOUR, to: now, plans: 3, started: 1, running: 4, active: 1, questions: 3, durationMs: HOUR }
-      return route.fulfill({ json: { summary, plans: rows.filter((entry) => !deleted.includes(entry.id)) } })
+      return route.fulfill({ json: { summary, plans: rows.filter((entry) => !deleted.includes(entry.id)), projects: server.list().projects } })
     }
     if (url.pathname === '/api/dashboard/search') {
       return route.fulfill({ json: { terms: ['recipe'], version: url.searchParams.get('version') ?? 'live', searchedPlans: 5, plans: [], truncated: false } })
     }
-    if (url.pathname === '/api/dashboard/projects') {
-      if (failing) return route.fulfill({ status: 500, json: { error: 'Broken' } })
-      return route.fulfill(answerProjects(rows, changes, route.request().method(), route.request().postDataJSON()))
+    if (url.pathname.startsWith('/api/dashboard/projects')) {
+      return route.fulfill(server.answer(route.request().method(), url.pathname, route.request().postDataJSON()))
     }
     if (route.request().method() === 'DELETE') {
       deleted.push(url.pathname.split('/').pop() ?? '')
       return route.fulfill({ json: { ok: true } })
     }
-    if (route.request().method() === 'PUT' && url.pathname.endsWith('/project')) {
-      if (failing) return route.fulfill({ status: 500, json: { error: 'Broken' } })
-      const { project } = route.request().postDataJSON() as { project: string | null }
-      const id = url.pathname.split('/').at(-2) ?? ''
-      moves.push({ id, project })
-      Object.assign(rows.find((entry) => entry.id === id) ?? {}, { project })
-      return route.fulfill({ json: { ok: true, project } })
-    }
     return route.abort()
   })
   await page.goto('http://127.0.0.1:9477/dashboard')
   await page.waitForFunction(() => !document.querySelector('#plans')?.hasAttribute('aria-busy'))
-  return { page, deleted, moves, changes, failing: (on) => (failing = on), polls: () => polls, errors, rows }
+  return { page, deleted, server, polls: () => polls, errors, rows }
 }
 
 const titles = (page: Page) => page.locator('.dash-row-title').allTextContents()
@@ -306,7 +311,17 @@ for (const size of WIDTHS) {
     ['a plan moves to another project', checkMove],
     ['the list of projects renames, merges, and removes', checkManageList],
     ['a section has a menu to rename and remove its project', checkSectionMenu],
-    ...(size.name === 'phone' ? [['a swipe down closes a drawer', checkSwipe] as const] : []),
+    ['a plan is dragged to another section', checkDrag],
+    ['a dragged plan scrolls the page at its edges', checkDragScroll],
+    ['a refresh during a press waits for it', checkPressDuringRefresh],
+    ['several plans are selected and move together', checkSelection],
+    ['a project is created before a plan uses it', checkNewProject],
+    ...(size.name === 'phone'
+      ? ([
+          ['a swipe down closes a drawer', checkSwipe],
+          ['a swipe over the plans scrolls the page', checkSwipeScrolls],
+        ] as const)
+      : []),
   ] as const) {
     test(`${size.name}: ${what}`, { timeout: 60_000 }, async () => {
       const host = await open(size, projectPlans(row))

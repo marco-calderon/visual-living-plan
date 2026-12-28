@@ -174,6 +174,34 @@ test('an account renames, merges, and removes its projects, and keeps the rename
 
   assert.deepEqual(await (await call('projects', { project: 'Trail guide', name: null })).json(), { ok: true, name: null, plans: 2 })
   assert.deepEqual(await list(), [['Community garden', 1], 2])
+
+  // A project made here stays without a plan, beside the renames and the settings.
+  const create = (name: unknown, host = app) =>
+    host.fetch(new Request(`${BASE}/api/account/projects`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) }))
+  assert.equal((await create('Winter market', signedOut)).status, 401)
+  assert.equal((await create('No project')).status, 400)
+  const inUse = await create('community garden')
+  assert.deepEqual([inUse.status, ((await inUse.json()) as { name: string }).name], [409, 'Community garden'])
+  const made = await create(' Winter  market ')
+  assert.deepEqual([made.status, await made.json()], [201, { ok: true, name: 'Winter market' }])
+  assert.deepEqual(await list(), [['Community garden', 1], ['Winter market', 0], 2])
+  const dashboard = (await (await app.fetch(new Request(`${BASE}/api/account/dashboard?period=day`))).json()) as { projects: Array<{ name: string; plans: number; created: boolean }> }
+  assert.deepEqual(dashboard.projects.map((project) => [project.name, project.plans, project.created]), [['Community garden', 1, false], ['Winter market', 0, true]])
+
+  // Several plans move together. Only the account's own plans that are not deleted do.
+  assert.equal((await call('projects/plans', { plans: [PLAN], project: null }, signedOut)).status, 401)
+  assert.equal((await call('projects/plans', { plans: [], project: null })).status, 400)
+  assert.equal((await call('projects/plans', { plans: ['bobs-plan-000001', 'gone-plan-000001'], project: 'Winter market' })).status, 404)
+  const moved = (await (await call('projects/plans', { plans: [PLAN, 'garden-plan-0001', 'bobs-plan-000001', 'gone-plan-000001'], project: 'winter MARKET' })).json()) as { project: string; plans: string[] }
+  assert.deepEqual([moved.project, moved.plans.sort()], ['winter MARKET', [PLAN, 'garden-plan-0001'].sort()])
+  assert.equal(hostedProject(JSON.stringify(await meta('bobs-plan-000001'))), 'Community garden')
+  assert.equal((await meta('gone-plan-000001')).projectChoice, undefined)
+  assert.equal((await call('projects/plans', { plans: [PLAN, 'garden-plan-0001'], project: null })).status, 200)
+  assert.deepEqual(await list(), [['Winter market', 0], 3])
+  assert.equal((await call('projects', { project: 'Winter market', name: 'Spring market' })).status, 200)
+  assert.deepEqual(await list(), [['Spring market', 0], 3])
+  assert.equal((await call('projects', { project: 'Spring market', name: null })).status, 200)
+  assert.deepEqual(await list(), [3])
 })
 
 test('another account and a signed-out page cannot publish an edit', async () => {
