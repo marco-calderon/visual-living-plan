@@ -1,4 +1,5 @@
 import {
+  createdRecord,
   findProject,
   listProjects,
   newProject,
@@ -54,15 +55,24 @@ export async function planOwnerRenames(db: D1Database, planId: string): Promise<
   return settingsIn(row?.meta).renames
 }
 
-function saveProjectSettings(db: D1Database, userId: string, { renames, created }: ProjectSettings): D1PreparedStatement {
-  const saved = JSON.stringify({ projectRenames: Object.fromEntries(renames), projectsCreated: created })
+function changedKeys(before: Record<string, string>, after: Record<string, string>): Record<string, string | null> {
+  const changed = Object.entries(after).filter(([key, name]) => before[key] !== name)
+  const gone = Object.keys(before).filter((key) => !Object.hasOwn(after, key))
+  return Object.fromEntries([...changed, ...gone.map((key) => [key, null] as const)])
+}
+
+/** Writes only the renames and created projects that changed, so a change from another tab at the same moment stays. A null removes a name. */
+function saveProjectSettings(db: D1Database, userId: string, before: ProjectSettings, after: ProjectSettings): D1PreparedStatement {
+  const saved = JSON.stringify({
+    projectRenames: changedKeys(Object.fromEntries(before.renames), Object.fromEntries(after.renames)),
+    projectsCreated: changedKeys(createdRecord(before.created), createdRecord(after.created)),
+  })
   return db
     .prepare(
-      `INSERT INTO user_settings (user_id, meta) VALUES (?, json(?))
-       ON CONFLICT(user_id) DO UPDATE SET meta =
-         json_set(user_settings.meta, '$.projectRenames', json_extract(excluded.meta, '$.projectRenames'), '$.projectsCreated', json_extract(excluded.meta, '$.projectsCreated'))`,
+      `INSERT INTO user_settings (user_id, meta) VALUES (?, json_patch('{}', ?))
+       ON CONFLICT(user_id) DO UPDATE SET meta = json_patch(user_settings.meta, ?)`,
     )
-    .bind(userId, saved)
+    .bind(userId, saved, saved)
 }
 
 async function planRows(db: D1Database, userId: string): Promise<PlanRow[]> {
@@ -104,11 +114,11 @@ export async function accountProjectsRead(db: D1Database, userId: string): Promi
 export async function accountProjectsCreate(db: D1Database, userId: string, body: unknown): Promise<Response> {
   const asked = newProject(body)
   if ('error' in asked) return Response.json(asked, { status: 400 })
-  const { renames, created } = await readProjectSettings(db, userId)
-  const taken = findProject(asked.name, listRows(await planRows(db, userId), created).projects)
+  const saved = await readProjectSettings(db, userId)
+  const taken = findProject(asked.name, listRows(await planRows(db, userId), saved.created).projects)
   if (taken) return Response.json({ error: 'This project already exists', name: taken.name }, { status: 409 })
   // An old name used again is a project of its own from now on.
-  await saveProjectSettings(db, userId, { renames: reclaimProject(asked.name, renames) ?? renames, created: [...created, asked.name] }).run()
+  await saveProjectSettings(db, userId, saved, { renames: reclaimProject(asked.name, saved.renames) ?? saved.renames, created: [...saved.created, asked.name] }).run()
   return Response.json({ ok: true, name: asked.name }, { status: 201 })
 }
 
@@ -139,7 +149,7 @@ export async function movePlans(db: D1Database, userId: string, { ids, choice }:
     // The person uses this name again, so a rename away from it ends.
     const settings = await readProjectSettings(db, userId)
     const renames = reclaimProject(choice, settings.renames)
-    if (renames) await saveProjectSettings(db, userId, { ...settings, renames }).run()
+    if (renames) await saveProjectSettings(db, userId, settings, { ...settings, renames }).run()
   }
   return plans
 }
@@ -149,13 +159,13 @@ export async function accountProjectsChange(db: D1Database, userId: string, body
   const change = projectChange(body)
   if ('error' in change) return Response.json(change, { status: 400 })
   const rows = await planRows(db, userId)
-  const { renames, created } = await readProjectSettings(db, userId)
-  const planned = planProjectChange(change, listRows(rows, created).projects, renames, created)
+  const before = await readProjectSettings(db, userId)
+  const planned = planProjectChange(change, listRows(rows, before.created).projects, before.renames, before.created)
   if (planned.status === 'missing') return Response.json({ error: 'Project not found' }, { status: 404 })
   if (planned.status === 'taken') return Response.json({ error: 'Another project has this name', name: planned.name }, { status: 409 })
   const ids = rows.filter((row) => hostedProject(row.meta)?.toLowerCase() === planned.key).map((row) => row.id)
   await db.batch([
-    saveProjectSettings(db, userId, planned),
+    saveProjectSettings(db, userId, before, planned),
     db
       .prepare(
         `UPDATE plans SET meta = json_set(COALESCE(meta, '{}'), '$.projectChoice', ?) WHERE user_id = ? AND id IN (SELECT value FROM json_each(?))`,

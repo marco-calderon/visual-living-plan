@@ -14,7 +14,7 @@ import {
 } from './processRecord'
 import { keepProgress, metaFromProcess, metaFromRecord, metaProject, readMeta, type PlanMeta } from './store/meta'
 import { migratePlanDatabase } from './store/migrate'
-import { readCreatedProjects, readRenames, type ProjectRenames } from './planProject'
+import { createdRecord, readCreatedProjects, readRenames, type ProjectRenames } from './planProject'
 import { planEvents, planRuns, planVersions, plans, userSettings } from './store/tables'
 import { openSqliteStore } from './store/sqlite'
 import type { PlanSubmissionEvent } from './types'
@@ -105,7 +105,7 @@ function parsed<T>(value: string, fallback: T): T {
 const LOCAL_SETTINGS = 'local'
 
 /** Saves some of the settings. The others stay. */
-function saveSettings(db: Pick<Database, 'insert' | 'select'>, patch: { projectRenames?: Record<string, string>; projectsCreated?: string[] }): void {
+function saveSettings(db: Pick<Database, 'insert' | 'select'>, patch: { projectRenames?: Record<string, string>; projectsCreated?: Record<string, string> }): void {
   const meta = { ...localSettings(db), ...patch }
   db.insert(userSettings).values({ userId: LOCAL_SETTINGS, meta }).onConflictDoUpdate({ target: userSettings.userId, set: { meta } }).run()
 }
@@ -489,7 +489,7 @@ export async function openRegistryStore(dbPath: string): Promise<RegistryStore> 
           if (metaProject(readMeta(run.meta))?.toLowerCase() !== key) continue
           tx.update(planRuns).set({ meta: sql`json_set(${planRuns.meta}, '$.projectChoice', ${choice})` }).where(eq(planRuns.runId, run.runId)).run()
         }
-        saveSettings(tx, { projectRenames: Object.fromEntries(renames), projectsCreated: created })
+        saveSettings(tx, { projectRenames: Object.fromEntries(renames), projectsCreated: createdRecord(created) })
       })
     },
     projectRenames() {
@@ -502,7 +502,7 @@ export async function openRegistryStore(dbPath: string): Promise<RegistryStore> 
       return readCreatedProjects(localSettings(db)?.projectsCreated)
     },
     saveCreatedProjects(names) {
-      saveSettings(db, { projectsCreated: names })
+      saveSettings(db, { projectsCreated: createdRecord(names) })
     },
     projectChoices() {
       const choice = sql<string | null>`json_extract(${plans.meta}, '$.projectChoice')`

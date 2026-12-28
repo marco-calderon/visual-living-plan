@@ -12,6 +12,7 @@ import { projectHint, projectsNote } from '../src/mcp/projectTools.ts'
 import { projectInSource } from '../src/planMdx/frontmatter.ts'
 import { withMovedPlans, withNewProject, withRenamedProject } from '../src/projectEdits.ts'
 import {
+  createdRecord,
   listProjects,
   newProject,
   PLANS_MOVED_LIMIT,
@@ -85,9 +86,10 @@ test('the list of projects counts each plan once, under the spelling used last',
 })
 
 test('a created project stays without plans, follows a rename, and is gone after a merge or a removal', () => {
-  const created = readCreatedProjects(['Winter market', {}, ' winter  MARKET ', 'No project', 'Quilts'])
+  const created = readCreatedProjects({ a: 'Winter market', b: {}, c: ' winter  MARKET ', d: 'No project', e: 'Quilts' })
   assert.deepEqual(created, ['Winter market', 'Quilts'])
-  assert.deepEqual(readCreatedProjects({ 0: 'Quilts' }), [])
+  assert.deepEqual(readCreatedProjects(['Quilts']), [])
+  assert.deepEqual(createdRecord(created), { 'winter market': 'Winter market', quilts: 'Quilts' })
   const list = listProjects([{ id: 'a', project: 'QUILTS', usedAt: 5 }], created).projects
   assert.deepEqual(list, [
     { name: 'QUILTS', plans: 1, lastUsedAt: 5, created: true },

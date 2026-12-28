@@ -326,7 +326,7 @@ test('serve_plan saves the project, and asks for one when the plan names none', 
     const listed = JSON.parse(toolText(await client.callTool({ name: 'list_projects', arguments: {} })))
     assert.deepEqual(listed, { projects: [{ name: 'Trail guide', plans: 1, last_used: '1970-01-01T00:00:00.000Z' }], plans_without_project: 0 })
     // A project without plans is listed too, with no last use.
-    await db.prepare(`INSERT INTO user_settings (user_id, meta) VALUES ('alice', '{"projectsCreated":["Winter market"]}')`).bind().run()
+    await db.prepare(`INSERT INTO user_settings (user_id, meta) VALUES ('alice', '{"projectsCreated":{"winter market":"Winter market"}}')`).bind().run()
     const more = JSON.parse(toolText(await client.callTool({ name: 'list_projects', arguments: {} }))) as { projects: unknown[] }
     assert.deepEqual(more.projects.at(-1), { name: 'Winter market', plans: 0, last_used: null })
     await db.prepare(`DELETE FROM user_settings WHERE user_id = 'alice'`).bind().run()

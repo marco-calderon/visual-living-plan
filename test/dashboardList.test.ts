@@ -321,6 +321,25 @@ for (const size of WIDTHS) {
     })
   }
 
+  test(`${size.name}: an open project menu follows its section when a live update moves it`, async () => {
+    const { page, rows, errors } = await open(size, projectPlans(row))
+    try {
+      const button = page.getByRole('button', { name: 'Menu for Community garden' })
+      await button.click()
+      const before = await button.boundingBox()
+      Object.assign(rows.find((entry) => entry.id === 'bed-0')!, { interactionTotal: 1, interactionDone: 0, heartbeatAt: Date.now() })
+      await page.waitForFunction((y) => document.querySelector('[aria-label="Menu for Community garden"]')!.getBoundingClientRect().y < y - 20, before!.y)
+      const [now, menu] = [await button.boundingBox(), await page.getByRole('menu').boundingBox()]
+      assert.ok(now && menu && Math.abs(menu.y - (now.y + now.height + 4)) <= 1, JSON.stringify([now, menu]))
+      assert.equal(await button.getAttribute('aria-expanded'), 'true')
+      await page.keyboard.press('Escape')
+      await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Menu for Community garden')
+      assert.deepEqual(errors, [])
+    } finally {
+      await page.close()
+    }
+  })
+
   test(`${size.name}: an account with no plans says what will show up`, async () => {
     const { page } = await open(size, [])
     try {

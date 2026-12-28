@@ -456,6 +456,7 @@ export function dashboardClientScript(apiPath: string): string {
         });
         if (nodes.length === before.length && nodes.every((node, index) => node === before[index])) return;
         rows.replaceChildren(...nodes);
+        followProjectMenu();
         if (!heldRow || document.activeElement === held) return;
         const target = rows.querySelector('[data-plan="' + CSS.escape(heldRow.dataset.plan || '') + '"] [data-focus="' + held.dataset.focus + '"]');
         if (target) target.focus({ preventScroll: true });
@@ -613,11 +614,25 @@ export function dashboardClientScript(apiPath: string): string {
         const button = row && (row.querySelector('[data-focus="move"]') || row.querySelector('[data-focus="check"], [data-focus="toggle"]'));
         (button || optionsButton).focus({ preventScroll: true });
       });
-      moveDialog.addEventListener('click', (event) => {
-        if (event.target === moveDialog) moveDialog.close();
-      });
-
+      closeOnPressOutside(moveDialog, () => true);
       bottomSheet(moveDialog, () => !moveBusy);
+
+      // The dialog's own edge and the drawer's handle are not outside, and neither is a press that
+      // starts in a field and ends beside the dialog.
+      function closeOnPressOutside(dialog, mayClose) {
+        let started = false;
+        const outside = (event) => {
+          const box = dialog.getBoundingClientRect();
+          return event.target === dialog && (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom);
+        };
+        dialog.addEventListener('pointerdown', (event) => {
+          started = outside(event);
+        });
+        dialog.addEventListener('click', (event) => {
+          if (started && outside(event) && mayClose()) dialog.close();
+          started = false;
+        });
+      }
 
       // A section's menu: one popover, put under the button that opened it.
       const projectMenu = document.getElementById('project-menu');
@@ -633,8 +648,27 @@ export function dashboardClientScript(apiPath: string): string {
         button.setAttribute('aria-expanded', 'true');
         projectMenuItems[0].focus({ preventScroll: true });
       }
+      // A new drawing of the rows can move the section, or replace its button. The open menu goes along.
+      function followProjectMenu() {
+        if (!projectMenu.matches(':popover-open')) return;
+        const button = groupMenuButton(projectMenuFor);
+        if (!button) {
+          projectMenu.hidePopover();
+          return;
+        }
+        projectMenuButton = button;
+        button.setAttribute('aria-expanded', 'true');
+        placePopover(button, projectMenu, false);
+      }
+      function groupMenuButton(project) {
+        return rows.querySelector('[data-plan="' + CSS.escape('group:' + project.toLowerCase()) + '"] .dash-group-menu');
+      }
       projectMenu.addEventListener('beforetoggle', (event) => {
         if (event.newState === 'closed' && projectMenuButton) projectMenuButton.setAttribute('aria-expanded', 'false');
+      });
+      projectMenu.addEventListener('toggle', (event) => {
+        // The browser gives the focus back to the button that opened the menu, which a new drawing can have replaced.
+        if (event.newState === 'closed' && document.activeElement === document.body && projectMenuButton) projectMenuButton.focus({ preventScroll: true });
       });
       projectMenu.addEventListener('keydown', (event) => {
         const at = projectMenuItems.indexOf(document.activeElement);
@@ -662,6 +696,8 @@ export function dashboardClientScript(apiPath: string): string {
       let projectsBusy = false;
       let projectsError = '';
       let typedName = '';
+      // What the server said another project has: the text that was sent, and that project's name.
+      let takenName = null;
       // Whose menu gets the focus when the dialog closes. Empty is the options button.
       let managedProject = '';
       // A read or a request that a closed and opened dialog left behind must not draw in the new one.
@@ -675,6 +711,7 @@ export function dashboardClientScript(apiPath: string): string {
         projectsBusy = false;
         managedProject = view.project || '';
         typedName = view.project || '';
+        takenName = null;
         showProjects(view);
         projectsDialog.showModal();
         focusProjects();
@@ -731,8 +768,10 @@ export function dashboardClientScript(apiPath: string): string {
             method: 'PUT',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ project, name, merge }),
+            signal: AbortSignal.timeout(20000),
           });
           if (response.ok) saved = await response.json();
+          else if (response.status === 409) takenName = { typed: name, name: (await response.json()).name };
         } catch (error) {
           response = null;
         }
@@ -745,9 +784,12 @@ export function dashboardClientScript(apiPath: string): string {
           if (turn === projectsTurn && projectsDialog.open) leaveProject();
           return;
         }
-        // The name was taken after the list was read. Reading it again offers the merge.
-        if (response && response.status === 409) await readProjects();
-        else if (response && response.status === 400) projectsError = 'A project cannot have this name.';
+        // A name that another project has offers the merge.
+        if (response && response.status === 409) projectsError = '';
+        else if (response && response.status === 404) {
+          projectsError = 'This project is not in use any more.';
+          await readProjects();
+        } else if (response && response.status === 400) projectsError = 'A project cannot have this name.';
         else projectsError = name === null ? 'Could not remove the project. Try again.' : 'Could not rename the project. Try again.';
         projectsBusy = false;
         drawProjects();
@@ -860,7 +902,9 @@ export function dashboardClientScript(apiPath: string): string {
           else field.focus();
         });
         update();
-        actions.append(projectButton(secondary, 'Back', () => showProjects({ view: 'list' })), save);
+        const back = projectButton(secondary, 'Back', () => showProjects({ view: 'list' }));
+        back.disabled = projectsBusy;
+        actions.append(back, save);
         form.append(projectHeading('New project'), label, field, note, ...(projectsError ? [errorLine(projectsError)] : []), actions);
         return [form];
       }
@@ -878,6 +922,7 @@ export function dashboardClientScript(apiPath: string): string {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ name }),
+            signal: AbortSignal.timeout(20000),
           });
           if (response.ok) saved = await response.json();
         } catch (error) {
@@ -924,8 +969,9 @@ export function dashboardClientScript(apiPath: string): string {
         const actions = text('div', 'dash-move-actions');
         const remove = projectButton(secondary + ' dash-remove', 'Remove', () => sendProject(project, null, false));
         remove.disabled = projectsBusy;
-        const cancel = () => (projectsStart.view === 'remove' ? projectsDialog.close() : showProjects({ view: 'edit', project }));
-        actions.append(projectButton(secondary, 'Cancel', cancel), remove);
+        const back = projectButton(secondary, 'Cancel', () => (projectsStart.view === 'remove' ? projectsDialog.close() : showProjects({ view: 'edit', project })));
+        back.disabled = projectsBusy;
+        actions.append(back, remove);
         return [
           projectHeading('Remove “' + project + '”?'),
           ...removeProjectText(plans).map((line) => text('p', 'dash-move-note', line)),
@@ -950,7 +996,7 @@ export function dashboardClientScript(apiPath: string): string {
         const other = () => {
           const key = typed().toLowerCase();
           const found = key === project.toLowerCase() ? null : ((projectList && projectList.projects) || []).find((entry) => entry.name.toLowerCase() === key);
-          return found ? found.name : null;
+          return found ? found.name : takenName && takenName.typed === typed() ? takenName.name : null;
         };
         const update = () => {
           const into = other();
@@ -970,11 +1016,11 @@ export function dashboardClientScript(apiPath: string): string {
           else field.focus();
         });
         update();
-        actions.append(
-          projectButton('dash-remove-link', 'Remove', () => showProjects({ view: 'remove', project })),
-          projectButton(secondary, projectsStart.view === 'list' ? 'Back' : 'Cancel', leaveProject),
-          save,
-        );
+        const remove = projectButton('dash-remove-link', 'Remove', () => showProjects({ view: 'remove', project }));
+        const back = projectButton(secondary, projectsStart.view === 'list' ? 'Back' : 'Cancel', leaveProject);
+        remove.disabled = projectsBusy;
+        back.disabled = projectsBusy;
+        actions.append(remove, back, save);
         form.append(
           projectHeading('Edit project'),
           text('p', 'dash-move-plan', plans === null ? project : project + ', ' + plansText(plans)),
@@ -1007,15 +1053,17 @@ export function dashboardClientScript(apiPath: string): string {
         document.getElementById('dash-options').hidePopover();
         openProjects({ view: 'list' });
       });
-      projectsDialog.addEventListener('click', (event) => {
-        if (event.target === projectsDialog) projectsDialog.close();
+      // It stays open during a request, so a failure has a place to show.
+      closeOnPressOutside(projectsDialog, () => !projectsBusy);
+      projectsDialog.addEventListener('cancel', (event) => {
+        if (projectsBusy) event.preventDefault();
       });
       projectsDialog.addEventListener('close', () => {
         projectsTurn += 1;
-        const head = managedProject && rows.querySelector('[data-plan="' + CSS.escape('group:' + managedProject.toLowerCase()) + '"] .dash-group-menu');
+        const head = managedProject && groupMenuButton(managedProject);
         (head || optionsButton).focus({ preventScroll: true });
       });
-      bottomSheet(projectsDialog);
+      bottomSheet(projectsDialog, () => !projectsBusy);
 
       function motionOff() {
         return window.matchMedia('(prefers-reduced-motion: reduce)').matches;

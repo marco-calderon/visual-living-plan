@@ -649,6 +649,7 @@ export function dashboardRowsCss(): string {
     .dash-move-note { margin: var(--space-sm) 0 0; color: var(--muted); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
     .plan-btn.dash-remove { color: var(--dash-delete); }
     .dash-remove-link { height: 44px; margin-right: auto; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--dash-delete); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+    .dash-remove-link:disabled { opacity: 0.5; cursor: not-allowed; }
     .dash-remove-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .dash-projects { max-height: min(420px, 50dvh); margin: var(--space-xs) -2px 0; padding: 0 2px; overflow-y: auto; }
     .dash-projects button {

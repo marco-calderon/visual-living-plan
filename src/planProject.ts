@@ -67,12 +67,15 @@ export type ProjectList = { projects: ProjectSummary[]; loose: number }
 /** Saved names of the projects the person created, each once, without anything that is not a name. */
 export function readCreatedProjects(value: unknown): string[] {
   const names = new Map<string, string>()
-  for (const saved of Array.isArray(value) ? value : []) {
+  for (const saved of value && typeof value === 'object' && !Array.isArray(value) ? Object.values(value) : []) {
     const name = projectName(saved)
     if (name && !names.has(keyOf(name))) names.set(keyOf(name), name)
   }
   return [...names.values()]
 }
+
+/** How the created projects are saved: each name under itself in small letters, so one can be added or removed without the others. */
+export const createdRecord = (names: string[]): Record<string, string> => Object.fromEntries(names.map((name) => [keyOf(name), name]))
 
 /**
  * Counts each plan once in a project, also when it has several runs there. A project reads as its
