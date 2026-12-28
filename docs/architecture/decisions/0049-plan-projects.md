@@ -18,5 +18,7 @@ The dashboards listed every plan in one flat list. With many open plans from sev
 ## Consequences
 
 - Hosted plans published before this version are under "No project" until they are published again or moved. When no plan has a project, the dashboard shows the flat list as before.
+- Finished local runs from before this version know only their Git folder, so they are listed under the folder's name when it differs from the repository's.
+- No project can be called "No project": that name counts as none.
 - A project cannot be renamed or deleted at once: each plan is moved on its own.
 - A plan file moved to another folder is a new plan on the local service and does not keep the choice.

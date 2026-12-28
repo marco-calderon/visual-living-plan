@@ -526,6 +526,12 @@ export function dashboardClientScript(apiPath: string): string {
         else moveName.focus();
       });
       document.getElementById('move-dialog-cancel').addEventListener('click', () => moveDialog.close());
+      // The row can be drawn again while the dialog is open. Then the browser has no button to give the focus back to.
+      moveDialog.addEventListener('close', () => {
+        if (document.activeElement && document.activeElement !== document.body) return;
+        const button = movingPlan && rows.querySelector('[data-plan="' + CSS.escape(movingPlan.id) + '"] [data-focus="move"]');
+        if (button) button.focus({ preventScroll: true });
+      });
       moveDialog.addEventListener('click', (event) => {
         if (event.target === moveDialog) moveDialog.close();
       });

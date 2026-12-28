@@ -23,6 +23,13 @@ test('a project name is one trimmed line of at most 60 characters', () => {
   assert.equal(projectName(2048), '2048')
   assert.equal(projectName(['a']), null)
   assert.equal(projectName('x'.repeat(80))?.length, 60)
+  // The section for plans without a project has this name, so no project can.
+  assert.equal(projectName(' no  PROJECT '), null)
+  assert.equal(projectChoice({ project: 'No project' }), '')
+  assert.equal(projectName('\u200b\u200b'), null)
+  assert.equal(projectName('\u200d'), null)
+  assert.equal(projectName('\u202egnp.exe'), 'gnp.exe')
+  assert.equal(projectName('\u{1f469}\u200d\u{1f33e} Farm'), '\u{1f469}\u200d\u{1f33e} Farm')
   assert.equal(projectInSource(plan('Seeds', 'Community garden')), 'Community garden')
   assert.equal(projectInSource('---\nproject: [broken\n---\n# Seeds\n'), null)
   assert.equal(projectInSource('# Seeds\n'), null)

@@ -50,4 +50,4 @@ The dashboard groups your plans by project, in sections you can collapse.
 
 ### Notes
 
-Hosted plans from before this version are under *No project* until the agent publishes them again or you move them. Local plans need the service to run this version.
+Hosted plans from before this version are under *No project* until the agent publishes them again or you move them. Finished local plans from before this version are under the name of their Git folder. Local plans need the service to run this version.

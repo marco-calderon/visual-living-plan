@@ -335,6 +335,26 @@ test('a refresh keeps the open row and focus, and a long list shows the rest on 
   }
 })
 
+test('a row drawn again behind the Move to project dialog still gets the focus back', async () => {
+  const { page, rows } = await open(WIDTHS[1]!, projectPlans(row))
+  try {
+    await toggle(page, 'recipe').click()
+    const move = page.locator('[data-plan="recipe"] [aria-label="Move to project"]')
+    await move.focus()
+    await page.keyboard.press('Enter')
+    await page.getByLabel('New project').fill('Cook book')
+    await rowsStill(page)
+    Object.assign(rows.find((entry) => entry.id === 'recipe')!, { title: 'Move the recipe box, again' })
+    await page.locator('#refresh').dispatchEvent('click')
+    await page.waitForFunction(() => document.querySelector('[data-plan="recipe"] .dash-row-title')?.textContent?.includes('again'))
+    await page.keyboard.press('Enter')
+    await page.getByRole('dialog').waitFor({ state: 'hidden' })
+    await page.waitForFunction(() => document.activeElement?.closest('[data-plan="recipe"]') && document.activeElement.getAttribute('aria-label') === 'Move to project', undefined, { timeout: 3000 })
+  } finally {
+    await page.close()
+  }
+})
+
 test('the second press of a slow double-click does not press Show more, which slid under it', async () => {
   const many = Array.from({ length: 15 }, (_, index) => row(`many-${index}`, `Garden bed ${index}`, index * HOUR))
   const { page } = await open({ width: 1280, height: 1400 }, many)

@@ -1,14 +1,20 @@
 /** Longest project name kept. */
 export const PROJECT_NAME_LIMIT = 60
 
-/** A project name as a dashboard shows it: one line, trimmed, at most 60 characters. Null when there is none. */
+/** Characters that take no space or turn the text around. The joiner inside an emoji stays. */
+const HIDDEN = /[\u00ad\u061c\u200b\u200c\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g
+
+/**
+ * A project name as a dashboard shows it: one line, trimmed, at most 60 characters. Null when there
+ * is none, nothing in it can be seen, or it is "No project", the name of the section for the rest.
+ */
 export function projectName(value: unknown): string | null {
   if (typeof value !== 'string' && typeof value !== 'number') return null
-  const name = Array.from(String(value).replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim())
+  const name = Array.from(String(value).replace(HIDDEN, '').replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim())
     .slice(0, PROJECT_NAME_LIMIT)
     .join('')
     .trim()
-  return name || null
+  return /[^\s\u200d]/.test(name) && name.toLowerCase() !== 'no project' ? name : null
 }
 
 /**
