@@ -172,3 +172,20 @@ test('an unexpected failure still answers 500', async () => {
   }
   await server.sql('ALTER TABLE plans_away RENAME TO plans')
 })
+
+test('a refused mode change says why', async () => {
+  const id = 'closed-plan-0001'
+  const registered = await owner.request.post(`${server.url}/api/plans`, {
+    data: { cloudId: id, title: 'Closed plan', markdown: '# Closed plan\n\nWords\n', mode: 'watch' },
+  })
+  expect(registered.ok(), await registered.text()).toBe(true)
+  const page = await owner.newPage()
+  await page.goto(`${server.url}/plans/${id}`)
+  const toggle = page.locator('.plan-corner-actions button').first()
+  await expect(toggle).toBeVisible()
+  const closed = await owner.request.delete(`${server.url}/plans/${id}`, { headers: { origin: server.url } })
+  expect(closed.ok(), await closed.text()).toBe(true)
+  await toggle.click()
+  await expect(page.getByRole('alert')).toHaveText('Could not change mode: This plan is closed.')
+  await page.close()
+})

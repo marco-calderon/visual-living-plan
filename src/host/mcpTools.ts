@@ -326,7 +326,8 @@ export function createHostedPlanTools(options: HostedToolOptions): McpServer {
           owned.id,
           '',
         )
-        if (published.status === 409) {
+        // Only a stale revision answers with JSON. A closed plan is refused with its reason as text.
+        if (published.status === 409 && published.headers.get('content-type')?.includes('json')) {
           return text('The plan changed on the page while you published. Call wait_for_events, then serve_plan again.', true)
         }
         if (!published.ok) return text(await refusal(published, 'The plan could not be published'), true)
