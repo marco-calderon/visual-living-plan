@@ -2,7 +2,7 @@
 
 ## 2.51.1
 
-**PR:** pending
+**PR:** [#242](https://github.com/marco-calderon/visual-living-plan/pull/242)
 
 **Bump:** patch
 
