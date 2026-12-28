@@ -157,8 +157,8 @@ function DashboardPage() {
     lastShown.current?.nextElementSibling?.querySelector<HTMLElement>(".dash-row-head a, .dash-row-head button")?.focus({ preventScroll: true });
     lastShown.current = null;
   }, [fullGroups]);
-  /** The plans "Move to project" asks about. `naming` starts it in the field for a new name. */
-  const [asked, setAsked] = useState<{ ids: string[]; naming: boolean } | null>(null);
+  /** The plans "Move to project" asks about. */
+  const [asked, setAsked] = useState<string[] | null>(null);
   /** The selected plans. Null while no selection is on. */
   const [selection, setSelection] = useState<string[] | null>(null);
   const [toast, setToast] = useState("");
@@ -450,10 +450,11 @@ function DashboardPage() {
   const count = (id: DashboardFilter) => listPlans(plans, id, reader).length;
   const rows = listPlans(plans, filter, reader);
   // Without a project on any plan there is nothing to group.
-  const empty = (payload?.projects ?? []).filter((project) => project.created && project.plans === 0).map((project) => project.name);
-  const grouped = grouping.on && (empty.length > 0 || plans.some((plan) => plan.project));
+  /** Projects the person made have a section also without a plan in the period. */
+  const made = (payload?.projects ?? []).filter((project) => project.created);
+  const grouped = grouping.on && (made.length > 0 || plans.some((plan) => plan.project));
   // An empty project has nothing to wait on, work on, or finish, so only All shows it.
-  const groups = grouped ? groupPlans(rows, reader, filter === "all" ? empty : []) : [];
+  const groups = grouped ? groupPlans(rows, reader, filter === "all" ? made.map((project) => project.name) : []) : [];
   const limit = showAll ? rows.length : Math.max(ROWS_SHOWN, listPlans(rows, "waiting", reader).length);
   const shown = rows.slice(0, limit);
   const hidden = rows.length - shown.length;
@@ -467,10 +468,10 @@ function DashboardPage() {
   // The list speaks for itself. A line shows over it only when its rows may be old.
   const notice = offlineAt ? `Offline · updated ${formatWhen(offlineAt)}` : payload && error ? "Could not refresh. These plans may be out of date." : "";
 
-  function startSelection(ids: string[]) {
+  function startSelection() {
     document.getElementById("dash-options")?.hidePopover();
     setOpenPlan(null);
-    setSelection(ids);
+    setSelection([]);
   }
 
   function toggleSelected(id: string) {
@@ -493,7 +494,7 @@ function DashboardPage() {
     if (!selecting) return;
     function onKey(event: KeyboardEvent) {
       if (event.key !== "Escape" || event.defaultPrevented || document.querySelector('[role="dialog"], [role="menu"], :popover-open')) return;
-      if (event.target instanceof Element && event.target.closest(".dash-search")) return;
+      if (event.target instanceof Element && event.target.closest(".dash-search input")) return;
       endSelection();
     }
     document.addEventListener("keydown", onKey);
@@ -505,17 +506,12 @@ function DashboardPage() {
   dragging.current = {
     enabled: () => !offline && !asked && !managing,
     plansWith: (id) => (selected.includes(id) ? selected : [id]),
-    label: nameOf,
-    projects: () => projects,
     home: (ids) => sharedProject(plansOf(ids)),
     onStart: () => setMoving(true),
-    onHold: (id) => (selecting ? toggleSelected(id) : startSelection([id])),
     onDrop: (ids, project) => {
-      if (project === null) setAsked({ ids, naming: true });
-      else
-        void moveToProject(ids, project).then((ok) => {
-          if (!ok) setToast(ids.length === 1 ? "Could not move the plan. Try again." : "Could not move the plans. Try again.");
-        });
+      void moveToProject(ids, project).then((ok) => {
+        if (!ok) setToast(ids.length === 1 ? "Could not move the plan. Try again." : "Could not move the plans. Try again.");
+      });
     },
   };
   useEffect(() => {
@@ -523,11 +519,8 @@ function DashboardPage() {
     return dragPlans(listArea.current!, {
       enabled: () => now().enabled(),
       plansWith: (id) => now().plansWith(id),
-      label: (ids) => now().label(ids),
-      projects: () => now().projects(),
       home: (ids) => now().home(ids),
       onStart: () => now().onStart?.(),
-      onHold: (id) => now().onHold(id),
       onDrop: (ids, project) => now().onDrop(ids, project),
     });
   }, []);
@@ -535,8 +528,6 @@ function DashboardPage() {
   function clickRow(event: MouseEvent<HTMLLIElement>, id: string) {
     if (event.defaultPrevented) return;
     if (selecting) return toggleSelected(id);
-    const pressed = event.target instanceof Element ? event.target : null;
-    if ((event.metaKey || event.ctrlKey) && !offline && pressed?.closest(".dash-row-head") && !pressed.closest("a, button")) return startSelection([id]);
     rowClick(event.nativeEvent, event.currentTarget, () => toggleRow(id));
   }
 
@@ -550,7 +541,7 @@ function DashboardPage() {
       onClick={(event) => clickRow(event, plan.id)}
       offline={offline}
       onDelete={() => deletePlan(plan)}
-      onMove={() => setAsked({ ids: [plan.id], naming: false })}
+      onMove={() => setAsked([plan.id])}
     />
   );
 
@@ -567,7 +558,8 @@ function DashboardPage() {
       return [
         head,
         <li className="dash-group-empty" key={`empty:${group.key}`}>
-          No plans yet. <span className="dash-mouse-only">Drag a plan here.</span>
+          {made.some((project) => project.name.toLowerCase() === group.key && project.plans > 0) ? "No plans in this period." : "No plans yet."}{" "}
+          <span className="dash-mouse-only">Drag a plan here.</span>
           <span className="dash-touch-only">Hold a plan, then drag it here.</span>
         </li>,
       ];
@@ -693,7 +685,7 @@ function DashboardPage() {
                 <Folder aria-hidden="true" />
                 Manage projects
               </button>
-              <button type="button" className="dash-menu-item" disabled={offline || rows.length === 0} onClick={() => startSelection([])}>
+              <button type="button" className="dash-menu-item" disabled={offline || searching || selecting || rows.length === 0} onClick={startSelection}>
                 <ListChecks aria-hidden="true" />
                 Select plans
               </button>
@@ -763,7 +755,7 @@ function DashboardPage() {
             <Button type="button" variant="secondary" onClick={endSelection}>
               Cancel
             </Button>
-            <Button type="button" variant="primary" disabled={offline || selected.length === 0} onClick={() => setAsked({ ids: selected, naming: false })}>
+            <Button type="button" variant="primary" disabled={offline || selected.length === 0} onClick={() => setAsked(selected)}>
               Move to project
             </Button>
           </div>
@@ -787,16 +779,15 @@ function DashboardPage() {
       ) : null}
       {asked ? (
         <MoveToProject
-          key={asked.ids.join()}
-          title={nameOf(asked.ids)}
-          several={asked.ids.length > 1}
-          current={sharedProject(plansOf(asked.ids))}
+          key={asked.join()}
+          title={nameOf(asked)}
+          several={asked.length > 1}
+          current={sharedProject(plansOf(asked))}
           projects={projects}
-          naming={asked.naming}
-          onMove={(project) => moveToProject(asked.ids, project)}
+          onMove={(project) => moveToProject(asked, project)}
           onClose={() => setAsked(null)}
           finalFocus={() => {
-            const row = document.querySelector(`[data-plan="${CSS.escape(asked.ids[0] ?? "")}"]`);
+            const row = document.querySelector(`[data-plan="${CSS.escape(asked[0] ?? "")}"]`);
             // The row's own button when it is open. Otherwise what is always on the row.
             return row?.querySelector<HTMLElement>('[aria-label="Move to project"]') ?? row?.querySelector<HTMLElement>(".dash-check input, .dash-chevron") ?? optionsButton();
           }}

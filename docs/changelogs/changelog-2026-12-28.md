@@ -38,8 +38,8 @@ You can drag plans between projects, move several plans together, and create a p
 
 ### New features
 
-- Drag a plan to another project's section, or to the list of projects that shows at the bottom while you drag. On a phone, hold the plan first. Drop it on *New project* to name a new one.
-- *Select plans* in the options menu selects several plans to move together. You can also hold a plan and let go on a phone, or press Cmd or Ctrl and click on a computer.
+- Drag a plan up or down to another project's section. On a phone, hold the plan first.
+- *Select plans* in the options menu selects several plans to move together. Move them with the button at the bottom, or drag one of them.
 - *New project* in *Manage projects* creates a project with no plans. It stays on the dashboard until you remove it, and agents see its name.
 
 ### Improvements

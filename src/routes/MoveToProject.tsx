@@ -13,7 +13,6 @@ export function MoveToProject({
   several,
   current,
   projects,
-  naming,
   onMove,
   onClose,
   finalFocus,
@@ -24,8 +23,6 @@ export function MoveToProject({
   /** The key of the project they are in, empty for "No project". Null when they are in several. */
   current: string | null
   projects: string[]
-  /** Start in the field for a new name. */
-  naming: boolean
   /** Empty is "No project". Resolves false when the request failed. */
   onMove: (project: string) => Promise<boolean>
   onClose: () => void
@@ -60,7 +57,7 @@ export function MoveToProject({
       onOpenChange={setOpen}
       onClosed={onClose}
       className="dash-move"
-      initialFocus={() => (naming ? field.current : (list.current?.querySelector('button') ?? null))}
+      initialFocus={() => list.current?.querySelector('button') ?? null}
       finalFocus={finalFocus}
     >
       <SheetTitle>Move to project</SheetTitle>

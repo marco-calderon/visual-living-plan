@@ -299,7 +299,7 @@ for (const size of WIDTHS) {
     ['a plan moves to another project', checkMove],
     ['the list of projects renames, merges, and removes', checkManageList],
     ['a section has a menu to rename and remove its project', checkSectionMenu],
-    ['a plan is dragged to a section, to the tray, and to a new project', checkDrag],
+    ['a plan is dragged to another section', checkDrag],
     ['a dragged plan scrolls the page at its edges', checkDragScroll],
     ['several plans are selected and move together', checkSelection],
     ['a project is created before a plan uses it', checkNewProject],

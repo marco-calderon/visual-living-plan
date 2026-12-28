@@ -475,13 +475,33 @@ async function pointer(page: Page) {
         await page.mouse.down()
       }
     },
-    /** To the middle of an element, once it stands still. */
-    async over(selector: string, text?: string) {
-      const target = page.locator(selector, text ? { hasText: text } : {}).first()
-      await target.waitFor()
-      await page.waitForFunction(() => document.querySelector('.dash-tray')?.getAnimations().length === 0)
-      const box = (await target.boundingBox())!
-      await goTo(box.x + box.width / 2, box.y + box.height / 2)
+    /** Up or down to the head of a section, which scrolls into sight at the edge if it must. */
+    async toSection(name: string) {
+      const target = head(page, name)
+      const wait = async (edge: 'top' | 'bottom') => {
+        await goTo(at.x, edge === 'top' ? 80 : page.viewportSize()!.height - 6)
+        await page.waitForFunction(
+          ([wanted, tall]) => {
+            const node = [...document.querySelectorAll('.dash-group-toggle')].find((one) => one.textContent?.includes(wanted as string))
+            const box = node!.getBoundingClientRect()
+            // The last section is as high as the end of the page lets it.
+            const atEnd = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2
+            return box.top > 150 && (box.bottom < (tall as number) - 90 || atEnd)
+          },
+          [name, page.viewportSize()!.height],
+        )
+      }
+      let box = (await target.boundingBox())!
+      if (box.y + box.height > page.viewportSize()!.height - 80) await wait('bottom')
+      else if (box.y < 140) await wait('top')
+      // The page may still scroll on the way there.
+      for (let tries = 0; tries < 6; tries += 1) {
+        box = (await target.boundingBox())!
+        await goTo(at.x, box.y + box.height / 2)
+        await page.waitForTimeout(50)
+        box = (await target.boundingBox())!
+        if (at.y > box.y + 4 && at.y < box.y + box.height - 4) return
+      }
     },
     async release() {
       if (session) await touch('touchEnd', [])
@@ -492,28 +512,37 @@ async function pointer(page: Page) {
 
 const toast = (page: Page) => page.locator('.dash-toast')
 const toasted = (page: Page, text: string) => toast(page).getByText(text, { exact: true }).waitFor()
-const places = (page: Page) => page.locator('.dash-tray-place').allInnerTexts()
-const noDrag = async (page: Page) => assert.equal(await page.locator('.dash-ghost, .dash-tray, .dash-drop, [data-dragged], [data-dragging]').count(), 0)
+const noDrag = async (page: Page) => assert.equal(await page.locator('.dash-ghost, .dash-drop, [data-dragged], [data-dragging]').count(), 0)
 
-/** A plan dragged to a section, to the tray, to a new project, and to nowhere. */
+/** A plan dragged to another section, and to nowhere. The row keeps its look and moves up and down only. */
 export async function checkDrag({ page, server }: ProjectHost) {
   await head(page, 'Trail guide').waitFor()
   const hand = await pointer(page)
 
-  // Onto a section, which gets a frame. The tray has every other project.
+  // The dragged row looks as it does in the list, and stays in its column wherever the pointer goes.
+  const row = page.locator('[data-plan="recipe"]')
   await hand.press('recipe')
-  await hand.goTo(120, 400)
-  await page.locator('.dash-tray').waitFor()
-  assert.equal(await page.locator('.dash-ghost').innerText(), 'Move the recipe box to the new search index')
-  assert.equal(await page.locator('[data-dragged]').evaluate((row) => getComputedStyle(row).opacity), '0.35')
-  assert.deepEqual(await places(page), ['Community garden', 'Trail guide', 'No project', 'New project'])
+  const from = (await row.locator('.dash-row-head').boundingBox())!
+  const looks = await row.locator('.dash-row-head').innerText()
+  await hand.goTo(30, from.y + 60)
+  const lifted = page.locator('.dash-ghost .dash-row-head')
+  await lifted.waitFor()
+  assert.equal(await lifted.innerText(), looks)
+  assert.equal(await lifted.locator('.dash-ring, .dash-chevron').count(), 2)
+  assert.equal(await row.evaluate((node) => getComputedStyle(node).opacity), '0.35')
+  for (const x of [30, 300]) {
+    await hand.goTo(x, from.y + 60)
+    const box = (await lifted.boundingBox())!
+    assert.ok(Math.abs(box.x - from.x) <= 1 && Math.abs(box.width - from.width) <= 1, JSON.stringify([box, from]))
+    assert.ok(box.y > from.y + 20)
+  }
   await noSideScroll(page)
-  await hand.over('.dash-group-toggle', 'Trail guide')
-  await page.locator('.dash-drop').waitFor()
-  // Around all of the section.
+
+  // A section under it gets a frame around all of it.
+  await hand.toSection('Trail guide')
   await page.waitForFunction(() => {
-    const [frame, last] = ['.dash-drop', '[data-plan="podcast"]'].map((part) => document.querySelector(part)!.getBoundingClientRect())
-    return Math.abs(frame!.bottom - last!.bottom) <= 2
+    const [frame, last] = ['.dash-drop:not([hidden])', '[data-plan="podcast"]'].map((part) => document.querySelector(part)?.getBoundingClientRect())
+    return Boolean(frame && last && Math.abs(frame.bottom - last.bottom) <= 2)
   })
   await hand.release()
   await toasted(page, 'Plan moved to “Trail guide”.')
@@ -523,58 +552,59 @@ export async function checkDrag({ page, server }: ProjectHost) {
   assert.equal(await page.locator('.dash-chevron[aria-expanded="true"]').count(), 0)
   assert.match(page.url(), /\/dashboard$/)
 
-  // Onto the tray.
+  // A collapsed section takes a plan too, and opens. The page scrolls to the last one.
+  await head(page, 'No project').click()
   await hand.press('trail')
-  await hand.goTo(120, 400)
-  await hand.over('.dash-tray-place', 'No project')
-  assert.equal(await page.locator('.dash-tray-place[data-over]').innerText(), 'No project')
+  await hand.toSection('No project')
   await hand.release()
   await toasted(page, 'Plan moved to “No project”.')
   assert.deepEqual(server.moves.splice(0), [{ ids: ['trail'], project: null }])
+  assert.equal(await head(page, 'No project').getAttribute('aria-expanded'), 'true')
 
-  // Its own section, and Escape or the title bar, leave it where it is.
+  // Its own section leaves it where it is.
   await hand.press('podcast')
-  await hand.goTo(120, 400)
-  await hand.over('.dash-group-toggle', 'Trail guide')
+  await hand.toSection('Trail guide')
   assert.equal(await page.locator('.dash-drop').isVisible(), false)
   await hand.release()
   await noDrag(page)
+
+  // So does Escape, also when the pointer goes back to the title before it lets go.
   await hand.press('podcast')
-  await hand.goTo(120, 400)
-  await hand.over('.dash-tray-place', 'Community garden')
+  const title = (await rowPart(page, 'podcast', '.dash-row-title').boundingBox())!
+  await hand.toSection('Community garden')
+  await page.locator('.dash-drop').waitFor()
   await page.keyboard.press('Escape')
   await noDrag(page)
+  await hand.goTo(title.x + 20, title.y + 10)
   await hand.release()
+  await page.waitForTimeout(100)
+  assert.equal(await page.locator('.dash-chevron[aria-expanded="true"]').count(), 0)
+  assert.match(page.url(), /\/dashboard$/)
   assert.deepEqual(server.moves, [])
 
   // A failed move says so and changes nothing.
   server.failing = true
   await hand.press('podcast')
-  await hand.goTo(120, 400)
-  await hand.over('.dash-tray-place', 'Community garden')
+  await hand.toSection('Community garden')
   await hand.release()
   await toasted(page, 'Could not move the plan. Try again.')
   assert.deepEqual(await under(page, 'Trail guide'), ['Move the recipe box to the new search index', 'Podcast notes template'])
   server.failing = false
 
-  // "New project" asks for the name.
-  await hand.press('podcast')
-  await hand.goTo(120, 400)
-  await hand.over('.dash-tray-place[data-new]')
-  await hand.release()
-  await dialog(page).waitFor()
-  await page.waitForFunction(() => document.activeElement?.matches('[role="dialog"] input, dialog input'))
-  await page.keyboard.type('Radio')
-  await page.keyboard.press('Enter')
-  await dialog(page).waitFor({ state: 'hidden' })
-  await toasted(page, 'Plan moved to “Radio”.')
-  await head(page, 'Radio').waitFor()
-  assert.deepEqual(server.moves, [{ ids: ['podcast'], project: 'Radio' }])
-
   // A click still does what it did.
   await rowPart(page, 'podcast', '.dash-ring').click()
   await rowsStill(page)
   assert.equal(await chevron(page, 'podcast').getAttribute('aria-expanded'), 'true')
+
+  // The flat list has no sections, so nothing drags there.
+  await page.getByRole('button', { name: 'Filter and search options' }).click()
+  await page.getByLabel('Group by project').uncheck()
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(() => !document.querySelector('.dash-group'))
+  await hand.press('podcast')
+  await hand.goTo(120, 300)
+  await noDrag(page)
+  await hand.release()
 }
 
 /** A plan held near the edge of the window scrolls the page to the sections that are out of sight. */
@@ -585,16 +615,12 @@ export async function checkDragScroll({ page, server }: ProjectHost) {
   await rowsStill(page)
   const hand = await pointer(page)
   await hand.press('recipe')
-  await hand.goTo(120, 250)
-  const tray = (await page.locator('.dash-tray').boundingBox())!
-  const before = await page.evaluate(() => window.scrollY)
-  await hand.goTo(120, tray.y - 20)
-  await page.waitForFunction((from) => window.scrollY > from + 100, before)
+  await hand.goTo(120, 280)
+  await hand.goTo(120, 552)
   await page.waitForFunction(() => window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2)
-  await hand.goTo(120, 200)
-  await hand.goTo(120, 90)
-  await page.waitForFunction(() => window.scrollY < 40)
-  await hand.over('.dash-tray-place', 'Trail guide')
+  await hand.goTo(120, 80)
+  await page.waitForFunction(() => window.scrollY < 2)
+  await hand.toSection('Trail guide')
   await hand.release()
   await toasted(page, 'Plan moved to “Trail guide”.')
   assert.equal(server.moves.length, 1)
@@ -660,42 +686,77 @@ export async function checkSelection({ page, server }: ProjectHost) {
   assert.deepEqual(server.moves.splice(0), [{ ids: ['recipe', 'trail', 'loose'], project: 'Trail guide' }])
   assert.deepEqual(await heads(page), ['Trail guide', 'Community garden'])
 
-  // Cmd or Ctrl and a click starts it on a computer, a held finger on a phone. Escape ends it.
+  // Only the menu starts it: a finger that holds a row and lets go does not, and neither does Cmd or Ctrl and a click.
   const hand = await pointer(page)
-  const start = async (id: string) => {
-    if (isPhone(page)) {
-      await hand.press(id)
-      await page.locator('.dash-ghost').waitFor()
-      await hand.release()
-    } else await rowPart(page, id, '.dash-ring').click({ modifiers: ['ControlOrMeta'] })
-    await bar(page).getByText('1 selected').waitFor()
-    assert.deepEqual(await chosen(page), [id])
+  if (isPhone(page)) {
+    await hand.press('loose')
+    await page.locator('.dash-ghost').waitFor()
+    await hand.release()
+    await page.waitForTimeout(100)
+    assert.equal(await page.locator('.dash-chevron[aria-expanded="true"]').count(), 0)
+  } else {
+    await rowPart(page, 'loose', '.dash-ring').click({ modifiers: ['ControlOrMeta'] })
+    await rowsStill(page)
+    await page.keyboard.press('Escape')
+    if ((await chevron(page, 'loose').getAttribute('aria-expanded')) === 'true') await chevron(page, 'loose').click()
+    await rowsStill(page)
   }
-  await start('loose')
   await noDrag(page)
+  assert.equal(await checks(page).count(), 0)
+  assert.equal(await bar(page).isVisible(), false)
+  const start = async () => {
+    await page.getByRole('button', { name: 'Filter and search options' }).click()
+    await page.getByRole('button', { name: 'Select plans' }).click()
+    await bar(page).waitFor()
+  }
+
+  // While it is on, the menu does not start it again. Escape ends it.
+  await start()
+  await page.getByRole('button', { name: 'Filter and search options' }).click()
+  assert.equal(await page.getByRole('button', { name: 'Select plans' }).isDisabled(), true)
+  await page.keyboard.press('Escape')
+  await page.locator('#dash-options').waitFor({ state: 'hidden' })
   await page.keyboard.press('Escape')
   await bar(page).waitFor({ state: 'hidden' })
   await focusOn(page, 'Filter and search options')
 
-  // A drag of one selected plan takes all of them. Another plan goes alone and leaves the selection.
-  await start('loose')
+  // The bar fits on a narrow phone.
+  await start()
+  await rowPart(page, 'loose', '.dash-check input').click()
   await rowPart(page, 'podcast', '.dash-check input').click()
   await bar(page).getByText('2 selected').waitFor()
-  await hand.press('bed-0')
-  await hand.goTo(120, 400)
-  await hand.over('.dash-tray-place', 'No project')
-  await hand.release()
-  await toasted(page, 'Plan moved to “No project”.')
-  assert.deepEqual(await chosen(page), ['loose', 'podcast'])
+  if (isPhone(page)) {
+    await page.setViewportSize({ width: 320, height: 700 })
+    const [count, cancel] = [await bar(page).locator('p').evaluate((node) => {
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      return range.getBoundingClientRect().right
+    }), (await bar(page).getByRole('button', { name: 'Cancel' }).boundingBox())!]
+    assert.ok(count <= cancel.x, `${count} ${cancel.x}`)
+    await noSideScroll(page)
+    await page.setViewportSize({ width: 390, height: 844 })
+  }
+
+  // Another plan goes alone and leaves the selection. A drag of one selected plan takes all of them.
   await hand.press('podcast')
-  await hand.goTo(120, 400)
-  assert.equal(await page.locator('.dash-ghost').innerText(), '2\n2 plans')
+  await hand.goTo(120, 300)
+  await page.locator('.dash-ghost-count').waitFor()
+  assert.equal(await page.locator('.dash-ghost-count').innerText(), '2')
+  assert.equal(await page.locator('.dash-ghost .dash-check').count(), 1)
   assert.equal(await page.locator('[data-dragged]').count(), 2)
-  await hand.over('.dash-tray-place', 'Community garden')
+  await page.keyboard.press('Escape')
+  await hand.release()
+  await hand.press('bed-0')
+  await hand.toSection('Trail guide')
+  await hand.release()
+  await toasted(page, 'Plan moved to “Trail guide”.')
+  assert.deepEqual((await chosen(page)).sort(), ['loose', 'podcast'])
+  await hand.press('podcast')
+  await hand.toSection('Community garden')
   await hand.release()
   await toasted(page, '2 plans moved to “Community garden”.')
   await bar(page).waitFor({ state: 'hidden' })
-  assert.deepEqual(server.moves.map((made) => [made.ids, made.project]), [[['bed-0'], null], [['loose', 'podcast'], 'Community garden']])
+  assert.deepEqual(server.moves.map((made) => [made.ids, made.project]), [[['bed-0'], 'Trail guide'], [['loose', 'podcast'], 'Community garden']])
 }
 
 /** A project made before a plan uses it: its section, a plan that comes and goes, a rename, and a removal. */
@@ -750,15 +811,13 @@ export async function checkNewProject({ page, server }: ProjectHost) {
   // A plan dropped on its text goes in. When the plan leaves, the project stays.
   const hand = await pointer(page)
   await hand.press('loose')
-  await hand.goTo(120, 300)
-  await hand.over('.dash-tray-place', 'Winter market')
+  await hand.toSection('Winter market')
   await hand.release()
   await toasted(page, 'Plan moved to “Winter market”.')
   assert.deepEqual(await under(page, 'Winter market'), ['Plan the closing party'])
   assert.equal(await page.locator('.dash-group-empty').count(), 0)
   await hand.press('loose')
-  await hand.goTo(120, 300)
-  await hand.over('.dash-tray-place', 'Trail guide')
+  await hand.toSection('Trail guide')
   await hand.release()
   await page.locator('.dash-group-empty').waitFor()
   assert.deepEqual(server.moves.map((move) => move.project), ['Winter market', 'Trail guide'])
@@ -794,17 +853,5 @@ export async function checkSwipeScrolls({ page, server }: ProjectHost) {
   assert.equal(await page.locator('.dash-chevron[aria-expanded="true"]').count(), 0)
   assert.equal(await bar(page).isVisible(), false)
 
-  // Held where the tray comes up: the small move of a finger must not drop the plan on it.
-  await rowPart(page, 'loose', '.dash-row-title').evaluate((node) => node.scrollIntoView({ block: 'end', behavior: 'instant' }))
-  const box = (await rowPart(page, 'loose', '.dash-row-title').boundingBox())!
-  const session = await page.context().newCDPSession(page)
-  const at = (y: number) => ({ touchPoints: [{ x: 60, y: box.y + box.height / 2 + y }] })
-  await session.send('Input.dispatchTouchEvent', { type: 'touchStart', ...at(0) })
-  await page.waitForTimeout(450)
-  await session.send('Input.dispatchTouchEvent', { type: 'touchMove', ...at(-12) })
-  await page.waitForTimeout(300)
-  await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-  await page.waitForTimeout(200)
-  await noDrag(page)
   assert.deepEqual(server.moves, [])
 }

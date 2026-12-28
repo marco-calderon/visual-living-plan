@@ -265,7 +265,9 @@ export async function startRegistryServer(options: {
 
   /** Save the project the person chose for these plans and their finished runs. Returns the ids that moved. */
   function movePlans(ids: string[], choice: string): string[] {
-    const moved = ids.filter((id) => store.setProject(id, choice))
+    // Not a plan that another tab deleted a moment ago.
+    const listed = new Set(projectPlans().map((plan) => plan.id))
+    const moved = ids.filter((id) => listed.has(id) && store.setProject(id, choice))
     if (choice && moved.length > 0) endRename(choice)
     return moved
   }

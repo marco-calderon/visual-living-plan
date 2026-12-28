@@ -211,7 +211,7 @@ export function dashboardMainHtml(): string {
           <fieldset><legend>View</legend>
             <label class="dash-option"><input type="checkbox" id="group-projects" checked />Group by project</label>
             <button type="button" class="dash-menu-item" id="manage-projects">${DASHBOARD_ICONS.folder}Manage projects</button>
-            <button type="button" class="dash-menu-item" id="select-plans">${DASHBOARD_ICONS.select}Select plans</button>
+            <button type="button" class="dash-menu-item" id="select-plans" disabled>${DASHBOARD_ICONS.select}Select plans</button>
           </fieldset>
           <fieldset><legend>Search</legend>
             <label class="dash-option"><input type="checkbox" id="search-versions" />Include saved versions</label>

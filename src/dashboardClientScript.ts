@@ -284,7 +284,7 @@ export function dashboardClientScript(apiPath: string): string {
           const move = iconAction('button', 'plan-btn plan-btn-secondary', 'Move to project', moveIcon);
           move.type = 'button';
           move.dataset.focus = 'move';
-          move.addEventListener('click', () => askMove([record.id], false));
+          move.addEventListener('click', () => askMove([record.id]));
           node.append(move);
           const remove = iconAction('button', 'dash-delete', 'Delete', removeIcon);
           remove.type = 'button';
@@ -311,8 +311,6 @@ export function dashboardClientScript(apiPath: string): string {
         row.addEventListener('click', (event) => {
           if (event.defaultPrevented) return;
           if (selection) return toggleSelected(record.id);
-          const on = event.target;
-          if ((event.metaKey || event.ctrlKey) && on.closest('.dash-row-head') && !on.closest('a, button')) return startSelection([record.id]);
           rowClick(event, row, () => toggleRow(record.id));
         });
         return row;
@@ -358,7 +356,8 @@ export function dashboardClientScript(apiPath: string): string {
       }
 
       function renderGroupEmpty(group) {
-        const item = text('li', 'dash-group-empty', 'No plans yet. ');
+        const elsewhere = ((latest && latest.projects) || []).some((project) => project.name.toLowerCase() === group.key && project.plans > 0);
+        const item = text('li', 'dash-group-empty', elsewhere ? 'No plans in this period. ' : 'No plans yet. ');
         item.dataset.plan = 'empty:' + group.key;
         item.append(text('span', 'dash-mouse-only', 'Drag a plan here.'), text('span', 'dash-touch-only', 'Hold a plan, then drag it here.'));
         return item;
@@ -535,8 +534,7 @@ export function dashboardClientScript(apiPath: string): string {
       let movingPlans = [];
       let moveBusy = false;
 
-      // naming starts in the field for a new name.
-      function askMove(ids, naming) {
+      function askMove(ids) {
         movingPlans = ids;
         movePlan.textContent = nameOf(ids);
         moveName.value = '';
@@ -556,7 +554,6 @@ export function dashboardClientScript(apiPath: string): string {
           }),
         );
         moveDialog.showModal();
-        if (naming) moveName.focus();
       }
 
       async function sendMove(name) {
@@ -1117,7 +1114,8 @@ export function dashboardClientScript(apiPath: string): string {
           button.querySelector('span').textContent = String(listPlans(plans, button.dataset.filter, reader).length);
         }
         const matching = listPlans(plans, filter, reader);
-        const unused = (payload.projects || []).filter((project) => project.created && project.plans === 0).map((project) => project.name);
+        // Projects the person made have a section also without a plan in the period.
+        const unused = (payload.projects || []).filter((project) => project.created).map((project) => project.name);
         // Without a project on any plan there is nothing to group.
         const grouped = grouping.on && (unused.length > 0 || plans.some((plan) => plan.project));
         // An empty project has nothing to wait on, work on, or finish, so only All shows it.
@@ -1183,6 +1181,7 @@ export function dashboardClientScript(apiPath: string): string {
       // Selecting plans, to move them together. The rows show a check in place of the ring.
       const selectionBar = document.getElementById('selection');
       const selectionCount = document.getElementById('selection-count');
+      const selectButton = document.getElementById('select-plans');
       const selectionMove = document.getElementById('selection-move');
 
       // Selected plans that are still there.
@@ -1198,11 +1197,12 @@ export function dashboardClientScript(apiPath: string): string {
         const said = count + ' selected';
         if (selectionCount.textContent !== said) selectionCount.textContent = said;
         selectionMove.disabled = count === 0;
+        selectButton.disabled = Boolean(selection) || list.hidden || !latest || latest.plans.length === 0;
       }
 
-      async function startSelection(ids) {
+      async function startSelection() {
         openPlan = null;
-        selection = ids;
+        selection = [];
         drawSelection();
         await rowsStill(rows);
         if (latest) drawRows(latest);
@@ -1237,19 +1237,19 @@ export function dashboardClientScript(apiPath: string): string {
         if (latest) drawRows(latest);
       }
 
-      document.getElementById('select-plans').addEventListener('click', () => {
+      selectButton.addEventListener('click', () => {
         document.getElementById('dash-options').hidePopover();
-        startSelection([]);
+        startSelection();
       });
       function cancelSelection() {
         endSelection();
         optionsButton.focus({ preventScroll: true });
       }
       document.getElementById('selection-cancel').addEventListener('click', cancelSelection);
-      selectionMove.addEventListener('click', () => askMove(selectedPlans(), false));
+      selectionMove.addEventListener('click', () => askMove(selectedPlans()));
       document.addEventListener('keydown', (event) => {
         if (event.key !== 'Escape' || !selection || event.defaultPrevented || document.querySelector('dialog[open], :popover-open')) return;
-        if (event.target instanceof Element && event.target.closest('.dash-search')) return;
+        if (event.target instanceof Element && event.target.closest('.dash-search input')) return;
         cancelSelection();
       });
 
@@ -1270,13 +1270,9 @@ export function dashboardClientScript(apiPath: string): string {
       dragPlans(list, {
         enabled: () => painted && !document.querySelector('dialog[open]'),
         plansWith: (id) => (selectedPlans().includes(id) ? selectedPlans() : [id]),
-        label: nameOf,
-        projects: () => projectNames(latest.plans, latest.projects),
         home: (ids) => sharedProject(plansOf(ids)),
-        onHold: (id) => (selection ? toggleSelected(id) : startSelection([id])),
         onDrop: async (ids, project) => {
-          if (project === null) askMove(ids, true);
-          else if (!(await movePlans(ids, project))) toast(ids.length === 1 ? 'Could not move the plan. Try again.' : 'Could not move the plans. Try again.');
+          if (!(await movePlans(ids, project))) toast(ids.length === 1 ? 'Could not move the plan. Try again.' : 'Could not move the plans. Try again.');
         },
       });
 
