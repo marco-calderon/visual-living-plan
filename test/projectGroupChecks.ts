@@ -329,6 +329,22 @@ export async function checkManageList({ page, server }: ProjectHost) {
   await page.getByRole('dialog', { name: 'Projects' }).waitFor()
   assert.deepEqual(await listed(page).locator('strong').allInnerTexts(), ['Community garden', 'Cook book', 'Trail guide'])
 
+  // A list that does not arrive after the change does not hold the dialog.
+  let hang = true
+  await page.route('**/projects', (route) => (hang && route.request().method() === 'GET' ? undefined : route.fallback()))
+  await listed(page).filter({ hasText: 'Cook book' }).click()
+  await name.fill('Cookbook')
+  await rename.click()
+  await head(page, 'Cookbook').waitFor({ state: 'attached' })
+  await page.keyboard.press('Escape')
+  await closed(page)
+  hang = false
+  await openList(page)
+  await listed(page).filter({ hasText: 'Cookbook' }).click()
+  await name.fill('Cook book')
+  await page.keyboard.press('Enter')
+  await page.getByRole('dialog', { name: 'Projects' }).waitFor()
+
   // A name in use, in any capitals, says that it merges before anything is sent.
   await listed(page).filter({ hasText: 'Cook book' }).click()
   await name.fill('trail GUIDE')
@@ -361,7 +377,7 @@ export async function checkManageList({ page, server }: ProjectHost) {
   assert.deepEqual(await heads(page), ['Trail guide', 'No project'])
   assert.deepEqual(
     server.changes.map((change) => [change.project, change.name, change.merge]),
-    [['Recipe box', 'Trail\u200b guide', false], ['Recipe box', 'Cook book', false], ['Cook book', 'trail GUIDE', true], ['Community garden', null, false]],
+    [['Recipe box', 'Trail\u200b guide', false], ['Recipe box', 'Cook book', false], ['Cook book', 'Cookbook', false], ['Cookbook', 'Cook book', false], ['Cook book', 'trail GUIDE', true], ['Community garden', null, false]],
   )
 }
 

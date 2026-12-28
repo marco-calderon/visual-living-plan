@@ -35,6 +35,8 @@ export function ManageProjects({
   const [unread, setUnread] = useState(false)
   const [name, setName] = useState('project' in start ? start.project : '')
   const [pending, setPending] = useState(false)
+  /** The change itself is on its way. The list that is read after it does not keep the dialog open. */
+  const sending = useRef(false)
   const [error, setError] = useState('')
   /** What the server said another project has: the text that was sent, and that project's name. */
   const [taken, setTaken] = useState<{ typed: string; name: string } | null>(null)
@@ -43,7 +45,7 @@ export function ManageProjects({
 
   async function load() {
     setUnread(false)
-    const response = await fetch(API, { credentials: 'include' }).catch(() => null)
+    const response = await fetch(API, { credentials: 'include', signal: AbortSignal.timeout(20_000) }).catch(() => null)
     const body = response?.ok ? ((await response.json().catch(() => null)) as ProjectList | null) : null
     if (body) setList(body)
     else setUnread(true)
@@ -79,6 +81,7 @@ export function ManageProjects({
   async function send(project: string, next: string | null, merge: boolean) {
     if (pending) return
     setPending(true)
+    sending.current = true
     setError('')
     const response = await fetch(API, {
       method: 'PUT',
@@ -87,6 +90,7 @@ export function ManageProjects({
       body: JSON.stringify({ project, name: next, merge }),
       signal: AbortSignal.timeout(20_000),
     }).catch(() => null)
+    sending.current = false
     if (response?.ok) {
       const saved = (await response.json()) as { name: string | null }
       await onChanged(project, saved.name)
@@ -104,11 +108,14 @@ export function ManageProjects({
     } else if (response?.status === 400) setError('A project cannot have this name.')
     else setError(next === null ? 'Could not remove the project. Try again.' : 'Could not rename the project. Try again.')
     setPending(false)
+    // The pressed button was disabled during the request, so it lost the focus.
+    if (document.activeElement === document.body) heading.current?.focus()
   }
 
   async function create(typed: string) {
     if (pending) return
     setPending(true)
+    sending.current = true
     setError('')
     const response = await fetch(API, {
       method: 'POST',
@@ -117,6 +124,7 @@ export function ManageProjects({
       body: JSON.stringify({ name: typed }),
       signal: AbortSignal.timeout(20_000),
     }).catch(() => null)
+    sending.current = false
     if (response?.ok) {
       const saved = (await response.json()) as { name: string }
       await onCreated(saved.name)
@@ -129,6 +137,8 @@ export function ManageProjects({
     else if (response?.status === 400) setError('A project cannot have this name.')
     else setError('Could not create the project. Try again.')
     setPending(false)
+    // The pressed button was disabled during the request, so it lost the focus.
+    if (document.activeElement === document.body) heading.current?.focus()
   }
 
   let content: ReactNode
@@ -320,7 +330,7 @@ export function ManageProjects({
       open={open}
       // It stays open during a request, so a failure has a place to show.
       onOpenChange={(next) => {
-        if (next || !pending) setOpen(next)
+        if (next || !sending.current) setOpen(next)
       }}
       onClosed={onClose}
       className="dash-move"
