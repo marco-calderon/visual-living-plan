@@ -135,7 +135,9 @@ export function AgentMessageTray({
   // Changing sides: out on one, then in on the other.
   const [leaving, setLeaving] = useState(false)
   const [dragging, setDragging] = useState(false)
-  const [unread, setUnread] = useState<string | null>(null)
+  // The key is set only by a reply that arrived on this page. One that is there already came together
+  // with the first message, which is what puts this component on the page.
+  const [unread, setUnread] = useState<string | null>(() => (open ? null : (attentionKey ?? null)))
   const [openingReply, setOpeningReply] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
   const list = useRef<HTMLDivElement>(null)

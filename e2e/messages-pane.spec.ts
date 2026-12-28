@@ -349,6 +349,9 @@ test.describe('phone', () => {
       await page.setViewportSize(size)
       await load(page)
       await expect(pane(page)).toBeHidden()
+      for (const selector of ['.review-bar button', '.plan-agent-toggle', '.plan-grab-toggle', '.plan-approve-button', '.plan-toc-toggle']) {
+        await expect(page.locator(selector).first()).toBeVisible()
+      }
       const overlaps = await page.evaluate(() => {
         const boxes = ['.review-bar button', '.plan-agent-toggle', '.plan-grab-toggle', '.plan-approve-button', '.plan-toc-toggle'].map(
           (selector) => ({ selector, box: document.querySelector(selector)!.getBoundingClientRect() }),
