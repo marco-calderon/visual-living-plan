@@ -20,12 +20,15 @@ The page uses the document design in [DESIGN.md](../../DESIGN.md). Light and dar
 ---
 title: Rate limiting rollout
 summary: One sentence a person can scan.
+project: api-gateway
 agent: local-cursor
 mode: watch
 ---
 ```
 
 `mode` is `watch` or `review`. `set_mode` (or `live-plan mode`) switches the page; frontmatter `mode` is only recorded on the parsed plan.
+
+`project` is the repository or product the plan belongs to. The dashboards list plans in one section per project, so use the same name in every plan of one project. Capitals do not matter, and a name has at most 60 characters. A plan without one goes under its Git repository on the local service, and under "No project" on an account. The person can move a plan to another project on the dashboard, and that choice wins over this field.
 
 ## phase
 

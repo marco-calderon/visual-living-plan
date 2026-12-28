@@ -72,7 +72,7 @@ Skip when the change is a single obvious step, the user asked for plain prose, o
 
 ## Loop
 
-1. Write the plan in a `.plan.md` file: title, short summary, phases, a `<workflow>` component, then only the interactions you need now. The workflow component is required. It is the execution path. Schemas are in [primitives.md](primitives.md). Without this skill's files at hand, call `plan_format` once: it returns the same reference and an example plan.
+1. Write the plan in a `.plan.md` file: title, short summary, `project` (the repository or product name, the same in every plan of it), phases, a `<workflow>` component, then only the interactions you need now. The workflow component is required. It is the execution path. Schemas are in [primitives.md](primitives.md). Without this skill's files at hand, call `plan_format` once: it returns the same reference and an example plan.
 2. Publish: `serve_plan`. It checks the plan first. A plan with an error is refused and nothing is published: fix what it reports and call it again. Otherwise it returns the plan `id`, the page `url`, and the `mode`. Give the person the URL, and open it for them the first time (see Opening the page).
    - **Account server:** the first call has no `plan`. Keep the returned `id` for every later call. Each time you change the file, call `serve_plan` again with that `id` and the whole new `source`; that is what updates the page.
    - **This computer:** pass the file's absolute path. The page follows the file when you save it, so one `serve_plan` is enough. Call it again after a larger edit to check the file.

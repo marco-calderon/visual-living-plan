@@ -1,0 +1,171 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { openQuestions, planActivity, type DashboardPayload } from '../src/dashboard.ts'
+import { groupPlans, listPlans, projectNames, type PlanReader } from '../src/dashboardFormat.ts'
+import { readGitSnapshot, repositoryName } from '../src/gitStatus.ts'
+import { parsePlan } from '../src/parse.ts'
+import { projectInSource } from '../src/planMdx/frontmatter.ts'
+import { distinctProjects, planProject, projectChoice, projectName } from '../src/planProject.ts'
+import { searchPlans } from '../src/planSearch.ts'
+import { startRegistryServer } from '../src/registryService.ts'
+
+const WORKFLOW = '<workflow id="path" title="Path">\n```workflow\none | One | one\n```\n</workflow>\n'
+const plan = (title: string, project?: string) =>
+  `---\ntitle: ${title}\n${project ? `project: ${project}\n` : ''}---\n# ${title}\n\n<phase id="one" title="One" status="active">\nWork.\n</phase>\n\n${WORKFLOW}`
+
+test('a project name is one trimmed line of at most 60 characters', () => {
+  assert.equal(projectName('  Recipe \n box '), 'Recipe box')
+  assert.equal(projectName('   '), null)
+  assert.equal(projectName(2048), '2048')
+  assert.equal(projectName(['a']), null)
+  assert.equal(projectName('x'.repeat(80))?.length, 60)
+  // The section for plans without a project has this name, so no project can.
+  assert.equal(projectName(' no  PROJECT '), null)
+  assert.equal(projectChoice({ project: 'No project' }), '')
+  assert.equal(projectName('\u200b\u200b'), null)
+  for (const hidden of ['\u200c', '\u200d', '\u3164']) assert.equal(projectName(hidden), null)
+  assert.equal(projectName('shelf\u200cful'), 'shelf\u200cful')
+  assert.equal(projectName('\u202egnp.exe'), 'gnp.exe')
+  assert.equal(projectName('\u{1f469}\u200d\u{1f33e} Farm'), '\u{1f469}\u200d\u{1f33e} Farm')
+  assert.equal(projectInSource(plan('Seeds', 'Community garden')), 'Community garden')
+  assert.equal(projectInSource('---\nproject: [broken\n---\n# Seeds\n'), null)
+  assert.equal(projectInSource('# Seeds\n'), null)
+  assert.equal(parsePlan(plan('Seeds', 'Community garden')).project, 'Community garden')
+})
+
+test("the person's choice wins over the plan, and the plan over its repository", () => {
+  assert.equal(planProject({ choice: 'Trail guide', source: 'Recipe box', repo: 'recipes' }), 'Trail guide')
+  assert.equal(planProject({ choice: '', source: 'Recipe box', repo: 'recipes' }), null)
+  assert.equal(planProject({ choice: null, source: 'Recipe box', repo: 'recipes' }), 'Recipe box')
+  assert.equal(planProject({ repo: 'recipes' }), 'recipes')
+  assert.equal(planProject({}), null)
+  assert.equal(projectChoice({ project: null }), '')
+  assert.equal(projectChoice({ project: ' Recipe box ' }), 'Recipe box')
+  assert.equal(projectChoice({ project: 4 }), undefined)
+  assert.equal(projectChoice(null), undefined)
+  assert.deepEqual(distinctProjects(['Trail guide', null, 'Recipe box', 'recipe BOX']), ['Recipe box', 'Trail guide'])
+})
+
+test('a repository is named by its remote, else by its main folder', async () => {
+  assert.equal(repositoryName('git@example.com:sam/recipe-box.git\n', '', '/work/copy'), 'recipe-box')
+  assert.equal(repositoryName('https://example.com/sam/recipe-box/', '', '/work/copy'), 'recipe-box')
+  assert.equal(repositoryName('', '/work/recipe-box/.git', '/work/tree-2'), 'recipe-box')
+  assert.equal(repositoryName('', '', '/work/recipe-box'), 'recipe-box')
+  const home = await realpath(await mkdtemp(join(tmpdir(), 'plan-project-git-')))
+  try {
+    const main = join(home, 'recipe-box')
+    await mkdir(main)
+    const git = (...args: string[]) => {
+      const run = spawnSync('git', ['-c', 'user.name=Sam', '-c', 'user.email=sam@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: main, encoding: 'utf8' })
+      assert.equal(run.status, 0, run.stderr)
+    }
+    git('init', '-q')
+    git('commit', '-q', '--allow-empty', '-m', 'Start')
+    git('worktree', 'add', '-q', join(home, 'tree-2'))
+    assert.equal(readGitSnapshot(main).repo, 'recipe-box')
+    assert.equal(readGitSnapshot(join(home, 'tree-2')).repo, 'recipe-box')
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+type Row = { id: string; project?: string | null; status: string; agentConnected?: boolean; pendingCount?: number; used: number }
+const read: PlanReader<Row> = { activity: planActivity, asking: openQuestions, usedAt: (row) => row.used }
+
+test('sections: a question first, then an agent at work, then newest use, and "No project" last', () => {
+  const rows: Row[] = [
+    { id: 'loose', status: 'running', pendingCount: 3, used: 99 },
+    { id: 'old', project: 'Quilts', status: 'running', used: 5 },
+    { id: 'done', project: 'Podcast', status: 'executed', pendingCount: 2, used: 50 },
+    { id: 'busy', project: 'Trail guide', status: 'running', agentConnected: true, used: 10 },
+    { id: 'plain', project: 'recipe box', status: 'running', used: 20 },
+    { id: 'asks', project: 'Recipe Box', status: 'running', pendingCount: 2, used: 1 },
+  ]
+  const groups = groupPlans(listPlans(rows, 'all', read), read)
+  assert.deepEqual(groups.map((group) => group.name), ['recipe box', 'Trail guide', 'Podcast', 'Quilts', 'No project'])
+  assert.deepEqual(groups[0]?.plans.map((row) => row.id), ['asks', 'plain'])
+  assert.deepEqual([groups[0]?.waiting, groups[0]?.questions], [1, 2])
+  // A finished run waits on nobody.
+  assert.equal(groups[2]?.questions, 0)
+  assert.deepEqual(projectNames(rows), ['Podcast', 'Quilts', 'recipe box', 'Trail guide'])
+})
+
+test('search finds plans by their project, alone or together with their text', () => {
+  const documents = (title: string) => [{ seq: 1, title, source: plan(title), createdAt: null }]
+  const search = (terms: string[]) =>
+    searchPlans({
+      query: terms.join(' '),
+      terms,
+      match: 'all',
+      version: 'live',
+      plans: [
+        { planId: 'seeds', title: 'Seed swap', project: 'Community garden', url: '/plans/seeds/', documents: documents('Seed swap') },
+        { planId: 'trail', title: 'Trail map', url: '/plans/trail/', documents: documents('Trail map') },
+      ],
+    }).plans
+  assert.deepEqual(search(['garden']).map((found) => [found.planId, found.project, found.projectMatched]), [['seeds', 'Community garden', ['garden']]])
+  assert.deepEqual(search(['garden', 'seed']).map((found) => found.planId), ['seeds'])
+  assert.deepEqual(search(['garden', 'trail']), [])
+})
+
+test('the local service lists a plan under its project, and keeps the move after a new version, a close, and a restart', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'plan-project-'))
+  const file = join(home, 'seeds.plan.md')
+  await writeFile(file, plan('Seed swap', 'Community garden'))
+  const start = () => startRegistryServer({ home, port: 0, advertise: false, openPage: async () => null })
+  let server = await start()
+  try {
+    const serve = async () => {
+      const response = await fetch(`${server.url}/api/plans`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${server.token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ planPath: file, mode: 'watch', cwd: home }),
+      })
+      assert.ok(response.ok, await response.clone().text())
+      return (await response.json()) as { plan?: { id: string }; id?: string }
+    }
+    const projects = async () => {
+      const payload = (await (await fetch(`${server.url}/api/dashboard?period=day`)).json()) as DashboardPayload
+      return payload.plans.map((row) => [row.status, row.project ?? null])
+    }
+    const move = (id: string, project: unknown) =>
+      fetch(`${server.url}/api/dashboard/plans/${id}/project`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ project }),
+      })
+    const served = await serve()
+    const id = served.plan?.id ?? served.id ?? ''
+    assert.deepEqual(await projects(), [['running', 'Community garden']])
+
+    assert.equal((await move(id, 7)).status, 400)
+    assert.equal((await move('0000000000000000', 'Trail guide')).status, 404)
+    assert.deepEqual(await (await move(id, ' Trail  guide ')).json(), { ok: true, project: 'Trail guide' })
+    assert.deepEqual(await projects(), [['running', 'Trail guide']])
+
+    await writeFile(file, plan('Seed swap, again', 'Greenhouse'))
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    assert.deepEqual(await projects(), [['running', 'Trail guide']])
+
+    await server.close()
+    server = await start()
+    assert.deepEqual(await projects(), [['running', 'Trail guide']])
+
+    const closed = await fetch(`${server.url}/api/plans/${id}`, { method: 'DELETE', headers: { authorization: `Bearer ${server.token}` } })
+    assert.ok(closed.ok)
+    assert.deepEqual(await projects(), [['executed', 'Trail guide']])
+    await serve()
+    assert.deepEqual((await projects()).map(([, project]) => project), ['Trail guide', 'Trail guide'])
+
+    // "No project" is a choice too, and moves the finished run along.
+    assert.deepEqual(await (await move(id, null)).json(), { ok: true, project: null })
+    assert.deepEqual((await projects()).map(([, project]) => project), [null, null])
+  } finally {
+    await server.close()
+    await rm(home, { recursive: true, force: true })
+  }
+})

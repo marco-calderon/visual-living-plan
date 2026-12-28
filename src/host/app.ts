@@ -1,4 +1,5 @@
-import { preparePlanSource } from '../planMdx/frontmatter'
+import { preparePlanSource, projectInSource } from '../planMdx/frontmatter'
+import { projectChoice } from '../planProject'
 import { Elysia } from 'elysia'
 import type { ProgressFields } from '../processRecord'
 import { parseTimeZone } from '../dashboard'
@@ -86,6 +87,9 @@ export function createHostApp(env: HostEnv, options: { auth?: (request: Request)
     )
     .delete('/api/account/plans/:planId', ({ request, params }) =>
       deleteAccountPlan(request, env, authFor(request), params.planId),
+    )
+    .put('/api/account/plans/:planId/project', ({ request, params }) =>
+      moveAccountPlan(request, env, authFor(request), params.planId),
     )
     .post('/api/plans', ({ request }) => registerPlan(request, env, authFor(request), originFor(request, env)))
     .get('/api/plans/:planId/versions', ({ request, params }) => hostedPlanVersions(request, env, params.planId))
@@ -254,6 +258,30 @@ async function deleteAccountPlan(
   return Response.json({ ok: true })
 }
 
+/**
+ * Move a plan to a project on the account dashboard. The choice is saved beside the project its
+ * versions name, so publishing again does not undo it. An empty choice is "No project".
+ */
+async function moveAccountPlan(
+  request: Request,
+  env: HostEnv,
+  auth: ReturnType<typeof createAuth>,
+  planId: string,
+): Promise<Response> {
+  const session = await readSession(auth, request, env.DB)
+  if (!session) return text(401, 'Sign in required')
+  if (!ID.test(planId)) return text(404, 'Plan not found')
+  const choice = projectChoice(await request.json().catch(() => null))
+  if (choice === undefined) return text(400, 'project must be a name or null')
+  const result = await env.DB.prepare(
+    `UPDATE plans SET meta = json_set(COALESCE(meta, '{}'), '$.projectChoice', ?) WHERE id = ? AND user_id = ? AND json_extract(COALESCE(meta, '{}'), '$.deletedAt') IS NULL`,
+  )
+    .bind(choice, planId, session.user.id)
+    .run()
+  if (!result.meta?.changes) return text(404, 'Plan not found')
+  return Response.json({ ok: true, project: choice || null })
+}
+
 async function listHostedPlanRows(env: HostEnv, userId: string): Promise<HostedPlanRow[]> {
   try {
     await ensurePlanVersions(env.DB)
@@ -309,9 +337,10 @@ function parseMeta(meta: string | null | undefined): Record<string, unknown> {
 /**
  * Measure the plan on its object and save the result on the D1 row the dashboard reads.
  * A write to the plan passes `usedAt`; a backfill does not, because nobody used the plan.
+ * `source` is a version just published, whose project is saved with the progress.
  * Best effort: a failure leaves the last saved progress and never fails the write that called it.
  */
-export async function syncPlanProgress(env: HostEnv, planId: string, usedAt?: number): Promise<ProgressFields | null> {
+export async function syncPlanProgress(env: HostEnv, planId: string, usedAt?: number, source?: string): Promise<ProgressFields | null> {
   try {
     const stub = env.PLANS.get(env.PLANS.idFromName(planId))
     const response = await stub.fetch(new Request('https://plan.internal/internal/progress'))
@@ -319,7 +348,7 @@ export async function syncPlanProgress(env: HostEnv, planId: string, usedAt?: nu
     const body = (await response.json()) as { progress?: ProgressFields | null }
     // A source that does not parse is saved as no progress, so the dashboard does not measure it again on every load.
     const progress = body.progress ?? NO_PROGRESS
-    await saveHostedProgress(env.DB, planId, progress, usedAt)
+    await saveHostedProgress(env.DB, planId, progress, usedAt, source === undefined ? undefined : projectInSource(source))
     return progress
   } catch {
     return null
@@ -497,7 +526,7 @@ export async function registerPlanFor(
   )
   if (!init.ok) return text(init.status, await init.text())
   const payload = (await init.json()) as { revision?: number }
-  await syncPlanProgress(env, cloudId, Date.now())
+  await syncPlanProgress(env, cloudId, Date.now(), body.markdown ?? '')
   await publishPlanVersion(env.DB, {
     planId: cloudId,
     userId: user.id,
@@ -676,7 +705,7 @@ export async function publishSource(request: Request, env: HostEnv, planId: stri
     actor,
   )
   if (!forwarded.ok || typeof body.markdown !== 'string') return forwarded
-  await syncPlanProgress(env, planId, Date.now())
+  await syncPlanProgress(env, planId, Date.now(), body.markdown)
   if (!row) return forwarded
   await publishPlanVersion(env.DB, { planId, userId: row.user_id, title, source: body.markdown }).catch(() => undefined)
   if (typeof body.title === 'string' && body.title.trim()) {
@@ -714,7 +743,7 @@ async function publishPageEdit(request: Request, env: HostEnv, planId: string, a
     actor,
   )
   if (!forwarded.ok) return forwarded
-  await syncPlanProgress(env, planId, Date.now())
+  await syncPlanProgress(env, planId, Date.now(), body.source)
   await publishPlanVersion(env.DB, { planId, userId: row.user_id, title, source: body.source }).catch(() => undefined)
   if (title !== row.title) await env.DB.prepare('UPDATE plans SET title = ? WHERE id = ?').bind(title, planId).run()
   return forwarded

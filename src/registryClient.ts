@@ -23,6 +23,7 @@ export type PlanLiveState = {
   title?: string
   summary?: string | null
   agent?: string | null
+  project?: string | null
   pendingCount: number
   executionActive: boolean
   executionStep: string | null
@@ -523,6 +524,7 @@ export async function watchRegisteredPlan(options: {
       title: live?.title,
       summary: live?.summary,
       agent: live?.agent,
+      project: live?.project,
       pendingCount: live?.pendingCount,
       executionActive: live?.executionActive,
       executionStep: live?.executionStep,

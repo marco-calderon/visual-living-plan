@@ -3,6 +3,7 @@ import { DASHBOARD_FILTERS, DASHBOARD_TABS } from './dashboardFormat'
 import { DASHBOARD_ICONS, dashboardRowsCss } from './dashboardRows'
 import { dashboardSearchCss } from './dashboardSearchView'
 import { hostToolbarCss } from './hostToolbar'
+import { PROJECT_NAME_LIMIT } from './planProject'
 
 /** Dashboard document CSS, shared by the loopback page and the Start route. */
 export function dashboardDocumentCss(): string {
@@ -90,7 +91,7 @@ export function dashboardDocumentCss(): string {
         from { opacity: 0; }
         to { opacity: 1; }
       }
-      .dash-row.enter { animation: row-in 150ms var(--ease-out) both; }
+      :is(.dash-row, .dash-group).enter { animation: row-in 150ms var(--ease-out) both; }
     }
     .plan-btn {
       display: inline-flex;
@@ -207,6 +208,9 @@ export function dashboardMainHtml(): string {
         <button type="button" class="dash-icon-btn" id="options" popovertarget="dash-options" aria-label="Filter and search options" title="Filter and search options">${DASHBOARD_ICONS.options}</button>
         <div class="dash-pop dash-pop-options" id="dash-options" popover="auto" role="group" aria-label="Filter and search options">
           <fieldset><legend>Status</legend>${statuses}</fieldset>
+          <fieldset><legend>View</legend>
+            <label class="dash-option"><input type="checkbox" id="group-projects" checked />Group by project</label>
+          </fieldset>
           <fieldset><legend>Search</legend>
             <label class="dash-option"><input type="checkbox" id="search-versions" />Include saved versions</label>
             <label class="dash-option"><input type="checkbox" id="search-any" />Match any term</label>
@@ -228,6 +232,20 @@ export function dashboardMainHtml(): string {
       <div class="dash-empty" id="empty" hidden></div>
       <button type="button" class="plan-btn plan-btn-secondary dash-more" id="more" hidden></button>
     </section>
+    <dialog id="move-dialog" class="dash-move" aria-labelledby="move-dialog-title">
+      <h2 id="move-dialog-title">Move to project</h2>
+      <p class="dash-move-plan" id="move-dialog-plan"></p>
+      <div class="dash-move-list" id="move-dialog-list" role="group" aria-label="Projects"></div>
+      <form id="move-dialog-form">
+        <label for="move-dialog-name">New project</label>
+        <input id="move-dialog-name" type="text" maxlength="${PROJECT_NAME_LIMIT}" autocomplete="off" />
+        <p class="dash-move-error" id="move-dialog-error" role="alert" hidden>Could not move the plan. Try again.</p>
+        <div class="dash-move-actions">
+          <button type="button" class="plan-btn plan-btn-secondary" id="move-dialog-cancel">Cancel</button>
+          <button type="submit" class="plan-btn plan-btn-primary">Move</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="delete-dialog" class="plan-alert-content" aria-labelledby="delete-dialog-title" aria-describedby="delete-dialog-text">
       <div class="plan-alert-header">
         <h2 class="plan-alert-title" id="delete-dialog-title">Delete this plan?</h2>

@@ -1,6 +1,7 @@
 import { buildDashboard, type DashboardPayload, type DashboardPeriod } from '../../src/dashboard'
 import { emptyGitSnapshot, isPlanMode, readProgress, type PlanRecord, type ProgressFields } from '../../src/processRecord'
 import { AGENT_LEASE_MS } from '../../src/agentPresence'
+import { planProject } from '../../src/planProject'
 
 export type HostedPlanRow = {
   id: string
@@ -45,12 +46,19 @@ export function hostedProgress(meta: string | null | undefined): ProgressFields 
 /**
  * Save progress into `plans.meta` beside the other keys, the same fields the local store keeps.
  * `usedAt` is set when a write to the plan caused this, so the dashboard counts the plan as used then.
+ * `project` is what a newly published version says; undefined leaves the saved one.
  */
-export async function saveHostedProgress(db: D1Database, planId: string, progress: ProgressFields, usedAt?: number): Promise<void> {
-  const paths = PROGRESS_KEYS.map((key) => `'$.${key}', ?`).join(', ')
+export async function saveHostedProgress(
+  db: D1Database,
+  planId: string,
+  progress: ProgressFields,
+  usedAt?: number,
+  project?: string | null,
+): Promise<void> {
+  const paths = [...PROGRESS_KEYS, ...(project === undefined ? [] : ['project'])].map((key) => `'$.${key}', ?`).join(', ')
   await db
     .prepare(`UPDATE plans SET meta = json_set(COALESCE(meta, '{}'), ${paths})${usedAt == null ? '' : ', heartbeat_at = ?'} WHERE id = ?`)
-    .bind(...PROGRESS_KEYS.map((key) => progress[key]), ...(usedAt == null ? [] : [usedAt]), planId)
+    .bind(...PROGRESS_KEYS.map((key) => progress[key]), ...(project === undefined ? [] : [project]), ...(usedAt == null ? [] : [usedAt]), planId)
     .run()
 }
 
@@ -73,6 +81,26 @@ export function hostedAgentPresence(meta: string | null | undefined, now = Date.
     agentConnected: parsed.agentConnected === true && fresh,
     agentSeenAt: Number.isFinite(seen) && seen > 0 ? seen : null,
   }
+}
+
+/** What a plan row knows about its project: the person's choice, and what the newest version says. */
+function savedProject(meta: string | null | undefined): { choice?: unknown; source?: unknown } {
+  try {
+    const value = JSON.parse(meta || '{}') as { projectChoice?: unknown; project?: unknown } | null
+    return { choice: value?.projectChoice, source: value?.project }
+  } catch {
+    return {}
+  }
+}
+
+/** The project a hosted plan is listed under. */
+export function hostedProject(meta: string | null | undefined): string | null {
+  return planProject(savedProject(meta))
+}
+
+/** True when the person moved the plan to a project, or to "No project". */
+export function hostedProjectChosen(meta: string | null | undefined): boolean {
+  return typeof savedProject(meta).choice === 'string'
 }
 
 /** True when the plan was deleted from the dashboard. The row stays stored. */
@@ -110,6 +138,7 @@ export function hostedDashboard(
       title: row.version_title || row.title || 'Living plan',
       summary: null,
       agent: null,
+      project: hostedProject(row.meta),
       mode: isPlanMode(row.mode) ? row.mode : 'watch',
       planPath: '',
       directory: `/plans/${row.id}/`,

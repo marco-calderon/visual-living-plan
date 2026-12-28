@@ -15,12 +15,12 @@ body {
     to { opacity: 1; }
   }
 
-  .dash-list[data-shift='enter'] .dash-row {
+  .dash-list[data-shift='enter'] :is(.dash-row, .dash-group) {
     animation: dashboard-enter 200ms var(--ease-out) both;
   }
 
   /* Only the rows fade. The tabs and the column headings stay put. Nothing slides. */
-  .dash-list[data-shift='swap'] .dash-row {
+  .dash-list[data-shift='swap'] :is(.dash-row, .dash-group) {
     animation: dashboard-fade 150ms var(--ease-out) both;
   }
 }

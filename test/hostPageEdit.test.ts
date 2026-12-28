@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Database } from 'bun:sqlite'
+import { hostedProject } from '../src/host/hostedDashboard.ts'
 import { createHostApp, type HostEnv } from '../src/host/app.ts'
 import { ensurePlanVersions, readPlanVersion } from '../src/host/planVersions.ts'
 
@@ -17,8 +18,8 @@ function d1Of(db: Database): D1Database {
             return (statement.get(...(values as never[])) as T | null) ?? null
           },
           async run() {
-            statement.run(...(values as never[]))
-            return { success: true, meta: { changes: 1 } }
+            const { changes } = statement.run(...(values as never[]))
+            return { success: true, meta: { changes } }
           },
           async all<T>() {
             return { results: statement.all(...(values as never[])) as T[] }
@@ -87,6 +88,38 @@ test('the owner publishes a page edit: the plan object takes it and a version is
   const version = await readPlanVersion(db, PLAN, 'latest')
   assert.equal(version?.source, source)
   assert.equal(version?.title, 'Edited on the page')
+})
+
+test('a page edit saves the project the plan names, and a move on the dashboard outlives it', async () => {
+  const { env, db } = await fixture()
+  await db.prepare('ALTER TABLE plans ADD COLUMN heartbeat_at INTEGER').bind().run()
+  const app = createHostApp(env, { auth: authAs('owner') })
+  const project = async () => hostedProject((await db.prepare('SELECT meta FROM plans WHERE id = ?').bind(PLAN).first<{ meta: string }>())?.meta)
+  const edit = (name: string) => app.fetch(put({ base: '# Plan\n', source: `---\ntitle: Seeds\n${name && `project: ${name}\n`}---\n# Plan\n` }))
+  const move = (host: typeof app, body: unknown, id = PLAN) =>
+    host.fetch(
+      new Request(`https://plan.example/api/account/plans/${id}/project`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    )
+
+  assert.equal((await edit('Community garden')).status, 200)
+  assert.equal(await project(), 'Community garden')
+
+  assert.equal((await move(createHostApp(env, { auth: authAs(null) }), { project: 'Taken' })).status, 401)
+  assert.equal((await move(createHostApp(env, { auth: authAs('someone-else') }), { project: 'Taken' })).status, 404)
+  assert.equal((await move(app, { project: 7 })).status, 400)
+  assert.equal((await move(app, { project: 'Trail guide' }, 'no-such-plan-00')).status, 404)
+  assert.equal(await project(), 'Community garden')
+
+  assert.deepEqual(await (await move(app, { project: ' Trail  guide ' })).json(), { ok: true, project: 'Trail guide' })
+  assert.equal((await edit('Greenhouse')).status, 200)
+  assert.equal(await project(), 'Trail guide')
+  assert.deepEqual(await (await move(app, { project: null })).json(), { ok: true, project: null })
+  assert.equal((await edit('Greenhouse')).status, 200)
+  assert.equal(await project(), null)
 })
 
 test('another account and a signed-out page cannot publish an edit', async () => {

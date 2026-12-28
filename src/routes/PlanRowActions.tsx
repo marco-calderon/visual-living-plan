@@ -1,4 +1,4 @@
-import { ArrowUpRight, Trash2 } from 'lucide-react'
+import { ArrowUpRight, FolderInput, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { PlanVersionsMenuMount } from '../../client/chrome/PlanVersionsMenu.tsx'
 import {
@@ -23,6 +23,8 @@ type PlanRowActionsProps = {
   showVersions?: boolean
   /** Hide the plan from the dashboard. Resolves false when the request failed. Delete shows only when this is set. */
   onDelete?: () => Promise<boolean>
+  /** Ask which project the plan belongs to. The button shows only when this is set. */
+  onMove?: () => void
   /** True while the row closes: Tab and presses skip the buttons before they are gone. */
   inert?: boolean
 }
@@ -80,11 +82,11 @@ function DeleteDialog({
   )
 }
 
-/** An open row's actions, as icons with their names in tooltips: Open plan and Versions at the start, Delete alone at the other end. */
-export function PlanRowActions({ openUrl, planId, title, offline, showVersions = false, onDelete, inert }: PlanRowActionsProps) {
+/** An open row's actions, as icons with their names in tooltips: Open plan, Versions, and Move to project at the start, Delete alone at the other end. */
+export function PlanRowActions({ openUrl, planId, title, offline, showVersions = false, onDelete, onMove, inert }: PlanRowActionsProps) {
   const [confirming, setConfirming] = useState(false)
   const versions = showVersions && planId
-  if (!openUrl && !versions && !onDelete) return null
+  if (!openUrl && !versions && !onDelete && !onMove) return null
   return (
     <div className="dash-row-actions" inert={inert}>
       {openUrl ? (
@@ -97,6 +99,18 @@ export function PlanRowActions({ openUrl, planId, title, offline, showVersions =
       ) : null}
       {versions ? (
         <PlanVersionsMenuMount planId={planId} label="Versions" triggerClassName="" iconOnly />
+      ) : null}
+      {onMove ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button type="button" className="plan-btn plan-btn-secondary" aria-label="Move to project" disabled={offline} onClick={onMove} />
+            }
+          >
+            <FolderInput aria-hidden="true" />
+          </TooltipTrigger>
+          <TooltipContent>Move to project</TooltipContent>
+        </Tooltip>
       ) : null}
       {onDelete ? (
         <>

@@ -1,5 +1,6 @@
 import { buildMdxOutline, legacyPlanSyntaxError } from './planMdx/outline'
 import { preparePlanSource } from './planMdx/frontmatter'
+import { projectName } from './planProject'
 import { slugify } from './planMdx/payload'
 import { recordLog } from './serviceLog'
 import type { PlanBlock, PlanDocument } from './types'
@@ -49,6 +50,7 @@ export function parsePlan(source: string, sourcePath?: string, planId?: string):
     title,
     summary: meta.summary ? String(meta.summary) : undefined,
     agent: meta.agent ? String(meta.agent) : undefined,
+    project: projectName(meta.project) ?? undefined,
     mode: meta.mode === 'review' ? 'review' : meta.mode === 'watch' ? 'watch' : undefined,
     sourcePath,
     source,

@@ -12,26 +12,34 @@ import {
   emptyPlansText,
   formatDuration,
   formatWhen,
+  groupPlans,
   listPlans,
   outcomeLabel,
   phasesText,
   planReader,
   planSummary,
+  plansText,
+  projectNames,
   questionsText,
+  readGrouping,
   ringFraction,
   safeHttpUrl,
+  saveGrouping,
   statusLabel,
   summaryFacts,
   usedAgo,
   type DashboardFilter,
   type Fact,
+  type GroupingChoice,
+  type PlanGroup,
 } from "../dashboardFormat.ts";
 import { agentSeenAgo } from "../agentPresence.ts";
-import { dashboardRowsCss, keepDismissOffRows, phaseBar, progressRing, rowClicks, ROWS_SHOWN, rowsStill } from "../dashboardRows.ts";
+import { dashboardRowsCss, GROUP_ROWS_SHOWN, keepDismissOffRows, phaseBar, progressRing, rowClicks, ROWS_SHOWN, rowsStill } from "../dashboardRows.ts";
 import { Button } from "../../client/ui/button.tsx";
 import { HostBar } from "../HostBar.tsx";
 import { loadAccount, type AccountPayload } from "../planFns.ts";
 import { PlanRowActions } from "./PlanRowActions.tsx";
+import { MoveToProject } from "./MoveToProject.tsx";
 import { DashboardPopover } from "./DashboardPopover.tsx";
 import { DashboardSearch } from "./DashboardSearch.tsx";
 import { dashboardLoadingCss, ROW_SKELETON_WIDTHS } from "../dashboardLoading.ts";
@@ -129,6 +137,18 @@ function DashboardPage() {
   const listRef = useRef<HTMLUListElement>(null);
   const [rowClick] = useState(rowClicks);
   const [showAll, setShowAll] = useState(false);
+  /** Project sections: on or off, and the collapsed ones. Saved on this device, which the server cannot read. */
+  const [grouping, setGrouping] = useState<GroupingChoice>({ on: true, closed: [] });
+  useLayoutEffect(() => setGrouping(readGrouping()), []);
+  /** The sections "Show more" was pressed in. */
+  const [fullGroups, setFullGroups] = useState<string[]>([]);
+  /** The row above a pressed "Show more". The button is gone then, so focus continues after this row. */
+  const lastShown = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    lastShown.current?.nextElementSibling?.querySelector<HTMLElement>(".dash-row-head a, .dash-row-head button")?.focus({ preventScroll: true });
+    lastShown.current = null;
+  }, [fullGroups]);
+  const [movingPlan, setMovingPlan] = useState<DashboardPlan | null>(null);
   const [shift, setShift] = useState<Shift>("enter");
   const [refreshing, setRefreshing] = useState(false);
   const [online, setOnline] = useState(() =>
@@ -307,7 +327,43 @@ function DashboardPage() {
     if (next === filter) return;
     setShift("swap");
     setShowAll(false);
+    setFullGroups([]);
     setFilter(next);
+  }
+
+  function chooseGrouping(next: GroupingChoice) {
+    setGrouping(next);
+    saveGrouping(next);
+  }
+
+  function toggleGroup(key: string) {
+    const closed = grouping.closed.includes(key) ? grouping.closed.filter((other) => other !== key) : [...grouping.closed, key];
+    chooseGrouping({ ...grouping, closed });
+  }
+
+  /** Move a plan to a project, or to none when it is empty. False when the request failed. */
+  async function moveToProject(plan: DashboardPlan, name: string): Promise<boolean> {
+    const response = await fetch(`/api/account/plans/${encodeURIComponent(plan.id)}/project`, {
+      method: "PUT",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ project: name || null }),
+    }).catch(() => null);
+    if (!response?.ok) return false;
+    const { project } = (await response.json()) as { project: string | null };
+    // Show where it went, also when that section was collapsed or cut short.
+    const key = (project ?? "").toLowerCase();
+    chooseGrouping({ ...grouping, closed: grouping.closed.filter((other) => other !== key) });
+    setFullGroups((full) => [...full, key]);
+    // A read that began before the move would bring the old project back.
+    await queryClient.cancelQueries({ queryKey: ["account-dashboard"] });
+    queryClient.setQueriesData<DashboardResult>({ queryKey: ["account-dashboard"] }, (current) =>
+      current
+        ? { ...current, body: { ...current.body, plans: current.body.plans.map((row) => (row.id === plan.id ? { ...row, project } : row)) } }
+        : current,
+    );
+    void queryClient.invalidateQueries({ queryKey: ["account-dashboard"] });
+    return true;
   }
 
   /** Hide a plan from this account's dashboard. The plan and its versions stay stored. False when the request failed. */
@@ -333,6 +389,8 @@ function DashboardPage() {
   const reader = planReader(now);
   const count = (id: DashboardFilter) => listPlans(plans, id, reader).length;
   const rows = listPlans(plans, filter, reader);
+  // Without a project on any plan there is nothing to group.
+  const grouped = grouping.on && plans.some((plan) => plan.project);
   const limit = showAll ? rows.length : Math.max(ROWS_SHOWN, listPlans(rows, "waiting", reader).length);
   const shown = rows.slice(0, limit);
   const hidden = rows.length - shown.length;
@@ -345,6 +403,50 @@ function DashboardPage() {
       : error || "Loading plans…";
   // The list speaks for itself. A line shows over it only when its rows may be old.
   const notice = offlineAt ? `Offline · updated ${formatWhen(offlineAt)}` : payload && error ? "Could not refresh. These plans may be out of date." : "";
+
+  const planRow = (plan: DashboardPlan) => (
+    <PlanRow
+      key={plan.id}
+      plan={plan}
+      now={now}
+      open={openPlan === plan.id}
+      onClick={(event) => rowClick(event.nativeEvent, event.currentTarget, () => toggleRow(plan.id))}
+      offline={offline}
+      onDelete={() => deletePlan(plan)}
+      onMove={() => setMovingPlan(plan)}
+    />
+  );
+
+  /**
+   * One project's section, as items of the plan list: its head, its first rows, and "Show more".
+   * The rows are the list's own children, so a plan that moves to another section keeps its row and
+   * its focus. Rows with a question come first in a section, so the count of them is a safe limit.
+   */
+  const groupItems = (group: PlanGroup<DashboardPlan>) => {
+    const open = !grouping.closed.includes(group.key);
+    const head = <GroupHead key={`group:${group.key}`} group={group} open={open} onToggle={() => toggleGroup(group.key)} />;
+    if (!open) return [head];
+    const limit = fullGroups.includes(group.key) ? group.plans.length : Math.max(GROUP_ROWS_SHOWN, group.waiting);
+    const hidden = group.plans.length - limit;
+    const items = [head, ...group.plans.slice(0, limit).map(planRow)];
+    if (hidden > 0)
+      items.push(
+        <li className="dash-group-more" key={`more:${group.key}`}>
+          <Button
+            type="button"
+            variant="secondary"
+            aria-label={`Show ${hidden} more in ${group.name}`}
+            onClick={(event) => {
+              lastShown.current = event.currentTarget.closest("li")?.previousElementSibling ?? null;
+              setFullGroups([...fullGroups, group.key]);
+            }}
+          >
+            Show {hidden} more
+          </Button>
+        </li>,
+      );
+    return items;
+  };
 
   return (
     <>
@@ -414,6 +516,7 @@ function DashboardPage() {
             </div>
           }
           statusOptions={
+            <>
             <fieldset>
               <legend>Status</legend>
               {DASHBOARD_FILTERS.map((item) => (
@@ -428,6 +531,21 @@ function DashboardPage() {
                 </label>
               ))}
             </fieldset>
+            <fieldset>
+              <legend>View</legend>
+              <label className="dash-option">
+                <input
+                  type="checkbox"
+                  checked={grouping.on}
+                  onChange={(event) => {
+                    setShift("swap");
+                    chooseGrouping({ ...grouping, on: event.target.checked });
+                  }}
+                />
+                Group by project
+              </label>
+            </fieldset>
+            </>
           }
         />
         <section
@@ -458,6 +576,10 @@ function DashboardPage() {
               <p>{emptyPlansText(filter, period)}</p>
               {plans.length === 0 ? <p>{EMPTY_PLANS_HINT}</p> : null}
             </div>
+          ) : grouped ? (
+            <ul className="dash-rows" data-grouped="" key={filter} ref={listRef}>
+              {groupPlans(rows, reader).flatMap(groupItems)}
+            </ul>
           ) : (
             <>
               <div className="dash-list-head" aria-hidden="true">
@@ -470,17 +592,7 @@ function DashboardPage() {
               </div>
               {/* Keyed by filter so each filter in a quick run fades its own rows in. */}
               <ul className="dash-rows" key={filter} ref={listRef}>
-                {shown.map((plan) => (
-                  <PlanRow
-                    key={plan.id}
-                    plan={plan}
-                    now={now}
-                    open={openPlan === plan.id}
-                    onClick={(event) => rowClick(event.nativeEvent, event.currentTarget, () => toggleRow(plan.id))}
-                    offline={offline}
-                    onDelete={() => deletePlan(plan)}
-                  />
-                ))}
+                {shown.map(planRow)}
               </ul>
               {hidden > 0 ? (
                 <Button type="button" variant="secondary" className="dash-more" onClick={() => setShowAll(true)}>
@@ -491,6 +603,16 @@ function DashboardPage() {
           )}
         </section>
       </main>
+      {movingPlan ? (
+        <MoveToProject
+          key={movingPlan.id}
+          title={movingPlan.title || "Untitled plan"}
+          current={movingPlan.project ?? null}
+          projects={projectNames(plans)}
+          onMove={(project) => moveToProject(movingPlan, project)}
+          onClose={() => setMovingPlan(null)}
+        />
+      ) : null}
     </>
   );
 }
@@ -558,6 +680,34 @@ function Summary({ plan }: { plan: DashboardPlan }) {
   );
 }
 
+/** A project's section head. Collapsed, it still says how many questions wait inside. */
+function GroupHead({ group, open, onToggle }: { group: PlanGroup<DashboardPlan>; open: boolean; onToggle: () => void }) {
+  return (
+    <li className="dash-group">
+      <h2>
+        <button
+          type="button"
+          className="dash-group-toggle"
+          aria-expanded={open}
+          onClick={(event) => {
+            if (!event.defaultPrevented) onToggle();
+          }}
+        >
+          <span className="dash-group-name">{group.name}</span>
+          <span className="dash-group-count" aria-hidden="true">
+            {group.plans.length}
+          </span>
+          <span className="dash-sr">{plansText(group.plans.length)}</span>
+          {!open && group.questions > 0 ? <span className="dash-ask">{questionsText(group.questions)}</span> : null}
+          <span className="dash-group-chevron" aria-hidden="true">
+            <ChevronDown />
+          </span>
+        </button>
+      </h2>
+    </li>
+  );
+}
+
 /**
  * One line per plan. The title opens the plan. A click anywhere else on the row, or its chevron,
  * opens the full title, every fact, and the actions in place. The contents stay until a closing row
@@ -570,6 +720,7 @@ function PlanRow({
   onClick,
   offline,
   onDelete,
+  onMove,
 }: {
   plan: DashboardPlan;
   now: number;
@@ -577,6 +728,7 @@ function PlanRow({
   onClick: (event: MouseEvent<HTMLLIElement>) => void;
   offline: boolean;
   onDelete: () => Promise<boolean>;
+  onMove: () => void;
 }) {
   const activity = planActivity(plan);
   const asking = openQuestions(plan);
@@ -640,6 +792,7 @@ function PlanRow({
                 planId={plan.id}
                 showVersions={Boolean(plan.id && plan.historyUrl)}
                 onDelete={onDelete}
+                onMove={onMove}
                 inert={!open}
               />
             </div>

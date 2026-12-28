@@ -99,7 +99,7 @@ export function dashboardSearchCss(): string {
     .dash-search-note-row .dash-search-note { margin: 0; }
     .dash-search-results { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; max-width: 100%; transition: opacity 150ms ease; }
     .dash-search-results[aria-busy="true"] { opacity: 0.55; }
-    .dash-search-title-match { display: block; margin: -2px 0 2px; color: var(--muted); font-size: 0.8rem; }
+    .dash-search-title-match, .dash-search-project { display: block; margin: -2px 0 2px; color: var(--muted); font-size: 0.8rem; }
     .dash-search-plan {
       border: 1px solid var(--line);
       border-radius: 16px;
@@ -128,7 +128,7 @@ export function dashboardSearchCss(): string {
     a.dash-search-hit:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
     .dash-search-where { display: block; color: var(--muted); font-size: 0.8rem; overflow-wrap: anywhere; }
     .dash-search-snippet { display: block; font-size: 0.9rem; line-height: 1.45; overflow-wrap: anywhere; }
-    .dash-search-snippet mark, .dash-search-plan h3 mark { background: var(--accent-soft); color: inherit; border-radius: 3px; padding: 0 1px; }
+    .dash-search-snippet mark, .dash-search-project mark, .dash-search-plan h3 mark { background: var(--accent-soft); color: inherit; border-radius: 3px; padding: 0 1px; }
   `
 }
 
@@ -202,12 +202,13 @@ export function planOpenUrl(plan: Pick<DashboardSearchPlan, 'url' | 'openUrl'>):
   return plan.openUrl ?? plan.url ?? null
 }
 
-/** "3 matches in 2 plans, live text only." A matched plan title counts as one match. */
+/** "3 matches in 2 plans, live text only." A matched plan title counts as one match, and so does a matched project. */
 export function searchSummary(result: DashboardSearchResponse): string {
   const hits = result.plans.reduce(
     (sum, plan) =>
       sum +
       (plan.titleMatched && plan.titleMatched.length > 0 ? 1 : 0) +
+      (plan.projectMatched && plan.projectMatched.length > 0 ? 1 : 0) +
       plan.versions.reduce((count, version) => count + version.hits.length, 0),
     0,
   )
@@ -236,6 +237,7 @@ export function formatDashboardSearch(result: DashboardSearchResponse, base?: st
     const link = absolute(plan.openUrl ?? plan.url)
     lines.push(`${plan.title || 'Untitled plan'}${link ? `  ${link}` : ''}`)
     if (plan.titleMatched && plan.titleMatched.length > 0) lines.push(`  title  ${plan.titleMatched.join(', ')}`)
+    if (plan.projectMatched && plan.projectMatched.length > 0) lines.push(`  project  ${plan.project}`)
     for (const version of plan.versions) {
       const versionLink = absolute(version.url)
       const opens = version.live && versionLink === link ? '' : versionLink ? `  ${versionLink}` : ''

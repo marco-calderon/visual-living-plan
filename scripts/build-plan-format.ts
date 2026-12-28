@@ -14,7 +14,7 @@ const INTRO = `# Writing a Living Plan
 
 A plan is one .plan.md file: YAML frontmatter, then markdown with MDX components. Keep it in your own file. On the account server, send its whole text as \`source\`; on the server on this computer, pass the file's absolute path.
 
-- Start with frontmatter: \`title\` and a one-sentence \`summary\`.
+- Start with frontmatter: \`title\`, a one-sentence \`summary\`, and \`project\`, the repository or product it belongs to.
 - Lay the work out as \`<phase>\` components. Mark one \`status="active"\` at a time, and each \`done\` or \`failed\` as it finishes.
 - Include exactly one \`<workflow>\` component. It is the execution path; serve_plan refuses a plan without it.
 - Add an interaction (\`<choice>\`, \`<form>\`, \`<questions>\`, \`<approve>\`) only when you need the answer before you continue. Give each a stable \`id\`.
