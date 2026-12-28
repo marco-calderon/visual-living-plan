@@ -45,3 +45,27 @@ A hosted plan stays open for changes until you or an agent closes it, however lo
 ### Notes
 
 Plans you or an agent closed stay closed. `GET /api/account/usage` no longer returns `idleMs`. No registry restart is needed for hosted plans.
+
+## 2.53.0
+
+**PR:** [#241](https://github.com/marco-calderon/visual-living-plan/pull/241)
+
+**Bump:** minor
+
+### Summary
+
+You can drag plans between projects, move several plans together, and create a project before a plan uses it. All of it works on a computer and on a phone, on the local and the hosted dashboard.
+
+### New features
+
+- Drag a plan up or down to another project's section. On a phone, hold the plan first.
+- *Select plans* in the options menu selects several plans to move together. Move them with the button at the bottom, or drag one of them.
+- *New project* in *Manage projects* creates a project with no plans. It stays on the dashboard until you remove it, and agents see its name.
+
+### Improvements
+
+- A message says where the plans went after a move.
+
+### Notes
+
+On a phone, holding a plan's title no longer opens the browser's own menu for links. Local plans need the service to run this version.
