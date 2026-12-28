@@ -44,6 +44,9 @@ test('an agent reply shows on the part thread and on the message tray', async ({
   })
   expect(trayReply.ok()).toBeTruthy()
 
+  // A reply does not move the plan: it marks the button, and the pane opens on a press.
+  await expect(page.locator('.plan-agent-new')).toBeAttached()
+  await page.locator('.plan-agent-toggle').click()
   await expect(page.getByRole('region', { name: 'Messages sent to the agent' })).toBeVisible()
   await expect(page.getByText('The verdict bar stays up.')).toBeVisible()
 })

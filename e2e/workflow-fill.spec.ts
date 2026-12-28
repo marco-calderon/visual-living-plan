@@ -170,5 +170,5 @@ test('the Messages button leaves the zoom buttons free on a small phone held sid
     expect(await onTop(page.getByRole('button', { name: control })), control).toBe(true)
   }
   await messages.click()
-  await expect(page.locator('.plan-agent-tray')).toHaveClass(/is-open/)
+  await expect(page.getByRole('region', { name: 'Messages sent to the agent' })).toBeVisible()
 })

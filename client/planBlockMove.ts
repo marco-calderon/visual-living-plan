@@ -12,6 +12,7 @@
  * move waits for the page to draw that edit and finds its blocks again in the file the page shows.
  * ------------------------------------------------------------------------------------------- */
 
+import { planEdges } from './messagesPane.ts'
 import { remapBlockStart, type BlockPlace } from '../src/planMdx/remarkBlockRanges.ts'
 import { editTargetOf, isEditLocked } from './planEditButton.ts'
 import { isTouchPointer } from './pointerKind.ts'
@@ -336,7 +337,8 @@ export function bindBlockMove(options: BlockMoveActions): BlockMoveBinding {
     const left = Number.parseFloat(grip.style.left) || 0
     const width = menu.offsetWidth || 160
     menu.style.top = `${top + (grip.offsetHeight || 24) + 4}px`
-    menu.style.left = `${Math.max(window.scrollX + 8, Math.min(left, window.scrollX + window.innerWidth - width - 8))}px`
+    const edges = planEdges()
+    menu.style.left = `${Math.max(window.scrollX + edges.left + 8, Math.min(left, window.scrollX + edges.right - width - 8))}px`
   }
   /**
    * The block under the grip, found again when the page drew it anew: an editor it stood beside

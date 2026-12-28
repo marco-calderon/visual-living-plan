@@ -85,7 +85,7 @@ test('contents list the plan sections and the workflow page', () => {
   assert.match(page, /\.plan-toc-icon svg\s*\{\s*width:\s*12px/)
   assert.match(page, /data-toc-icon="heading"\] \.plan-toc-icon\s*\{[^}]*background:\s*none/)
   assert.match(page, /data-toc-icon="workflow"\] \.plan-toc-icon\s*\{[^}]*background:\s*var\(--canvas\)/)
-  assert.match(page, /left:\s*calc\(\(100% - var\(--shell-width\)\) \/ 2 - var\(--toc-width\) - var\(--toc-gap\)\)/)
+  assert.match(page, /\.plan-toc \{[^}]*left:\s*calc\(var\(--pane-left, 0px\) \+ max\([^;]*- var\(--toc-width\) - var\(--toc-gap\), 12px\)\)/)
   assert.match(page, /data-toc="workflow"/)
   assert.match(page, /data-toc="workflow-step"[^>]*data-toc-target="later"/)
   assert.match(page, /data-toc-toggle/)
