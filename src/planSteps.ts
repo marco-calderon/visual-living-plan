@@ -39,6 +39,7 @@ export const FINISHED_PLANS_MS = 30 * 24 * 60 * 60_000
 export const STEP_LIMIT = 120
 const LINK_LIMIT = 240
 const LABEL_LIMIT = 160
+const ID_LIMIT = 200
 
 const STATUSES: ReadonlySet<unknown> = new Set<ExecutionNodeStatus>(['pending', 'active', 'done', 'failed', 'blocked'])
 const SIDES: ReadonlySet<unknown> = new Set<ExecutionPortSide>(['top', 'right', 'bottom', 'left'])
@@ -46,7 +47,7 @@ const SIDES: ReadonlySet<unknown> = new Set<ExecutionPortSide>(['top', 'right', 
 function text(value: unknown): string | undefined {
   if (typeof value !== 'string' || !value.trim()) return undefined
   const line = value.trim()
-  return line.length > LABEL_LIMIT ? `${line.slice(0, LABEL_LIMIT - 1)}…` : line
+  return line.length > LABEL_LIMIT ? `${line.slice(0, LABEL_LIMIT - 1).replace(/[\uD800-\uDBFF]$/, '')}…` : line
 }
 
 function side(value: unknown): ExecutionPortSide | undefined {
@@ -78,16 +79,19 @@ export function readSteps(value: unknown): PlanSteps | null {
   const raw = value as { nodes?: unknown; links?: unknown }
   if (!Array.isArray(raw.nodes)) return null
   const nodes = new Map<string, PlanStep>()
+  // An id only joins the links to their steps here, so a very long one gets a short name.
+  const shortId = (id: string, index: number) => (id.length > ID_LIMIT ? `step-${index}-${id.slice(0, 40)}` : id)
   for (const entry of raw.nodes as Array<Record<string, unknown> | null>) {
     if (nodes.size >= STEP_LIMIT) break
     if (!entry || typeof entry.id !== 'string' || !entry.id || nodes.has(entry.id)) continue
     const detail = text(entry.detail)
+    const id = shortId(entry.id, nodes.size)
     nodes.set(entry.id, {
-      id: entry.id,
-      label: text(entry.label) ?? entry.id,
+      id,
+      label: text(entry.label) ?? text(id) ?? id,
       ...(detail ? { detail } : {}),
       status: STATUSES.has(entry.status) ? (entry.status as ExecutionNodeStatus) : 'pending',
-      ...(typeof entry.ref === 'string' && entry.ref ? { ref: entry.ref } : {}),
+      ...(typeof entry.ref === 'string' && entry.ref && entry.ref.length <= ID_LIMIT ? { ref: entry.ref } : {}),
       ...(entry.asks === true ? { asks: true as const } : {}),
     })
   }
@@ -95,13 +99,15 @@ export function readSteps(value: unknown): PlanSteps | null {
   for (const entry of (Array.isArray(raw.links) ? raw.links : []) as Array<Record<string, unknown> | null>) {
     if (links.length >= LINK_LIMIT) break
     if (!entry || typeof entry.from !== 'string' || typeof entry.to !== 'string') continue
-    if (!nodes.has(entry.from) || !nodes.has(entry.to)) continue
+    const from = nodes.get(entry.from)?.id
+    const to = nodes.get(entry.to)?.id
+    if (!from || !to) continue
     const label = text(entry.label)
     const fromSide = side(entry.fromSide)
     const toSide = side(entry.toSide)
     links.push({
-      from: entry.from,
-      to: entry.to,
+      from,
+      to,
       ...(label ? { label } : {}),
       ...(fromSide ? { fromSide } : {}),
       ...(toSide ? { toSide } : {}),

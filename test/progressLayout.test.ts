@@ -111,3 +111,19 @@ for (const [name, stage] of [['desktop', { width: 1280, height: 840 }], ['phone'
     }
   })
 }
+
+test('a step that links to itself has room for the loop on both sides', () => {
+  const one = progressPlan('one', 'One', null, 0, [['A', '', 'active']], { links: [[0, 0, 'retry']] })
+  const diagram = layoutDiagram(one.steps!)
+  assert.equal(diagram.steps[0]!.x, 28)
+  assert.equal(diagram.width, CARD.width + 56)
+})
+
+test('a refresh places nothing again, also with very many plans', () => {
+  const many = Array.from({ length: 700 }, (_, index) => ({
+    nodes: ['a', 'b'].map((id) => ({ id: `${id}${index}`, label: id, status: 'pending' as const })),
+    links: [{ from: `a${index}`, to: `b${index}` }],
+  }))
+  const first = many.map((steps) => layoutDiagram(steps).links)
+  many.forEach((steps, index) => assert.equal(layoutDiagram(steps).links, first[index]))
+})

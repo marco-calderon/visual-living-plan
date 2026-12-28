@@ -14,6 +14,8 @@ const LANE_GAP = 20
 /** How far above the middle of a card its self-loop reaches, with the label. */
 const LOOP_REACH = 112
 const LABEL_REACH = 10
+/** How far a self-loop goes past both sides of its card. */
+const LOOP_SIDE = 28
 
 export type DiagramLink = {
   id: string
@@ -37,7 +39,8 @@ type Places = Pick<Diagram, 'width' | 'height' | 'links'> & { at: Map<string, { 
 
 /** Layouts by shape. A refresh that only changes a status keeps every place. */
 const placed = new Map<string, Places>()
-const PLACED_LIMIT = 400
+/** Far over the plans of one account: with fewer places than plans, each refresh would lay all of them out again. */
+const PLACED_LIMIT = 5000
 
 function place(steps: PlanSteps): Places {
   const labelled = steps.links.some((link) => link.label && link.from !== link.to)
@@ -89,7 +92,11 @@ function place(steps: PlanSteps): Places {
       ys.push(point.y)
     }
     if (route && link.label) ys.push(route.labelY - LABEL_REACH, route.labelY + LABEL_REACH)
-    if (link.from === link.to) ys.push(boxById.get(link.from)!.y + CARD.height / 2 - LOOP_REACH)
+    if (link.from === link.to) {
+      const box = boxById.get(link.from)!
+      ys.push(box.y + CARD.height / 2 - LOOP_REACH)
+      xs.push(box.x - LOOP_SIDE, box.x + box.width + LOOP_SIDE)
+    }
   }
   const left = Math.min(...xs)
   const top = Math.min(...ys)

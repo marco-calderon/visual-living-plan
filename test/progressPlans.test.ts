@@ -43,6 +43,15 @@ test('a stored copy is read as untrusted, and stays small', () => {
   assert.equal(read?.nodes[0]?.status, 'pending')
   assert.deepEqual(read?.nodes[1], { id: 'b', label: 'b', status: 'done' })
   assert.deepEqual(read?.links, [{ from: 'a', to: 'b', label: 'retry', fromSide: 'top' }])
+  // Ids and refs come from the plan too. A long one is replaced, and its links still hold.
+  const long = 'i'.repeat(3000)
+  const short = readSteps({ nodes: [{ id: long, ref: long }, { id: `${long}2`, label: `${'x'.repeat(158)}😀😀` }], links: [{ from: long, to: `${long}2` }] })!
+  assert.ok(JSON.stringify(short).length < 800)
+  assert.deepEqual(short.links, [{ from: short.nodes[0]!.id, to: short.nodes[1]!.id }])
+  assert.notEqual(short.nodes[0]!.id, short.nodes[1]!.id)
+  assert.equal(short.nodes[0]!.ref, undefined)
+  assert.doesNotMatch(short.nodes[1]!.label, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/)
+  assert.deepEqual(readSteps(short), short)
   assert.equal(readSteps({ nodes: Array.from({ length: 500 }, (_, index) => ({ id: `s${index}` })) })?.nodes.length, STEP_LIMIT)
 })
 

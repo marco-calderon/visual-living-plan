@@ -23,11 +23,11 @@ export function PlanName({ plan }: { plan: ProgressPlan }) {
   const href = planHref(plan)
   const title = plan.title || 'Untitled plan'
   return href ? (
-    <a className="progress-name" href={href} draggable={false}>
+    <a className="progress-name" href={href} title={title} draggable={false}>
       {title}
     </a>
   ) : (
-    <span className="progress-name">{title}</span>
+    <span className="progress-name" title={title}>{title}</span>
   )
 }
 

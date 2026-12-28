@@ -469,7 +469,7 @@ flowchart LR
   Write["Publish, answer, or execution change"] --> Measure["measureSteps in the plan object or session"]
   Measure --> Meta["plans.meta.steps"]
   Meta --> Api["/api/account/progress, /api/progress"]
-  Old["Plan saved before 2.54"] -->|"measured once, 12 per read"| Measure
+  Old["Plan saved before 2.55"] -->|"measured once, 12 per read"| Measure
   Api --> Browser["Browser: ELK places the steps, React Flow draws them"]
 ```
 

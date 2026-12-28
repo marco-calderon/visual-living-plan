@@ -14,6 +14,7 @@ import { accountWithSettings, isAccountNetworkFailure } from '../offlineSync.ts'
 import type { AccountPayload } from '../planFns.ts'
 import { Button } from '../../client/ui/button.tsx'
 import { DiffsThemePicker } from '../../client/chrome/DiffsThemePicker.tsx'
+import { SheetDialog, SheetTitle } from '../../client/ui/sheetDialog.tsx'
 import { Switch } from '../../client/ui/Switch.tsx'
 import { currentOfflineHandle, startOfflineEngine } from '../../client/offline/engine.ts'
 import {
@@ -104,6 +105,9 @@ export function pageFollowsAccount(): boolean {
   return !onPlan || document.body.dataset.planOwner === 'true'
 }
 
+/** The Settings frame (dialogFrame.css) is the window on a computer. */
+const WINDOW = { overlay: 'settings-backdrop', popup: '' }
+
 type SettingsDialogProps = {
   section: SettingsSectionId | undefined
   errorCode?: string
@@ -130,7 +134,11 @@ export function SettingsDialog({ section, errorCode, onSelect, onClose }: Settin
       window.removeEventListener('load', ready)
     }
   }, [])
-  const open = mounted && Boolean(section)
+  // Closing goes back in the history, which takes a moment. A drawer that is still open after a swipe
+  // would come up again, so it closes here first.
+  const [closing, setClosing] = useState(false)
+  useEffect(() => setClosing(false), [section])
+  const open = mounted && Boolean(section) && !closing
   // Focus the panel, not the close button, so the first keypress does not dismiss it.
   const popup = useRef<HTMLDivElement>(null)
   // Keep the last section on screen while the dialog animates out.
@@ -138,35 +146,34 @@ export function SettingsDialog({ section, errorCode, onSelect, onClose }: Settin
   useEffect(() => {
     if (section) setShown(section)
   }, [section])
+  // Kept here, because the contents are drawn again when a phone is turned.
+  const [query, setQuery] = useState('')
+  useEffect(() => {
+    if (!open) setQuery('')
+  }, [open])
 
   return (
-    <Dialog.Root
+    <SheetDialog
       open={open}
       onOpenChange={(next) => {
-        if (!next) onClose()
+        if (next || closing) return
+        setClosing(true)
+        onClose()
       }}
+      popupRef={popup}
+      initialFocus={popup}
+      className="settings-dialog"
+      layerClassName="settings-layer"
+      windowClasses={WINDOW}
     >
-      <Dialog.Portal>
-        <Dialog.Backdrop className="settings-backdrop" data-plan-grab-ignore="" />
-        <Dialog.Popup
-          ref={popup}
-          initialFocus={popup}
-          className="settings-dialog"
-          data-plan-grab-ignore=""
-          data-settings-dialog=""
-        >
-          <header className="settings-dialog-head">
-            <Dialog.Title className="settings-dialog-title">Settings</Dialog.Title>
-            <Dialog.Close
-              render={<Button variant="ghost" className="settings-dialog-close" aria-label="Close settings" />}
-            >
-              <X size={16} aria-hidden="true" />
-            </Dialog.Close>
-          </header>
-          {open ? <SettingsBody section={shown} errorCode={errorCode} onSelect={onSelect} /> : null}
-        </Dialog.Popup>
-      </Dialog.Portal>
-    </Dialog.Root>
+      <header className="settings-dialog-head">
+        <SheetTitle className="settings-dialog-title">Settings</SheetTitle>
+        <Dialog.Close render={<Button variant="ghost" className="settings-dialog-close" aria-label="Close settings" />}>
+          <X size={16} aria-hidden="true" />
+        </Dialog.Close>
+      </header>
+      <SettingsBody section={shown} errorCode={errorCode} onSelect={onSelect} query={query} setQuery={setQuery} />
+    </SheetDialog>
   )
 }
 
@@ -174,12 +181,15 @@ function SettingsBody({
   section,
   errorCode,
   onSelect,
+  query,
+  setQuery,
 }: {
   section: SettingsSectionId
   errorCode?: string
   onSelect: (section: SettingsSectionId) => void
+  query: string
+  setQuery: (query: string) => void
 }) {
-  const [query, setQuery] = useState('')
   const matches = filterSections(query)
   const pane = useRef<HTMLDivElement>(null)
   const account = useQuery({ queryKey: ['settings-account'], queryFn: readSettingsAccount, retry: false })

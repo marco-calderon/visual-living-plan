@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { startHostedServer, type HostedServer } from './fixtures/hostedServer'
-import { progressPayload } from './fixtures/progressPlans'
+import { progressPayload, progressPlan } from './fixtures/progressPlans'
 
 const SIZES = [
   { name: 'phone', width: 390, height: 844 },
@@ -184,6 +184,48 @@ for (const size of SIZES) {
     await expect(page).toHaveURL(new RegExp(`${server.url}/dashboard`))
   })
 }
+
+test('steps side by side keep the line between columns off their icons, and many of them end in a number', async ({ page }) => {
+  await signUp(page)
+  const names = Array.from({ length: 6 }, (_, index): [string, string, 'pending'] => [`Part ${index + 1}`, 'Phase', 'pending'])
+  const plan = progressPlan('wide', 'Six parts at once', null, 0, [['Start', 'Phase', 'done'], ...names, ['End', 'Phase', 'pending']], {
+    links: names.flatMap((_, index): Array<[number, number]> => [[0, index + 1], [index + 1, 7]]),
+  })
+  await page.route('**/api/account/progress', (route) => route.fulfill({ json: { measuring: 0, plans: [plan] } }))
+  for (const size of SIZES) {
+    await page.setViewportSize(size)
+    await page.goto(`${server.url}/progress`)
+    const columns = page.locator('.progress-steps li')
+    await expect(columns).toHaveCount(3)
+    await expect(columns.nth(1).locator('.progress-step')).toHaveCount(3)
+    await expect(columns.nth(1).locator('.progress-step-more')).toContainText('+3')
+    const crossed = await columns.evaluateAll((items) => {
+      const icons = items.flatMap((item) => [...item.querySelectorAll('.progress-step > svg, .progress-step-more')].map((icon) => icon.getBoundingClientRect()))
+      return items.slice(1).filter((item) => {
+        const line = getComputedStyle(item, '::before')
+        const right = item.getBoundingClientRect().right - parseFloat(line.right)
+        const left = right - parseFloat(line.width)
+        return parseFloat(line.width) < 4 || icons.some((icon) => icon.left < right && icon.right > left)
+      }).length
+    })
+    expect(crossed).toBe(0)
+  }
+})
+
+test('while plans are measured the page reads soon again, and a failed read ends that', async ({ page }) => {
+  await signUp(page)
+  let reads = 0
+  await page.route('**/api/account/progress', (route) => {
+    reads += 1
+    return reads <= 2 ? route.fulfill({ json: { ...progressPayload(), measuring: 30 - reads * 10 } }) : route.fulfill({ status: 500, body: 'no' })
+  })
+  await page.goto(`${server.url}/progress`)
+  await page.mouse.move(200, 200)
+  await expect(page.getByText('Could not refresh. This page may be out of date.')).toBeVisible({ timeout: 20_000 })
+  const failed = reads
+  await page.waitForTimeout(4000)
+  expect(reads).toBe(failed)
+})
 
 test('the keyboard moves the canvas to the plan or step it reaches', async ({ page }) => {
   await open(page, SIZES[0]!)

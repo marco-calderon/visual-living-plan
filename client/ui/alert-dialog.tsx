@@ -1,29 +1,28 @@
 import { AlertDialog as AlertDialogPrimitive } from '@base-ui/react/alert-dialog'
-import type { ComponentProps } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import { Button, type ButtonVariant } from './button.tsx'
+import { SheetDialog } from './sheetDialog.tsx'
 import './alert-dialog.css'
 
 function join(base: string, className?: string): string {
   return className ? `${base} ${className}` : base
 }
 
-/** shadcn/ui AlertDialog API on Base UI. A confirmation that the person must answer. */
-export function AlertDialog(props: AlertDialogPrimitive.Root.Props) {
-  return <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />
+const WINDOW = { overlay: 'plan-alert-overlay', popup: 'plan-alert-content' }
+
+type AlertDialogProps = {
+  open: boolean
+  /** Escape or, on a phone, a swipe down asks to close. Leave `open` true to refuse. */
+  onOpenChange: (open: boolean) => void
+  children: ReactNode
 }
 
-export function AlertDialogTrigger(props: AlertDialogPrimitive.Trigger.Props) {
-  return <AlertDialogPrimitive.Trigger data-slot="alert-dialog-trigger" {...props} />
-}
-
-export function AlertDialogContent({ className, children, ...props }: AlertDialogPrimitive.Popup.Props) {
+/** A confirmation that the person must answer: a window on a computer, a bottom drawer on a phone. */
+export function AlertDialog({ open, onOpenChange, children }: AlertDialogProps) {
   return (
-    <AlertDialogPrimitive.Portal>
-      <AlertDialogPrimitive.Backdrop data-slot="alert-dialog-overlay" className="plan-alert-overlay" />
-      <AlertDialogPrimitive.Popup data-slot="alert-dialog-content" className={join('plan-alert-content', className)} {...props}>
-        {children}
-      </AlertDialogPrimitive.Popup>
-    </AlertDialogPrimitive.Portal>
+    <SheetDialog alert open={open} onOpenChange={onOpenChange} className="plan-alert" windowClasses={WINDOW}>
+      {children}
+    </SheetDialog>
   )
 }
 

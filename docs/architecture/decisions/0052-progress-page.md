@@ -24,4 +24,4 @@ A diagram needs the plan's source, its answers, and its live run. On the hosted 
 - `plans.meta` grows by some kilobytes for each plan. It is not counted in the account's storage.
 - A plan with more than 120 steps is cut on this page. Its own Workflow tab has all of them.
 - A change of a layout setting in `client/layoutWorkflow.ts` changes both the Workflow tab and this page.
-- The local service measures a plan that another process holds, or that finished before 2.54, from its file. Answers are not in the file, so such a plan can show an answered question as not started.
+- The local service measures a plan that another process holds, or that finished before 2.55, from its file. Answers are not in the file, so such a plan can show an answered question as not started.

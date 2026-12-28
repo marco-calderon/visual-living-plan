@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, LayoutDashboard, List, RefreshCcw, Workflow } from 'lucide-react'
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
 import { lastUsedAt, planActivity } from '../../src/dashboard.ts'
 import {
   DASHBOARD_TABS,
@@ -17,7 +17,7 @@ import {
   type PlanGroup,
 } from '../../src/dashboardFormat.ts'
 import { refreshOnReturn } from '../../src/dashboardPoll.ts'
-import type { PlanSteps, ProgressPayload, ProgressPlan } from '../../src/planSteps.ts'
+import type { PlanStep, PlanSteps, ProgressPayload, ProgressPlan } from '../../src/planSteps.ts'
 import { StatusIcon, statusLabel } from '../execution-canvas/adapters/reactFlow/StatusIcon.tsx'
 import { Button } from '../ui/button.tsx'
 import { useWindowActive } from '../useWindowActive.ts'
@@ -98,6 +98,8 @@ export function ProgressPage({ read, saved, refreshMs, bar }: ProgressPageProps)
   const progress = useQuery({
     queryKey: QUERY_KEY,
     queryFn: async () => {
+      // A read that fails waits as long as any other.
+      quick.current = false
       const result = await read()
       quick.current = result.body.measuring > 0 && result.body.measuring < left.current
       left.current = result.body.measuring || Number.POSITIVE_INFINITY
@@ -352,6 +354,17 @@ function PlanLine({ plan, now, open, onToggle }: { plan: ProgressPlan; now: numb
 /** With more steps than this, a name has no room to be read. */
 const NAMED_COLUMNS = 10
 
+/** More steps than this side by side show as a number. */
+const COLUMN_ICONS = 3
+
+/** The steps of a column that show, always with the one the plan is at, and the rest. */
+function columnParts(column: PlanStep[], current: PlanStep | undefined): { shown: PlanStep[]; rest: PlanStep[] } {
+  if (column.length <= COLUMN_ICONS) return { shown: column, rest: [] }
+  const kept = column.slice(0, COLUMN_ICONS)
+  if (current && column.includes(current) && !kept.includes(current)) kept[COLUMN_ICONS - 1] = current
+  return { shown: kept, rest: column.filter((step) => !kept.includes(step)) }
+}
+
 /** The steps as icons on one line. Steps that can run at the same time stand together. */
 function StepLine({ plan, steps }: { plan: ProgressPlan; steps: PlanSteps }) {
   const columns = useMemo(() => stepColumns(steps), [steps])
@@ -359,26 +372,30 @@ function StepLine({ plan, steps }: { plan: ProgressPlan; steps: PlanSteps }) {
   const open = activity === 'active' || activity === 'idle'
   const current = currentStep(steps, open)
   const { lead, step } = nowText(plan, steps)
+  const parts = columns.map((column) => columnParts(column, current))
+  /** How many icons stand together, so the line between two columns starts and ends beside them. */
+  const icons = parts.map(({ shown, rest }) => shown.length + (rest.length > 0 ? 1 : 0))
   // A long line scrolls sideways inside its row, and opens on the step the plan is at.
   const line = useRef<HTMLOListElement>(null)
   useLayoutEffect(() => {
     const list = line.current
-    const at = list?.querySelector<HTMLElement>('[data-now]')
+    const at = list?.querySelector<HTMLElement>('li[data-now]')
     if (list && at) list.scrollLeft = at.offsetLeft - list.clientWidth / 2
   }, [])
   return (
     <div className="progress-steps" data-many={columns.length > NAMED_COLUMNS ? '' : undefined}>
-      <ol ref={line}>
+      <ol ref={line} style={{ '--icons-most': Math.max(...icons) } as CSSProperties}>
         {columns.map((column, index) => (
           <li
             key={column[0]!.id}
             data-reached={index > 0 && columns[index - 1]!.every((before) => before.status === 'done') ? '' : undefined}
             data-now={current && column.includes(current) ? '' : undefined}
+            style={{ '--icons': icons[index], '--icons-before': icons[index - 1] ?? 1 } as CSSProperties}
           >
-            {column.map((each) => {
+            {parts[index]!.shown.map((each) => {
               const asks = stepAsks(each, open)
               return (
-                <span className="progress-step" data-status={asks ? 'asks' : each.status} key={each.id} title={each.label}>
+                <span className="progress-step" data-status={asks ? 'asks' : each.status} data-now={each === current ? '' : undefined} key={each.id} title={each.label}>
                   <StatusIcon status={asks ? 'asks' : each.status} />
                   <span className="progress-step-name">
                     {each.label}
@@ -387,6 +404,12 @@ function StepLine({ plan, steps }: { plan: ProgressPlan; steps: PlanSteps }) {
                 </span>
               )
             })}
+            {parts[index]!.rest.length > 0 ? (
+              <span className="progress-step-more" title={parts[index]!.rest.map((each) => each.label).join('\n')}>
+                <span aria-hidden="true">+{parts[index]!.rest.length}</span>
+                <span className="dash-sr">{parts[index]!.rest.map((each) => `${each.label}, ${stepAsks(each, open) ? 'waiting for you' : statusLabel(each.status).toLowerCase()}`).join('; ')}</span>
+              </span>
+            ) : null}
           </li>
         ))}
       </ol>
