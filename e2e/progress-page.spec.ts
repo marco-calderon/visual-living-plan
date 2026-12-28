@@ -1,0 +1,233 @@
+import { expect, test, type Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+import { startHostedServer, type HostedServer } from './fixtures/hostedServer'
+import { progressPayload } from './fixtures/progressPlans'
+
+const SIZES = [
+  { name: 'phone', width: 390, height: 844 },
+  { name: 'desktop', width: 1280, height: 900 },
+]
+
+let server: HostedServer
+
+test.beforeAll(async () => {
+  test.setTimeout(240_000)
+  server = await startHostedServer('progress-page', 9494, {})
+})
+
+test.afterAll(async () => {
+  await server?.stop()
+})
+
+test.use({ serviceWorkers: 'block' })
+
+const headers = () => ({ origin: server.url })
+
+async function signUp(page: Page): Promise<void> {
+  const response = await page.context().request.post(`${server.url}/api/auth/sign-up/email`, {
+    headers: headers(),
+    data: { name: 'Olive Owner', email: `olive-${Date.now()}@example.com`, password: 'invented-password-1' },
+  })
+  expect(response.ok(), await response.text()).toBe(true)
+}
+
+/** A signed-in Progress page whose plans are answered here. */
+async function open(page: Page, size: { width: number; height: number }): Promise<void> {
+  await page.setViewportSize(size)
+  await signUp(page)
+  const payload = progressPayload()
+  for (const plan of payload.plans) plan.url = `${server.url}/plans/${plan.id}/`
+  await page.route('**/api/account/progress', (route) => route.fulfill({ json: payload }))
+  await page.goto(`${server.url}/progress`)
+  await expect(page.getByRole('link', { name: 'Trail map offline mode' })).toBeVisible()
+}
+
+const project = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
+const canvas = (page: Page) => page.locator('.progress-canvas')
+
+async function openCanvas(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Detailed' }).click()
+  await expect(canvas(page).locator('.rf-step').first()).toBeVisible()
+}
+
+/** Where all the projects together are in the window. */
+function content(page: Page): Promise<{ left: number; top: number; right: number; bottom: number }> {
+  return page.locator('.progress-frame').evaluateAll((frames) => {
+    const boxes = frames.map((frame) => frame.getBoundingClientRect())
+    return {
+      left: Math.round(Math.min(...boxes.map((box) => box.left))),
+      top: Math.round(Math.min(...boxes.map((box) => box.top))),
+      right: Math.round(Math.max(...boxes.map((box) => box.right))),
+      bottom: Math.round(Math.max(...boxes.map((box) => box.bottom))),
+    }
+  })
+}
+
+/** The place where the content rests once the canvas has stopped moving. */
+async function settled(page: Page): ReturnType<typeof content> {
+  let last = await content(page)
+  // The first look can come before the movement starts.
+  await expect(async () => {
+    await page.waitForTimeout(150)
+    const before = last
+    last = await content(page)
+    expect(last).toEqual(before)
+  }).toPass()
+  return last
+}
+
+for (const size of SIZES) {
+  test(`${size.name}: General shows a line of steps for each plan, by project, and a row opens its diagram`, async ({ page }) => {
+    const errors: string[] = []
+    page.on('pageerror', (error) => errors.push(error.message))
+    await open(page, size)
+    for (const name of ['Recipe box', 'Trail guide', 'Community garden', 'No project']) await expect(project(page, name)).toBeVisible()
+
+    const trail = project(page, 'Trail guide').getByRole('listitem').filter({ has: page.getByRole('link', { name: 'Trail map offline mode' }) }).first()
+    await expect(trail.locator('.progress-steps li')).toHaveCount(7)
+    await expect(trail.locator('.rf-step')).toHaveCount(0)
+    const chevron = page.getByRole('button', { name: 'Diagram of Trail map offline mode' })
+    const box = (await chevron.boundingBox())!
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)
+    await chevron.click()
+    await expect(chevron).toHaveAttribute('aria-expanded', 'true')
+    await expect(trail.locator('.rf-step')).toHaveCount(7)
+    // The diagram opens on the step at work.
+    await expect(trail.locator('.rf-step', { hasText: 'Build the download manager' })).toBeInViewport({ ratio: 0.9 })
+    await expect(trail.locator('.rf-step a', { hasText: 'Pick the map tiles' })).toHaveAttribute('href', `${server.url}/plans/trail/#plan-s0`)
+    await chevron.click()
+    await expect(trail.locator('.rf-step')).toHaveCount(0)
+
+    // A finished plan has no page. Its steps still show.
+    await expect(page.getByRole('link', { name: 'Podcast notes template' })).toHaveCount(0)
+    await page.getByRole('button', { name: /^Finished/ }).click()
+    await expect(page.locator('.progress-plan')).toHaveCount(2)
+    await page.getByRole('button', { name: /^All/ }).click()
+
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(size.width)
+    expect(errors).toEqual([])
+  })
+
+  test(`${size.name}: a closed project and the chosen view stay after a reload`, async ({ page }) => {
+    await open(page, size)
+    await project(page, 'Trail guide').getByRole('button', { name: /Trail guide/ }).click()
+    await expect(page.getByRole('link', { name: 'Trail map offline mode' })).toHaveCount(0)
+    await page.reload()
+    await expect(page.getByRole('link', { name: 'Move the pantry list to tags' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Trail map offline mode' })).toHaveCount(0)
+    await openCanvas(page)
+    await page.reload()
+    await expect(page.getByRole('button', { name: 'Detailed' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(canvas(page).locator('.rf-step').first()).toBeVisible()
+  })
+
+  test(`${size.name}: the Detailed canvas ends where its content ends`, async ({ page }) => {
+    await open(page, size)
+    await openCanvas(page)
+    await expect(page.locator('.progress-frame')).toHaveCount(4)
+    await expect(page.locator('.progress-canvas .rf-step')).toHaveCount(33)
+    for (let count = 0; count < 4; count += 1) {
+      const before = await settled(page)
+      await page.getByRole('button', { name: 'Zoom in' }).click()
+      await expect.poll(async () => (await content(page)).right - (await content(page)).left).toBeGreaterThan(before.right - before.left)
+    }
+    await settled(page)
+    const drag = async (dx: number, dy: number) => {
+      const middle = { x: size.width / 2, y: size.height / 2 }
+      for (let count = 0; count < 12; count += 1) {
+        await page.mouse.move(middle.x - dx / 2, middle.y - dy / 2)
+        await page.mouse.down()
+        await page.mouse.move(middle.x + dx / 2, middle.y + dy / 2, { steps: 4 })
+        await page.mouse.up()
+      }
+    }
+    await drag(300, 400)
+    const start = await settled(page)
+    expect(start.left).toBe(16)
+    expect(start.top).toBeGreaterThan(100)
+    expect(start.top).toBeLessThan(200)
+    await drag(-300, -400)
+    const end = await settled(page)
+    expect(end.right).toBe(size.width - 16)
+    expect(end.bottom).toBe(size.height - 80)
+
+    await page.getByRole('button', { name: 'Show all plans' }).click()
+    const all = await settled(page)
+    expect(all.left).toBeGreaterThanOrEqual(16)
+    expect(all.right).toBeLessThanOrEqual(size.width - 16)
+    expect(all.bottom).toBeLessThanOrEqual(size.height - 80)
+
+    await page.getByRole('navigation', { name: 'Projects' }).getByRole('button', { name: 'Trail guide' }).click()
+    await settled(page)
+    // Its name is in sight, under the buttons. On a phone the frame is wider than the window.
+    const heading = (await page.locator('.progress-frame', { hasText: 'Trail guide' }).getByRole('heading').boundingBox())!
+    expect(heading.x).toBeGreaterThanOrEqual(16)
+    expect(heading.x).toBeLessThan(size.width / 2)
+    expect(heading.y).toBeGreaterThan(160)
+    expect(heading.y).toBeLessThan(size.height - 200)
+  })
+
+  test(`${size.name}: the dashboard links to the page, and the page links back`, async ({ page }) => {
+    await page.setViewportSize(size)
+    await signUp(page)
+    await page.goto(`${server.url}/dashboard`)
+    const link = page.getByRole('link', { name: 'Progress of all plans' })
+    const box = (await link.boundingBox())!
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(size.name === 'phone' ? 44 : 32)
+    // The third tool fits: the bar stays one line, also on a narrow phone.
+    if (size.name === 'phone') await page.setViewportSize({ width: 375, height: 667 })
+    expect((await page.locator('header.titlebar').boundingBox())!.height).toBeLessThan(64)
+    await link.click()
+    await expect(page).toHaveURL(`${server.url}/progress`)
+    await expect(page.getByText('No plans yet.')).toBeVisible()
+    await page.locator('header.titlebar').getByRole('link', { name: 'Dashboard' }).last().click()
+    await expect(page).toHaveURL(new RegExp(`${server.url}/dashboard`))
+  })
+}
+
+test('the keyboard moves the canvas to the plan or step it reaches', async ({ page }) => {
+  await open(page, SIZES[0]!)
+  await openCanvas(page)
+  const last = canvas(page).getByRole('link', { name: 'Plan the closing party' })
+  await expect(last).not.toBeInViewport()
+  await page.getByRole('navigation', { name: 'Projects' }).getByRole('button').last().focus()
+  for (let count = 0; count < 60 && !(await last.evaluate((link) => link === document.activeElement)); count += 1) await page.keyboard.press('Tab')
+  await expect(last).toBeFocused()
+  await expect(last).toBeInViewport({ ratio: 0.99 })
+  // The canvas moved, and nothing around it scrolled.
+  expect(await page.evaluate(() => [document.querySelector('.react-flow')!.scrollTop, document.querySelector('.react-flow')!.scrollLeft, window.scrollY])).toEqual([0, 0, 0])
+})
+
+test('a real hosted plan shows its steps, an answer changes them, and a step opens the plan there', async ({ page }) => {
+  await page.setViewportSize(SIZES[1]!)
+  await signUp(page)
+  const markdown = await readFile('examples/rate-limit.plan.md', 'utf8')
+  const created = await page.context().request.post(`${server.url}/api/plans`, { headers: headers(), data: { title: 'Rate limiting rollout', markdown } })
+  expect(created.ok(), await created.text()).toBe(true)
+  const { id } = ((await created.json()) as { plan: { id: string } }).plan
+
+  await page.goto(`${server.url}/progress`)
+  const row = page.locator('.progress-plan')
+  await expect(row).toHaveCount(1)
+  await expect(row).toContainText('1 of 9')
+  await expect(row.locator('[data-status="asks"]')).toHaveCount(4)
+
+  const answered = await page.context().request.post(`${server.url}/plans/${id}/api/interactions/fail-mode`, {
+    headers: headers(),
+    data: { kind: 'choice', id: 'fail-mode', optionId: 'open', label: 'Fail open' },
+  })
+  expect(answered.ok(), await answered.text()).toBe(true)
+  await page.getByRole('button', { name: 'Refresh' }).click()
+  await expect(row).toContainText('2 of 9')
+  await expect(row.locator('[data-status="asks"]')).toHaveCount(3)
+
+  // A plan saved before steps were is measured when the page is read.
+  await server.sql(`UPDATE plans SET meta = json_remove(meta, '$.steps') WHERE id = '${id}'`)
+  await page.reload()
+  await expect(row).toContainText('2 of 9')
+
+  await row.getByRole('button', { name: /^Diagram of/ }).click()
+  await row.locator('.rf-step', { hasText: 'Ship dashboards and alerts' }).click()
+  await expect(page).toHaveURL(new RegExp(`/plans/${id}/?#plan-observe$`))
+  await expect(page.getByRole('heading', { name: 'Ship dashboards and alerts' }).first()).toBeInViewport()
+})

@@ -55,3 +55,11 @@ test('the LAN URL sets a cookie and redirects', () => {
   const blocked = grantLanEntry(secret, secret, 'https://evil.example/')
   if (blocked.action === 'redirect') assert.equal(blocked.location, '/dashboard')
 })
+
+test('the Progress page needs the LAN secret off loopback', () => {
+  for (const pathname of ['/progress', '/api/progress']) {
+    assert.equal(allow('192.168.1.20', pathname).action, 'deny')
+    assert.equal(allow('192.168.1.20', pathname, { cookie: secret }).action, 'allow')
+    assert.equal(allow('127.0.0.1', pathname).action, 'allow')
+  }
+})

@@ -827,6 +827,10 @@ ${dashboardDragCss()}
       .dash-row-body { padding-left: 34px; }
       .dash-running-word { display: none; }
     }
+    @media (max-width: 480px) {
+      /* The bar has no room for it beside the three tools. The logo opens the same page. */
+      .dash-tools + .titlebar-action[href="/"] { display: none; }
+    }
     @media (prefers-reduced-motion: reduce) {
       dialog.dash-sheet, .dash-chevron svg, .dash-group-chevron, .dash-row-name, .dash-row-fold, .dash-row-clip { transition: none; }
       .dash-icon-btn[aria-busy="true"] svg { animation-duration: 1.6s; }

@@ -45,6 +45,15 @@ The dashboards are an app screen, not a document. They are one quiet list, so a 
 - **Color.** Blue marks only what needs the person or is live: a waiting question, a connected agent. An idle ring is gray `#71717a` (dark `#949494`), a finished one is a green check `#0a7a38` (dark `#4ade80`), an interrupted one is amber `#8a5300` (dark `#f5c451`). The ring changes shape too, so color never carries the status alone.
 - **Touch.** Every control is at least 44px high, and fields use 16px text so iOS does not zoom.
 
+### Progress
+
+The Progress page (`client/progress/`) shows how far every plan is, by project. It uses the dashboard's bar, tabs, sections, rings, and colors. A toggle, General or Detailed, has two parts side by side, and the chosen one is filled with ink.
+
+- **General.** One row per plan. The name, the questions, "2 of 7", and the last use are at the left. The steps are a line of 20px status icons: a green check, a blue ring at work, a blue question mark that waits on the person, a red cross, and a dashed gray circle not started. The line between two steps is green when the first is done. Steps that can run side by side stand together. Names are under the icons on a computer when there are 10 columns or fewer. On a phone, or with more steps, one sentence under the icons says where the plan is: "Now", "Waiting for you", "Next", or "Stopped at", with the step in bold.
+- **Open row.** The chevron, or a click on the row outside its links, opens the diagram under the line, as many rows at a time as the person wants. It is the Workflow tab's step card and lines from left to right, at one size of 204 by 72px. It scrolls sideways only, opens on the current step, and fades at an edge that has more. On a phone it goes to both edges of the screen.
+- **Detailed.** Every diagram on one canvas, a frame per project. The canvas is not infinite: it stops when the content reaches the window's margin, and zooming out stops when all of it is in view. The toggle and a button per project float over the top, the zoom buttons over the bottom left, and a map over the bottom right on a computer. Under 42% zoom the cards show only their icon, larger.
+- **Links.** A step opens the plan at that step, and a name opens the plan. A finished plan has no page, so neither is a link.
+
 ## Colors
 
 ### Brand & Accent

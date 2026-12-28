@@ -438,3 +438,14 @@ test('the second press of a slow double-click does not press Show more, which sl
     await page.close()
   }
 })
+
+test('the title bar is one line on a narrow phone, and the logo opens the running plans', async () => {
+  const { page } = await open({ width: 375, height: 667 })
+  try {
+    assert.ok((await page.locator('header.titlebar').boundingBox())!.height < 64)
+    assert.equal(await page.locator('.logo-btn').getAttribute('href'), '/')
+    assert.equal(await page.getByRole('link', { name: 'Progress of all plans' }).getAttribute('href'), '/progress')
+  } finally {
+    await page.close()
+  }
+})
