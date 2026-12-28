@@ -19,12 +19,14 @@ import {
   planReader,
   planSummary,
   plansText,
+  movedText,
   projectNames,
   questionsText,
   readGrouping,
   ringFraction,
   safeHttpUrl,
   saveGrouping,
+  sharedProject,
   statusLabel,
   summaryFacts,
   usedAgo,
@@ -42,6 +44,9 @@ import { PlanRowActions } from "./PlanRowActions.tsx";
 import { ManageProjects, type ProjectsView } from "./ManageProjects.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../../client/ui/dropdown-menu.tsx";
 import { MoveToProject } from "./MoveToProject.tsx";
+import { dragPlans, type PlanDragOptions } from "../dashboardDrag.ts";
+import { withMovedPlans, withNewProject, withRenamedProject } from "../projectEdits.ts";
+import type { ProjectSummary } from "../planProject.ts";
 import { DashboardPopover } from "./DashboardPopover.tsx";
 import { DashboardSearch } from "./DashboardSearch.tsx";
 import { dashboardLoadingCss, ROW_SKELETON_WIDTHS } from "../dashboardLoading.ts";
@@ -49,7 +54,7 @@ import { startOfflineEngine } from "../../client/offline/engine.ts";
 import { refreshDeviceDashboards } from "../../client/offline/warmPlans.ts";
 import { dashboardAccountDecision, isAccountNetworkFailure } from "../offlineSync.ts";
 import "./dashboard.css";
-import { ChartNoAxesColumn, ChevronDown, Ellipsis, Folder, RefreshCcw } from "lucide-react";
+import { ChartNoAxesColumn, ChevronDown, Ellipsis, Folder, ListChecks, RefreshCcw } from "lucide-react";
 
 const LEDE =
   "Hosted plans for this account. Summaries follow the local day, week, and month. Each published version is stored on this host, and the latest 10 are kept. Loopback plans stay on your machine.";
@@ -69,6 +74,8 @@ type DashboardPlan = DashboardRow & { historyUrl?: string };
 type DashboardBody = {
   summary: DashboardSummary;
   plans: DashboardPlan[];
+  /** Every project of the account. Absent on a copy saved before 2.53. */
+  projects?: ProjectSummary[];
 };
 
 /** enter: the first rows rise in. swap: the rows fade in place. quiet: polls repaint without motion. */
@@ -150,7 +157,17 @@ function DashboardPage() {
     lastShown.current?.nextElementSibling?.querySelector<HTMLElement>(".dash-row-head a, .dash-row-head button")?.focus({ preventScroll: true });
     lastShown.current = null;
   }, [fullGroups]);
-  const [movingPlan, setMovingPlan] = useState<DashboardPlan | null>(null);
+  /** The plans "Move to project" asks about. `naming` starts it in the field for a new name. */
+  const [asked, setAsked] = useState<{ ids: string[]; naming: boolean } | null>(null);
+  /** The selected plans. Null while no selection is on. */
+  const [selection, setSelection] = useState<string[] | null>(null);
+  const [toast, setToast] = useState("");
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(""), 5000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+  const listArea = useRef<HTMLElement>(null);
   const [managing, setManaging] = useState<ProjectsView | null>(null);
   /** The project whose menu gets the focus when the dialog closes. Empty is the options button. */
   const managedProject = useRef("");
@@ -347,7 +364,7 @@ function DashboardPage() {
   }
 
   function manageProjects(view: ProjectsView) {
-    managedProject.current = view.view === "list" ? "" : view.project;
+    managedProject.current = "project" in view ? view.project : "";
     document.getElementById("dash-options")?.hidePopover();
     setManaging(view);
   }
@@ -362,28 +379,32 @@ function DashboardPage() {
     await queryClient.cancelQueries({ queryKey: ["account-dashboard"] });
     queryClient.setQueriesData<DashboardResult>({ queryKey: ["account-dashboard"] }, (current) =>
       current
-        ? {
-            ...current,
-            body: {
-              ...current.body,
-              plans: current.body.plans.map((row) => (row.project?.toLowerCase() === from ? { ...row, project: name } : row)),
-            },
-          }
+        ? { ...current, body: withRenamedProject<DashboardPlan, DashboardBody>(current.body, project, name) }
         : current,
     );
     void queryClient.invalidateQueries({ queryKey: ["account-dashboard"] });
   }
 
-  /** Move a plan to a project, or to none when it is empty. False when the request failed. */
-  async function moveToProject(plan: DashboardPlan, name: string): Promise<boolean> {
-    const response = await fetch(`/api/account/plans/${encodeURIComponent(plan.id)}/project`, {
+  /** Show a new project at once. */
+  async function projectCreated(name: string) {
+    chooseGrouping({ on: true, closed: grouping.closed.filter((key) => key !== name.toLowerCase()) });
+    await queryClient.cancelQueries({ queryKey: ["account-dashboard"] });
+    queryClient.setQueriesData<DashboardResult>({ queryKey: ["account-dashboard"] }, (current) =>
+      current ? { ...current, body: withNewProject<DashboardPlan, DashboardBody>(current.body, name) } : current,
+    );
+    void queryClient.invalidateQueries({ queryKey: ["account-dashboard"] });
+  }
+
+  /** Move plans to a project, or to none when it is empty. False when the request failed. */
+  async function moveToProject(ids: string[], name: string): Promise<boolean> {
+    const response = await fetch("/api/account/projects/plans", {
       method: "PUT",
       credentials: "include",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ project: name || null }),
+      body: JSON.stringify({ plans: ids, project: name || null }),
     }).catch(() => null);
     if (!response?.ok) return false;
-    const { project } = (await response.json()) as { project: string | null };
+    const { project, plans: moved } = (await response.json()) as { project: string | null; plans: string[] };
     // Show where it went, also when that section was collapsed or cut short.
     const key = (project ?? "").toLowerCase();
     chooseGrouping({ ...grouping, closed: grouping.closed.filter((other) => other !== key) });
@@ -391,10 +412,11 @@ function DashboardPage() {
     // A read that began before the move would bring the old project back.
     await queryClient.cancelQueries({ queryKey: ["account-dashboard"] });
     queryClient.setQueriesData<DashboardResult>({ queryKey: ["account-dashboard"] }, (current) =>
-      current
-        ? { ...current, body: { ...current.body, plans: current.body.plans.map((row) => (row.id === plan.id ? { ...row, project } : row)) } }
-        : current,
+      current ? { ...current, body: withMovedPlans<DashboardPlan, DashboardBody>(current.body, moved, project) } : current,
     );
+    // The selection is done when its plans moved. A drag of another plan leaves it.
+    setSelection((selected) => (selected?.some((id) => ids.includes(id)) ? null : selected));
+    setToast(movedText(moved.length, project));
     void queryClient.invalidateQueries({ queryKey: ["account-dashboard"] });
     return true;
   }
@@ -418,12 +440,20 @@ function DashboardPage() {
   }
 
   const plans = payload?.plans ?? [];
+  const projects = projectNames(plans, payload?.projects);
+  /** Selected plans that are still there. */
+  const selected = selection?.filter((id) => plans.some((plan) => plan.id === id)) ?? [];
+  const plansOf = (ids: string[]) => plans.filter((plan) => ids.includes(plan.id));
+  const nameOf = (ids: string[]) => (ids.length === 1 ? plansOf(ids)[0]?.title || "Untitled plan" : plansText(ids.length));
   const now = Date.now();
   const reader = planReader(now);
   const count = (id: DashboardFilter) => listPlans(plans, id, reader).length;
   const rows = listPlans(plans, filter, reader);
   // Without a project on any plan there is nothing to group.
-  const grouped = grouping.on && plans.some((plan) => plan.project);
+  const empty = (payload?.projects ?? []).filter((project) => project.created && project.plans === 0).map((project) => project.name);
+  const grouped = grouping.on && (empty.length > 0 || plans.some((plan) => plan.project));
+  // An empty project has nothing to wait on, work on, or finish, so only All shows it.
+  const groups = grouped ? groupPlans(rows, reader, filter === "all" ? empty : []) : [];
   const limit = showAll ? rows.length : Math.max(ROWS_SHOWN, listPlans(rows, "waiting", reader).length);
   const shown = rows.slice(0, limit);
   const hidden = rows.length - shown.length;
@@ -437,16 +467,90 @@ function DashboardPage() {
   // The list speaks for itself. A line shows over it only when its rows may be old.
   const notice = offlineAt ? `Offline · updated ${formatWhen(offlineAt)}` : payload && error ? "Could not refresh. These plans may be out of date." : "";
 
+  function startSelection(ids: string[]) {
+    document.getElementById("dash-options")?.hidePopover();
+    setOpenPlan(null);
+    setSelection(ids);
+  }
+
+  function toggleSelected(id: string) {
+    setSelection((current) => (current?.includes(id) ? current.filter((other) => other !== id) : [...(current ?? []), id]));
+  }
+
+  function endSelection() {
+    setSelection(null);
+    optionsButton()?.focus({ preventScroll: true });
+  }
+
+  const selecting = selection !== null;
+  // The options menu is gone when a selection starts from it, so the keyboard goes on at the first check.
+  useEffect(() => {
+    if (selecting && !listArea.current?.contains(document.activeElement)) {
+      listArea.current?.querySelector<HTMLElement>(".dash-check input")?.focus({ preventScroll: true });
+    }
+  }, [selecting]);
+  useEffect(() => {
+    if (!selecting) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.defaultPrevented || document.querySelector('[role="dialog"], [role="menu"], :popover-open')) return;
+      if (event.target instanceof Element && event.target.closest(".dash-search")) return;
+      endSelection();
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [selecting]);
+
+  // The listeners stay while the page does. They read what is on screen when a drag starts.
+  const dragging = useRef<PlanDragOptions | null>(null);
+  dragging.current = {
+    enabled: () => !offline && !asked && !managing,
+    plansWith: (id) => (selected.includes(id) ? selected : [id]),
+    label: nameOf,
+    projects: () => projects,
+    home: (ids) => sharedProject(plansOf(ids)),
+    onStart: () => setMoving(true),
+    onHold: (id) => (selecting ? toggleSelected(id) : startSelection([id])),
+    onDrop: (ids, project) => {
+      if (project === null) setAsked({ ids, naming: true });
+      else
+        void moveToProject(ids, project).then((ok) => {
+          if (!ok) setToast(ids.length === 1 ? "Could not move the plan. Try again." : "Could not move the plans. Try again.");
+        });
+    },
+  };
+  useEffect(() => {
+    const now = () => dragging.current!;
+    return dragPlans(listArea.current!, {
+      enabled: () => now().enabled(),
+      plansWith: (id) => now().plansWith(id),
+      label: (ids) => now().label(ids),
+      projects: () => now().projects(),
+      home: (ids) => now().home(ids),
+      onStart: () => now().onStart?.(),
+      onHold: (id) => now().onHold(id),
+      onDrop: (ids, project) => now().onDrop(ids, project),
+    });
+  }, []);
+
+  function clickRow(event: MouseEvent<HTMLLIElement>, id: string) {
+    if (event.defaultPrevented) return;
+    if (selecting) return toggleSelected(id);
+    const pressed = event.target instanceof Element ? event.target : null;
+    if ((event.metaKey || event.ctrlKey) && !offline && pressed?.closest(".dash-row-head") && !pressed.closest("a, button")) return startSelection([id]);
+    rowClick(event.nativeEvent, event.currentTarget, () => toggleRow(id));
+  }
+
   const planRow = (plan: DashboardPlan) => (
     <PlanRow
       key={plan.id}
       plan={plan}
       now={now}
       open={openPlan === plan.id}
-      onClick={(event) => rowClick(event.nativeEvent, event.currentTarget, () => toggleRow(plan.id))}
+      selected={selecting ? selected.includes(plan.id) : null}
+      onClick={(event) => clickRow(event, plan.id)}
       offline={offline}
       onDelete={() => deletePlan(plan)}
-      onMove={() => setMovingPlan(plan)}
+      onMove={() => setAsked({ ids: [plan.id], naming: false })}
     />
   );
 
@@ -459,6 +563,14 @@ function DashboardPage() {
     const open = !grouping.closed.includes(group.key);
     const head = <GroupHead key={`group:${group.key}`} group={group} open={open} onToggle={() => toggleGroup(group.key)} offline={offline} onManage={manageProjects} />;
     if (!open) return [head];
+    if (group.plans.length === 0)
+      return [
+        head,
+        <li className="dash-group-empty" key={`empty:${group.key}`}>
+          No plans yet. <span className="dash-mouse-only">Drag a plan here.</span>
+          <span className="dash-touch-only">Hold a plan, then drag it here.</span>
+        </li>,
+      ];
     const limit = fullGroups.includes(group.key) ? group.plans.length : Math.max(GROUP_ROWS_SHOWN, group.waiting);
     const hidden = group.plans.length - limit;
     const items = [head, ...group.plans.slice(0, limit).map(planRow)];
@@ -581,11 +693,17 @@ function DashboardPage() {
                 <Folder aria-hidden="true" />
                 Manage projects
               </button>
+              <button type="button" className="dash-menu-item" disabled={offline || rows.length === 0} onClick={() => startSelection([])}>
+                <ListChecks aria-hidden="true" />
+                Select plans
+              </button>
             </fieldset>
             </>
           }
         />
         <section
+          ref={listArea}
+          data-selecting={selecting ? "" : undefined}
           className={switching ? "dash-list dash-pending" : "dash-list"}
           aria-label="Plans"
           hidden={searching}
@@ -608,14 +726,14 @@ function DashboardPage() {
                 Try again
               </Button>
             </div>
-          ) : rows.length === 0 ? (
+          ) : rows.length === 0 && groups.length === 0 ? (
             <div className="dash-empty">
               <p>{emptyPlansText(filter, period)}</p>
               {plans.length === 0 ? <p>{EMPTY_PLANS_HINT}</p> : null}
             </div>
           ) : grouped ? (
             <ul className="dash-rows" data-grouped="" key={filter} ref={listRef}>
-              {groupPlans(rows, reader).flatMap(groupItems)}
+              {groups.flatMap(groupItems)}
             </ul>
           ) : (
             <>
@@ -639,31 +757,57 @@ function DashboardPage() {
             </>
           )}
         </section>
+        {selecting && !searching ? (
+          <div className="dash-selection" role="group" aria-label="Selected plans">
+            <p role="status">{selected.length} selected</p>
+            <Button type="button" variant="secondary" onClick={endSelection}>
+              Cancel
+            </Button>
+            <Button type="button" variant="primary" disabled={offline || selected.length === 0} onClick={() => setAsked({ ids: selected, naming: false })}>
+              Move to project
+            </Button>
+          </div>
+        ) : null}
+        <p className="dash-toast" role="status">
+          {toast}
+        </p>
       </main>
       {managing ? (
         <ManageProjects
           start={managing}
           onChanged={projectChanged}
+          onCreated={projectCreated}
           onClose={() => setManaging(null)}
           finalFocus={() =>
             (managedProject.current
               ? document.querySelector<HTMLElement>(`[data-project="${CSS.escape(managedProject.current.toLowerCase())}"] .dash-group-menu`)
-              : null) ?? document.querySelector<HTMLElement>('[popovertarget="dash-options"]')
+              : null) ?? optionsButton()
           }
         />
       ) : null}
-      {movingPlan ? (
+      {asked ? (
         <MoveToProject
-          key={movingPlan.id}
-          title={movingPlan.title || "Untitled plan"}
-          current={movingPlan.project ?? null}
-          projects={projectNames(plans)}
-          onMove={(project) => moveToProject(movingPlan, project)}
-          onClose={() => setMovingPlan(null)}
+          key={asked.ids.join()}
+          title={nameOf(asked.ids)}
+          several={asked.ids.length > 1}
+          current={sharedProject(plansOf(asked.ids))}
+          projects={projects}
+          naming={asked.naming}
+          onMove={(project) => moveToProject(asked.ids, project)}
+          onClose={() => setAsked(null)}
+          finalFocus={() => {
+            const row = document.querySelector(`[data-plan="${CSS.escape(asked.ids[0] ?? "")}"]`);
+            // The row's own button when it is open. Otherwise what is always on the row.
+            return row?.querySelector<HTMLElement>('[aria-label="Move to project"]') ?? row?.querySelector<HTMLElement>(".dash-check input, .dash-chevron") ?? optionsButton();
+          }}
         />
       ) : null}
     </>
   );
+}
+
+function optionsButton(): HTMLElement | null {
+  return document.querySelector<HTMLElement>('[popovertarget="dash-options"]');
 }
 
 function isAccountPayload(value: unknown): value is AccountPayload {
@@ -789,6 +933,7 @@ function PlanRow({
   plan,
   now,
   open,
+  selected,
   onClick,
   offline,
   onDelete,
@@ -797,6 +942,8 @@ function PlanRow({
   plan: DashboardPlan;
   now: number;
   open: boolean;
+  /** Null while no selection is on. */
+  selected: boolean | null;
   onClick: (event: MouseEvent<HTMLLIElement>) => void;
   offline: boolean;
   onDelete: () => Promise<boolean>;
@@ -822,18 +969,27 @@ function PlanRow({
   return (
     <li
       className="dash-row"
+      data-plan={plan.id}
+      data-selected={selected ? "" : undefined}
       data-asking={asking > 0 ? "" : undefined}
       data-open={open ? "" : filled ? "closing" : undefined}
       onClick={onClick}
     >
       <div className="dash-row-head">
-        <span
-          className="dash-ring"
-          aria-hidden="true"
-          dangerouslySetInnerHTML={{ __html: progressRing(activity, asking, ringFraction(plan)) }}
-        />
+        {selected === null ? (
+          <span
+            className="dash-ring"
+            aria-hidden="true"
+            dangerouslySetInnerHTML={{ __html: progressRing(activity, asking, ringFraction(plan)) }}
+          />
+        ) : (
+          <span className="dash-check">
+            {/* The row's click changes it, also the one a press of Space sends. */}
+            <input type="checkbox" checked={selected} readOnly aria-label={`Select ${title}`} />
+          </span>
+        )}
         <div className="dash-row-name">
-          <span className="dash-row-title">{openUrl ? <a href={openUrl}>{title}</a> : title}</span>
+          <span className="dash-row-title">{openUrl && selected === null ? <a href={openUrl}>{title}</a> : title}</span>
         </div>
         <span className="dash-row-ask">{asking > 0 ? <span className="dash-ask">{questionsText(asking)}</span> : null}</span>
         <span className="dash-row-phases">{phasesText(plan)}</span>

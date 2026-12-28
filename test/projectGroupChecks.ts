@@ -1,38 +1,67 @@
 import assert from 'node:assert/strict'
 import type { Page } from 'playwright'
-import { listProjects, planProjectChange, type ProjectChange } from '../src/planProject.ts'
+import { findProject, listProjects, newProject, planProjectChange, plansMove, type ProjectChange } from '../src/planProject.ts'
 import { chevron, rowPart, rowsStill } from './planRowChecks.ts'
 
 const HOUR = 3_600_000
 
+type ProjectRow = Record<string, unknown> & { id: string }
+
+/** The projects of these rows, as both servers keep and answer them. */
+export class ProjectAnswers {
+  moves: Array<{ ids: string[]; project: string | null }> = []
+  changes: ProjectChange[] = []
+  /** Projects made on the page. They stay without a plan. */
+  created: string[] = []
+  failing = false
+
+  constructor(readonly rows: ProjectRow[]) {}
+
+  list() {
+    const plans = this.rows.map((row) => ({ id: row.id, project: (row.project as string | null | undefined) ?? null, usedAt: row.heartbeatAt as number }))
+    return listProjects(plans, this.created)
+  }
+
+  /** Answers a request to `…/projects` or `…/projects/plans`. */
+  answer(method: string, path: string, body: unknown): { status: number; json: unknown } {
+    if (this.failing) return { status: 500, json: { error: 'Broken' } }
+    const list = this.list()
+    if (path.endsWith('/projects/plans')) {
+      const move = plansMove(body)
+      if ('error' in move) return { status: 400, json: move }
+      const project = move.choice || null
+      const moved = this.rows.filter((row) => move.ids.includes(row.id))
+      for (const row of moved) row.project = project
+      this.moves.push({ ids: move.ids, project })
+      return { status: 200, json: { ok: true, project, plans: moved.map((row) => row.id) } }
+    }
+    if (method === 'GET') return { status: 200, json: list }
+    if (method === 'POST') {
+      const made = newProject(body)
+      if ('error' in made) return { status: 400, json: made }
+      const taken = findProject(made.name, list.projects)
+      if (taken) return { status: 409, json: { error: 'Taken', name: taken.name } }
+      this.created.push(made.name)
+      return { status: 201, json: { ok: true, name: made.name } }
+    }
+    const change = body as ProjectChange
+    this.changes.push(change)
+    const planned = planProjectChange(change, list.projects, new Map(), this.created)
+    if (planned.status === 'missing') return { status: 404, json: { error: 'Not found' } }
+    if (planned.status === 'taken') return { status: 409, json: { error: 'Taken', name: planned.name } }
+    this.created = planned.created
+    const moved = this.rows.filter((row) => typeof row.project === 'string' && row.project.toLowerCase() === planned.key)
+    for (const row of moved) row.project = planned.choice || null
+    return { status: 200, json: { ok: true, name: planned.choice || null, plans: moved.length } }
+  }
+}
+
 /**
  * The project sections, checked the same way on the local dashboard (test/dashboardList.test.ts) and
  * the hosted one (e2e/hosted-dashboard-rows.spec.ts). The page must list the plans of `projectPlans`,
- * and answer a move by changing the plan's project, or with an error while `failing` is set. It
- * answers the list of projects and its changes with `answerProjects`.
+ * and `server` must answer its list of projects and every change of them.
  */
-export type ProjectHost = {
-  page: Page
-  moves: Array<{ id: string; project: string | null }>
-  failing: (on: boolean) => void
-  changes: ProjectChange[]
-}
-
-type ProjectRow = Record<string, unknown> & { id: string }
-
-/** The list of projects, or a change of one, as both servers answer it for these rows. */
-export function answerProjects(rows: ProjectRow[], changes: ProjectChange[], method: string, body: unknown): { status: number; json: unknown } {
-  const list = listProjects(rows.map((row) => ({ id: row.id, project: (row.project as string | null | undefined) ?? null, usedAt: row.heartbeatAt as number })))
-  if (method === 'GET') return { status: 200, json: list }
-  const change = body as ProjectChange
-  changes.push(change)
-  const planned = planProjectChange(change, list.projects, new Map())
-  if (planned.status === 'missing') return { status: 404, json: { error: 'Not found' } }
-  if (planned.status === 'taken') return { status: 409, json: { error: 'Taken', name: planned.name } }
-  const moved = rows.filter((row) => typeof row.project === 'string' && row.project.toLowerCase() === planned.key)
-  for (const row of moved) row.project = planned.choice || null
-  return { status: 200, json: { ok: true, name: planned.choice || null, plans: moved.length } }
-}
+export type ProjectHost = { page: Page; server: ProjectAnswers }
 
 /** Seven garden plans and one with two questions, one with an agent, one finished, and one without a project. */
 export const projectPlans = (row: (id: string, title: string, ago: number, extra?: Record<string, unknown>) => Record<string, unknown> & { id: string }) => [
@@ -165,7 +194,7 @@ export async function checkGroupSwitch({ page }: ProjectHost) {
 }
 
 /** Move to a listed project, a new one, and none; a failed move; and leaving without a move. */
-export async function checkMove({ page, moves, failing }: ProjectHost) {
+export async function checkMove({ page, server }: ProjectHost) {
   await head(page, 'Trail guide').waitFor()
   // A collapsed target opens, so the plan stays in sight.
   await head(page, 'Trail guide').click()
@@ -187,15 +216,15 @@ export async function checkMove({ page, moves, failing }: ProjectHost) {
   await page.keyboard.press('Escape')
   await dialog(page).waitFor({ state: 'hidden' })
   assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Move to project')
-  assert.deepEqual(moves, [])
+  assert.deepEqual(server.moves, [])
 
   // A failed move says so and keeps the dialog.
-  failing(true)
+  server.failing = true
   await button.click()
   await dialog(page).getByRole('button', { name: 'Trail guide' }).click()
   await dialog(page).getByRole('alert').waitFor()
   assert.equal(await dialog(page).getByRole('alert').innerText(), 'Could not move the plan. Try again.')
-  failing(false)
+  server.failing = false
   await dialog(page).getByRole('button', { name: 'Trail guide' }).click()
   await dialog(page).waitFor({ state: 'hidden' })
   await page.waitForFunction(() => document.querySelectorAll('.dash-group').length === 3)
@@ -219,7 +248,11 @@ export async function checkMove({ page, moves, failing }: ProjectHost) {
   await dialog(page).waitFor({ state: 'hidden' })
   await head(page, 'Cook book').waitFor({ state: 'detached' })
   assert.equal((await under(page, 'No project')).length, 2)
-  assert.deepEqual(moves.map((move) => [move.id, move.project]), [['recipe', 'Trail guide'], ['recipe', 'Cook book'], ['recipe', null]])
+  assert.deepEqual(server.moves, [
+    { ids: ['recipe'], project: 'Trail guide' },
+    { ids: ['recipe'], project: 'Cook book' },
+    { ids: ['recipe'], project: null },
+  ])
 }
 
 const anyDialog = (page: Page) => page.getByRole('dialog')
@@ -235,7 +268,7 @@ async function openList(page: Page) {
 }
 
 /** The list of projects from the options menu: rename, merge, and remove, each back to the list. */
-export async function checkManageList({ page, changes, failing }: ProjectHost) {
+export async function checkManageList({ page, server }: ProjectHost) {
   await head(page, 'Recipe box').waitFor()
   await openList(page)
   assert.equal(await page.locator('#dash-options').isVisible(), false)
@@ -258,12 +291,12 @@ export async function checkManageList({ page, changes, failing }: ProjectHost) {
   assert.equal(await name.evaluate((node) => node === document.activeElement), !isPhone(page))
   assert.equal(await rename.isDisabled(), true)
   assert.match(await edit.innerText(), /Recipe box, 1 plan\n[^]*New plans that agents name “Recipe box” also go to the new name\./)
-  failing(true)
+  server.failing = true
   await name.fill('Cook book')
   await rename.click()
   assert.equal(await edit.getByRole('alert').innerText(), 'Could not rename the project. Try again.')
   assert.equal(await name.inputValue(), 'Cook book')
-  failing(false)
+  server.failing = false
   await rename.click()
   await page.getByRole('dialog', { name: 'Projects' }).waitFor()
   assert.deepEqual(await listed(page).locator('strong').allInnerTexts(), ['Community garden', 'Cook book', 'Trail guide'])
@@ -299,13 +332,13 @@ export async function checkManageList({ page, changes, failing }: ProjectHost) {
   assert.equal(await focused(page), 'Filter and search options')
   assert.deepEqual(await heads(page), ['Trail guide', 'No project'])
   assert.deepEqual(
-    changes.map((change) => [change.project, change.name, change.merge]),
+    server.changes.map((change) => [change.project, change.name, change.merge]),
     [['Recipe box', 'Cook book', false], ['Cook book', 'trail GUIDE', true], ['Community garden', null, false]],
   )
 }
 
 /** The menu on a section: its keyboard, a rename, a removal, and where the focus goes. */
-export async function checkSectionMenu({ page, changes }: ProjectHost) {
+export async function checkSectionMenu({ page, server }: ProjectHost) {
   await head(page, 'Trail guide').waitFor()
   const menuButton = (name: string) => page.getByRole('button', { name: `Menu for ${name}` })
   const menu = page.getByRole('menu')
@@ -359,11 +392,11 @@ export async function checkSectionMenu({ page, changes }: ProjectHost) {
   await head(page, 'Trail maps').waitFor({ state: 'detached' })
   assert.equal((await under(page, 'No project')).length, 3)
   assert.equal(await focused(page), 'Filter and search options')
-  assert.deepEqual(changes.map((change) => change.name), ['Trail maps', null])
+  assert.deepEqual(server.changes.map((change) => change.name), ['Trail maps', null])
 }
 
 /** On a phone a swipe down closes the drawer. A short one does not, and a scrolled list scrolls. */
-export async function checkSwipe({ page, changes, moves }: ProjectHost) {
+export async function checkSwipe({ page, server }: ProjectHost) {
   await head(page, 'Trail guide').waitFor()
   await openList(page)
   await checkShape(page)
@@ -381,5 +414,369 @@ export async function checkSwipe({ page, changes, moves }: ProjectHost) {
   await dialog(page).waitFor()
   await swipeDown(page, 320)
   await closed(page)
-  assert.deepEqual([moves, changes], [[], []])
+  assert.deepEqual([server.moves, server.changes], [[], []])
+}
+
+/** One mouse or one finger that drags plans: a finger where the screen is a phone's. */
+async function pointer(page: Page) {
+  const session = isPhone(page) ? await page.context().newCDPSession(page) : null
+  let at = { x: 0, y: 0 }
+  const touch = (type: string, points: Array<{ x: number; y: number }>) => session!.send('Input.dispatchTouchEvent', { type: type as 'touchStart', touchPoints: points })
+  const goTo = async (x: number, y: number) => {
+    const from = at
+    for (let step = 1; step <= 8; step += 1) {
+      at = { x: from.x + ((x - from.x) * step) / 8, y: from.y + ((y - from.y) * step) / 8 }
+      if (session) await touch('touchMove', [at])
+      else await page.mouse.move(at.x, at.y)
+      await page.waitForTimeout(16)
+    }
+  }
+  return {
+    goTo,
+    /** Down on the title of a plan, and held there for `hold` ms. */
+    async press(id: string, hold = 450) {
+      const title = rowPart(page, id, '.dash-row-title')
+      await title.evaluate((node) => node.scrollIntoView({ block: 'center', behavior: 'instant' }))
+      const box = (await title.boundingBox())!
+      at = { x: box.x + Math.min(60, box.width / 2), y: box.y + box.height / 2 }
+      if (session) {
+        await touch('touchStart', [at])
+        await page.waitForTimeout(hold)
+      } else {
+        await page.mouse.move(at.x, at.y)
+        await page.mouse.down()
+      }
+    },
+    /** To the middle of an element, once it stands still. */
+    async over(selector: string, text?: string) {
+      const target = page.locator(selector, text ? { hasText: text } : {}).first()
+      await target.waitFor()
+      await page.waitForFunction(() => document.querySelector('.dash-tray')?.getAnimations().length === 0)
+      const box = (await target.boundingBox())!
+      await goTo(box.x + box.width / 2, box.y + box.height / 2)
+    },
+    async release() {
+      if (session) await touch('touchEnd', [])
+      else await page.mouse.up()
+    },
+  }
+}
+
+const toast = (page: Page) => page.locator('.dash-toast')
+const toasted = (page: Page, text: string) => toast(page).getByText(text, { exact: true }).waitFor()
+const places = (page: Page) => page.locator('.dash-tray-place').allInnerTexts()
+const noDrag = async (page: Page) => assert.equal(await page.locator('.dash-ghost, .dash-tray, .dash-drop, [data-dragged], [data-dragging]').count(), 0)
+
+/** A plan dragged to a section, to the tray, to a new project, and to nowhere. */
+export async function checkDrag({ page, server }: ProjectHost) {
+  await head(page, 'Trail guide').waitFor()
+  const hand = await pointer(page)
+
+  // Onto a section, which gets a frame. The tray has every other project.
+  await hand.press('recipe')
+  await hand.goTo(120, 400)
+  await page.locator('.dash-tray').waitFor()
+  assert.equal(await page.locator('.dash-ghost').innerText(), 'Move the recipe box to the new search index')
+  assert.equal(await page.locator('[data-dragged]').evaluate((row) => getComputedStyle(row).opacity), '0.35')
+  assert.deepEqual(await places(page), ['Community garden', 'Trail guide', 'No project', 'New project'])
+  await noSideScroll(page)
+  await hand.over('.dash-group-toggle', 'Trail guide')
+  await page.locator('.dash-drop').waitFor()
+  // Around all of the section.
+  await page.waitForFunction(() => {
+    const [frame, last] = ['.dash-drop', '[data-plan="podcast"]'].map((part) => document.querySelector(part)!.getBoundingClientRect())
+    return Math.abs(frame!.bottom - last!.bottom) <= 2
+  })
+  await hand.release()
+  await toasted(page, 'Plan moved to “Trail guide”.')
+  assert.deepEqual(server.moves.splice(0), [{ ids: ['recipe'], project: 'Trail guide' }])
+  assert.deepEqual(await heads(page), ['Trail guide', 'Community garden', 'No project'])
+  await noDrag(page)
+  assert.equal(await page.locator('.dash-chevron[aria-expanded="true"]').count(), 0)
+  assert.match(page.url(), /\/dashboard$/)
+
+  // Onto the tray.
+  await hand.press('trail')
+  await hand.goTo(120, 400)
+  await hand.over('.dash-tray-place', 'No project')
+  assert.equal(await page.locator('.dash-tray-place[data-over]').innerText(), 'No project')
+  await hand.release()
+  await toasted(page, 'Plan moved to “No project”.')
+  assert.deepEqual(server.moves.splice(0), [{ ids: ['trail'], project: null }])
+
+  // Its own section, and Escape or the title bar, leave it where it is.
+  await hand.press('podcast')
+  await hand.goTo(120, 400)
+  await hand.over('.dash-group-toggle', 'Trail guide')
+  assert.equal(await page.locator('.dash-drop').isVisible(), false)
+  await hand.release()
+  await noDrag(page)
+  await hand.press('podcast')
+  await hand.goTo(120, 400)
+  await hand.over('.dash-tray-place', 'Community garden')
+  await page.keyboard.press('Escape')
+  await noDrag(page)
+  await hand.release()
+  assert.deepEqual(server.moves, [])
+
+  // A failed move says so and changes nothing.
+  server.failing = true
+  await hand.press('podcast')
+  await hand.goTo(120, 400)
+  await hand.over('.dash-tray-place', 'Community garden')
+  await hand.release()
+  await toasted(page, 'Could not move the plan. Try again.')
+  assert.deepEqual(await under(page, 'Trail guide'), ['Move the recipe box to the new search index', 'Podcast notes template'])
+  server.failing = false
+
+  // "New project" asks for the name.
+  await hand.press('podcast')
+  await hand.goTo(120, 400)
+  await hand.over('.dash-tray-place[data-new]')
+  await hand.release()
+  await dialog(page).waitFor()
+  await page.waitForFunction(() => document.activeElement?.matches('[role="dialog"] input, dialog input'))
+  await page.keyboard.type('Radio')
+  await page.keyboard.press('Enter')
+  await dialog(page).waitFor({ state: 'hidden' })
+  await toasted(page, 'Plan moved to “Radio”.')
+  await head(page, 'Radio').waitFor()
+  assert.deepEqual(server.moves, [{ ids: ['podcast'], project: 'Radio' }])
+
+  // A click still does what it did.
+  await rowPart(page, 'podcast', '.dash-ring').click()
+  await rowsStill(page)
+  assert.equal(await chevron(page, 'podcast').getAttribute('aria-expanded'), 'true')
+}
+
+/** A plan held near the edge of the window scrolls the page to the sections that are out of sight. */
+export async function checkDragScroll({ page, server }: ProjectHost) {
+  await head(page, 'Trail guide').waitFor()
+  await page.setViewportSize({ width: page.viewportSize()!.width, height: 560 })
+  await page.getByRole('button', { name: 'Show 2 more in Community garden' }).click()
+  await rowsStill(page)
+  const hand = await pointer(page)
+  await hand.press('recipe')
+  await hand.goTo(120, 250)
+  const tray = (await page.locator('.dash-tray').boundingBox())!
+  const before = await page.evaluate(() => window.scrollY)
+  await hand.goTo(120, tray.y - 20)
+  await page.waitForFunction((from) => window.scrollY > from + 100, before)
+  await page.waitForFunction(() => window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2)
+  await hand.goTo(120, 200)
+  await hand.goTo(120, 90)
+  await page.waitForFunction(() => window.scrollY < 40)
+  await hand.over('.dash-tray-place', 'Trail guide')
+  await hand.release()
+  await toasted(page, 'Plan moved to “Trail guide”.')
+  assert.equal(server.moves.length, 1)
+}
+
+const checks = (page: Page) => page.locator('.dash-check input')
+const bar = (page: Page) => page.getByRole('group', { name: 'Selected plans' })
+const chosen = (page: Page) => page.locator('.dash-row[data-selected]').evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.plan))
+
+/** Selection from the menu, the keyboard, and the rows; and a move of all selected plans, by the bar and by drag. */
+export async function checkSelection({ page, server }: ProjectHost) {
+  await head(page, 'Trail guide').waitFor()
+  await page.getByRole('button', { name: 'Filter and search options' }).click()
+  await page.getByRole('button', { name: 'Select plans' }).click()
+  await bar(page).getByText('0 selected').waitFor()
+  const move = bar(page).getByRole('button', { name: 'Move to project' })
+  assert.equal(await move.isDisabled(), true)
+  await noSideScroll(page)
+
+  // The keyboard goes on at the first check, and Space selects.
+  assert.equal(await focused(page), 'Select Move the recipe box to the new search index')
+  await page.keyboard.press('Space')
+  await bar(page).getByText('1 selected').waitFor()
+  await page.waitForTimeout(50)
+  assert.equal(await checks(page).first().isChecked(), true)
+  assert.equal(await focused(page), 'Select Move the recipe box to the new search index')
+
+  // A click anywhere on a row selects it, on its title and on its check too, and opens nothing.
+  await rowPart(page, 'trail', '.dash-row-title').click()
+  await rowPart(page, 'loose', '.dash-check input').click()
+  await rowPart(page, 'podcast', '.dash-check input').click()
+  await rowPart(page, 'podcast', '.dash-row-title').click()
+  await bar(page).getByText('3 selected').waitFor()
+  await page.waitForTimeout(50)
+  assert.deepEqual(await chosen(page), ['recipe', 'trail', 'loose'])
+  assert.deepEqual(await checks(page).evaluateAll((nodes) => nodes.filter((node) => (node as HTMLInputElement).checked).length), 3)
+  assert.equal(await page.locator('.dash-chevron[aria-expanded="true"]').count(), 0)
+  assert.match(page.url(), /\/dashboard$/)
+
+  // A refresh keeps the selection.
+  await page.getByRole('button', { name: 'Refresh' }).first().dispatchEvent('click')
+  await page.waitForTimeout(300)
+  assert.deepEqual(await chosen(page), ['recipe', 'trail', 'loose'])
+
+  // They are in several projects, so none has the mark. A failed move keeps the selection.
+  await move.click()
+  await dialog(page).waitFor()
+  assert.match(await dialog(page).innerText(), /3 plans/)
+  assert.equal(await dialog(page).locator('[aria-current="true"]').count(), 0)
+  server.failing = true
+  await dialog(page).getByRole('button', { name: 'Community garden' }).click()
+  assert.equal(await dialog(page).getByRole('alert').innerText(), 'Could not move the plans. Try again.')
+  server.failing = false
+  await page.keyboard.press('Escape')
+  await dialog(page).waitFor({ state: 'hidden' })
+  await bar(page).getByText('3 selected').waitFor()
+  await move.click()
+  await dialog(page).getByRole('button', { name: 'Trail guide' }).click()
+  await dialog(page).waitFor({ state: 'hidden' })
+  await toasted(page, '3 plans moved to “Trail guide”.')
+  await bar(page).waitFor({ state: 'hidden' })
+  assert.equal(await checks(page).count(), 0)
+  assert.deepEqual(server.moves.splice(0), [{ ids: ['recipe', 'trail', 'loose'], project: 'Trail guide' }])
+  assert.deepEqual(await heads(page), ['Trail guide', 'Community garden'])
+
+  // Cmd or Ctrl and a click starts it on a computer, a held finger on a phone. Escape ends it.
+  const hand = await pointer(page)
+  const start = async (id: string) => {
+    if (isPhone(page)) {
+      await hand.press(id)
+      await page.locator('.dash-ghost').waitFor()
+      await hand.release()
+    } else await rowPart(page, id, '.dash-ring').click({ modifiers: ['ControlOrMeta'] })
+    await bar(page).getByText('1 selected').waitFor()
+    assert.deepEqual(await chosen(page), [id])
+  }
+  await start('loose')
+  await noDrag(page)
+  await page.keyboard.press('Escape')
+  await bar(page).waitFor({ state: 'hidden' })
+  assert.equal(await focused(page), 'Filter and search options')
+
+  // A drag of one selected plan takes all of them. Another plan goes alone and leaves the selection.
+  await start('loose')
+  await rowPart(page, 'podcast', '.dash-check input').click()
+  await bar(page).getByText('2 selected').waitFor()
+  await hand.press('bed-0')
+  await hand.goTo(120, 400)
+  await hand.over('.dash-tray-place', 'No project')
+  await hand.release()
+  await toasted(page, 'Plan moved to “No project”.')
+  assert.deepEqual(await chosen(page), ['loose', 'podcast'])
+  await hand.press('podcast')
+  await hand.goTo(120, 400)
+  assert.equal(await page.locator('.dash-ghost').innerText(), '2\n2 plans')
+  assert.equal(await page.locator('[data-dragged]').count(), 2)
+  await hand.over('.dash-tray-place', 'Community garden')
+  await hand.release()
+  await toasted(page, '2 plans moved to “Community garden”.')
+  await bar(page).waitFor({ state: 'hidden' })
+  assert.deepEqual(server.moves.map((made) => [made.ids, made.project]), [[['bed-0'], null], [['loose', 'podcast'], 'Community garden']])
+}
+
+/** A project made before a plan uses it: its section, a plan that comes and goes, a rename, and a removal. */
+export async function checkNewProject({ page, server }: ProjectHost) {
+  await head(page, 'Trail guide').waitFor()
+  await openList(page)
+  await anyDialog(page).getByRole('button', { name: 'New project' }).click()
+  const create = page.getByRole('dialog', { name: 'New project' })
+  await create.waitFor()
+  await checkShape(page)
+  await noSideScroll(page)
+  const name = create.getByLabel('Name', { exact: true })
+  const save = create.getByRole('button', { name: 'Create' })
+  await name.fill('   ')
+  assert.equal(await save.isDisabled(), true)
+  await name.fill('trail GUIDE')
+  await save.click()
+  assert.equal(await create.getByRole('alert').innerText(), 'This project already exists.')
+  await name.fill('No project')
+  await save.click()
+  await create.getByText('A project cannot have this name.').waitFor()
+  server.failing = true
+  await name.fill('  Winter   market ')
+  assert.equal(await create.getByRole('alert').count(), 0)
+  await save.click()
+  await create.getByText('Could not create the project. Try again.').waitFor()
+  server.failing = false
+  await name.press('Enter')
+  await page.getByRole('dialog', { name: 'Projects' }).waitFor()
+  assert.deepEqual(server.created, ['Winter market'])
+  assert.equal(await listed(page).filter({ hasText: 'Winter market' }).locator('small').innerText(), 'No plans yet')
+  await anyDialog(page).getByRole('button', { name: 'Close' }).click()
+  await closed(page)
+
+  // Its section is above "No project" on All only, also after a reload.
+  await head(page, 'Winter market').waitFor()
+  assert.deepEqual(await heads(page), ['Recipe box', 'Trail guide', 'Community garden', 'Winter market', 'No project'])
+  await page.reload()
+  await head(page, 'Winter market').waitFor()
+  await rowsStill(page)
+  assert.match(await page.locator('.dash-group-empty').innerText(), /^No plans yet\. /)
+  await page.locator('.dash-tabs .dash-tab', { hasText: 'Finished' }).click()
+  await page.waitForFunction(() => document.querySelectorAll('.dash-group').length === 1)
+  await page.locator('.dash-tabs .dash-tab', { hasText: 'All' }).click()
+  await head(page, 'Winter market').waitFor()
+
+  // Collapsed and open again.
+  await head(page, 'Winter market').click()
+  await page.locator('.dash-group-empty').waitFor({ state: 'detached' })
+  await head(page, 'Winter market').click()
+
+  // A plan dropped on its text goes in. When the plan leaves, the project stays.
+  const hand = await pointer(page)
+  await hand.press('loose')
+  await hand.goTo(120, 300)
+  await hand.over('.dash-tray-place', 'Winter market')
+  await hand.release()
+  await toasted(page, 'Plan moved to “Winter market”.')
+  assert.deepEqual(await under(page, 'Winter market'), ['Plan the closing party'])
+  assert.equal(await page.locator('.dash-group-empty').count(), 0)
+  await hand.press('loose')
+  await hand.goTo(120, 300)
+  await hand.over('.dash-tray-place', 'Trail guide')
+  await hand.release()
+  await page.locator('.dash-group-empty').waitFor()
+  assert.deepEqual(server.moves.map((move) => move.project), ['Winter market', 'Trail guide'])
+
+  // Rename and remove, from its menu.
+  await page.getByRole('button', { name: 'Menu for Winter market' }).click()
+  await page.getByRole('menuitem', { name: 'Rename project' }).click()
+  await anyDialog(page).getByLabel('Name', { exact: true }).fill('Spring market')
+  await page.keyboard.press('Enter')
+  await closed(page)
+  await head(page, 'Spring market').waitFor()
+  assert.deepEqual(server.created, ['Spring market'])
+  await page.getByRole('button', { name: 'Menu for Spring market' }).click()
+  await page.getByRole('menuitem', { name: 'Remove project' }).click()
+  await anyDialog(page).getByText('It has no plans.').waitFor()
+  await anyDialog(page).getByRole('button', { name: 'Remove' }).click()
+  await closed(page)
+  await head(page, 'Spring market').waitFor({ state: 'detached' })
+  assert.deepEqual(server.created, [])
+}
+
+/** On a phone a swipe over the plans scrolls the page and drags nothing, and a tap still opens a row. */
+export async function checkSwipeScrolls({ page, server }: ProjectHost) {
+  await head(page, 'Trail guide').waitFor()
+  await page.setViewportSize({ width: 390, height: 560 })
+  const hand = await pointer(page)
+  const before = await page.evaluate(() => window.scrollY)
+  await hand.press('recipe', 0)
+  await hand.goTo(100, 100)
+  await noDrag(page)
+  await hand.release()
+  await page.waitForFunction((from) => window.scrollY > from + 40, before)
+  assert.equal(await page.locator('.dash-chevron[aria-expanded="true"]').count(), 0)
+  assert.equal(await bar(page).isVisible(), false)
+
+  // Held where the tray comes up: the small move of a finger must not drop the plan on it.
+  await rowPart(page, 'loose', '.dash-row-title').evaluate((node) => node.scrollIntoView({ block: 'end', behavior: 'instant' }))
+  const box = (await rowPart(page, 'loose', '.dash-row-title').boundingBox())!
+  const session = await page.context().newCDPSession(page)
+  const at = (y: number) => ({ touchPoints: [{ x: 60, y: box.y + box.height / 2 + y }] })
+  await session.send('Input.dispatchTouchEvent', { type: 'touchStart', ...at(0) })
+  await page.waitForTimeout(450)
+  await session.send('Input.dispatchTouchEvent', { type: 'touchMove', ...at(-12) })
+  await page.waitForTimeout(300)
+  await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await page.waitForTimeout(200)
+  await noDrag(page)
+  assert.deepEqual(server.moves, [])
 }

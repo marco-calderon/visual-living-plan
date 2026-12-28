@@ -59,6 +59,7 @@ export type SettingsMeta = {
   diffsTheme?: string
   wrapCode?: boolean
   projectRenames?: Record<string, string>
+  projectsCreated?: string[]
 }
 
 export function emptyMeta(patch: Partial<PlanMeta> = {}): PlanMeta {

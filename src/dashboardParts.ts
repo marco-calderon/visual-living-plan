@@ -91,7 +91,7 @@ export function dashboardDocumentCss(): string {
         from { opacity: 0; }
         to { opacity: 1; }
       }
-      :is(.dash-row, .dash-group).enter { animation: row-in 150ms var(--ease-out) both; }
+      :is(.dash-row, .dash-group).enter { animation: row-in 150ms var(--ease-out) backwards; }
     }
     .plan-btn {
       display: inline-flex;
@@ -211,6 +211,7 @@ export function dashboardMainHtml(): string {
           <fieldset><legend>View</legend>
             <label class="dash-option"><input type="checkbox" id="group-projects" checked />Group by project</label>
             <button type="button" class="dash-menu-item" id="manage-projects">${DASHBOARD_ICONS.folder}Manage projects</button>
+            <button type="button" class="dash-menu-item" id="select-plans">${DASHBOARD_ICONS.select}Select plans</button>
           </fieldset>
           <fieldset><legend>Search</legend>
             <label class="dash-option"><input type="checkbox" id="search-versions" />Include saved versions</label>
@@ -233,6 +234,12 @@ export function dashboardMainHtml(): string {
       <div class="dash-empty" id="empty" hidden></div>
       <button type="button" class="plan-btn plan-btn-secondary dash-more" id="more" hidden></button>
     </section>
+    <div class="dash-selection" id="selection" role="group" aria-label="Selected plans" hidden>
+      <p id="selection-count" role="status"></p>
+      <button type="button" class="plan-btn plan-btn-secondary" id="selection-cancel">Cancel</button>
+      <button type="button" class="plan-btn plan-btn-primary" id="selection-move">Move to project</button>
+    </div>
+    <p class="dash-toast" id="toast" role="status"></p>
     <dialog id="projects-dialog" class="dash-move dash-sheet" aria-labelledby="projects-dialog-title"></dialog>
     <div class="dash-pop dash-pop-menu" id="project-menu" popover="auto" role="menu" aria-label="Project">
       <button type="button" class="dash-menu-item" role="menuitem" data-view="edit">Rename project</button>

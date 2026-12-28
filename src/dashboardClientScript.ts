@@ -9,6 +9,8 @@ import {
   formatWhen,
   groupPlans,
   listPlans,
+  movedText,
+  NEW_PROJECT_TEXT,
   outcomeLabel,
   phasesText,
   planPlace,
@@ -23,10 +25,13 @@ import {
   renameProjectText,
   ringFraction,
   saveGrouping,
+  sharedProject,
   summaryFacts,
   usedAgo,
 } from './dashboardFormat'
 import { PROJECT_NAME_LIMIT } from './planProject'
+import { dragPlans } from './dashboardDrag'
+import { withMovedPlans, withNewProject, withRenamedProject } from './projectEdits'
 import { bottomSheet, DASHBOARD_ICONS, GROUP_ROWS_SHOWN, keepDismissOffRows, phaseBar, placePopover, progressRing, rowClicks, ROWS_SHOWN, rowsStill } from './dashboardRows'
 import { rowSkeletonHtml, searchSkeletonHtml } from './dashboardLoading'
 import {
@@ -86,6 +91,12 @@ export function dashboardClientScript(apiPath: string): string {
       const usedAgo = (${usedAgo.toString()});
       const placePopover = (${placePopover.toString()});
       const keepDismissOffRows = (${keepDismissOffRows.toString()});
+      const movedText = (${movedText.toString()});
+      const sharedProject = (${sharedProject.toString()});
+      const withMovedPlans = (${withMovedPlans.toString()});
+      const withRenamedProject = (${withRenamedProject.toString()});
+      const withNewProject = (${withNewProject.toString()});
+      const dragPlans = (${dragPlans.toString()});
       const projectUseText = (${projectUseText.toString()});
       const removeProjectText = (${removeProjectText.toString()});
       const renameProjectText = (${renameProjectText.toString()});
@@ -116,6 +127,8 @@ export function dashboardClientScript(apiPath: string): string {
       let grouping = readGrouping();
       let fullGroups = new Set();
       groupProjects.checked = grouping.on;
+      // The ids of the selected plans. Null while no selection is on.
+      let selection = null;
       // True once real rows replaced the skeleton. Until then a failed read shows Try again.
       let painted = false;
       // A read that answered and has not been painted yet. Its paint ends the loading state.
@@ -168,6 +181,18 @@ export function dashboardClientScript(apiPath: string): string {
         return record.status === 'running' ? safeUrl(record.url || '') : '';
       }
 
+      // The row's click changes it, also the one a press of Space sends.
+      function rowCheck(id, name) {
+        const node = text('span', 'dash-check');
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.checked = selection.includes(id);
+        box.dataset.focus = 'check';
+        box.setAttribute('aria-label', 'Select ' + name);
+        node.append(box);
+        return node;
+      }
+
       // One line per plan: ring, title, questions, phases, last used.
       function rowHead(record, open, bodyId) {
         const activity = planActivity(record);
@@ -177,7 +202,7 @@ export function dashboardClientScript(apiPath: string): string {
         const head = text('div', 'dash-row-head');
         const name = record.title || 'Untitled plan';
         // The name opens the plan. A finished plan has no page to open, so its name is plain text.
-        const site = openUrl(record);
+        const site = selection ? '' : openUrl(record);
         const title = text('span', 'dash-row-title', site ? null : name);
         if (site) {
           const link = text('a', '', name);
@@ -199,7 +224,7 @@ export function dashboardClientScript(apiPath: string): string {
         const when = text('span', 'dash-row-when', used);
         if (used !== 'Now') when.append(text('span', 'dash-wide', ' ago'));
         head.append(
-          icon('dash-ring', progressRing(activity, asking, ringFraction(record))),
+          selection ? rowCheck(record.id, name) : icon('dash-ring', progressRing(activity, asking, ringFraction(record))),
           titleSpace,
           ask,
           text('span', 'dash-row-phases', phasesText(record)),
@@ -259,7 +284,7 @@ export function dashboardClientScript(apiPath: string): string {
           const move = iconAction('button', 'plan-btn plan-btn-secondary', 'Move to project', moveIcon);
           move.type = 'button';
           move.dataset.focus = 'move';
-          move.addEventListener('click', () => askMove(record));
+          move.addEventListener('click', () => askMove([record.id], false));
           node.append(move);
           const remove = iconAction('button', 'dash-delete', 'Delete', removeIcon);
           remove.type = 'button';
@@ -276,13 +301,20 @@ export function dashboardClientScript(apiPath: string): string {
         row.dataset.plan = record.id;
         if (openQuestions(record) > 0) row.dataset.asking = '';
         if (open) row.dataset.open = '';
+        if (selection && selection.includes(record.id)) row.dataset.selected = '';
         const fold = text('div', 'dash-row-fold');
         fold.id = 'dash-plan-' + record.id;
         const clip = text('div', 'dash-row-clip');
         if (open) clip.append(rowBody(record));
         fold.append(clip);
         row.append(rowHead(record, open, fold.id), fold);
-        row.addEventListener('click', (event) => rowClick(event, row, () => toggleRow(record.id)));
+        row.addEventListener('click', (event) => {
+          if (event.defaultPrevented) return;
+          if (selection) return toggleSelected(record.id);
+          const on = event.target;
+          if ((event.metaKey || event.ctrlKey) && on.closest('.dash-row-head') && !on.closest('a, button')) return startSelection([record.id]);
+          rowClick(event, row, () => toggleRow(record.id));
+        });
         return row;
       }
 
@@ -290,6 +322,7 @@ export function dashboardClientScript(apiPath: string): string {
       function renderGroup(group, open) {
         const head = text('li', 'dash-group');
         head.dataset.plan = 'group:' + group.key;
+        head.dataset.project = group.key;
         const toggle = text('button', 'dash-group-toggle');
         toggle.type = 'button';
         toggle.dataset.focus = 'group';
@@ -322,6 +355,13 @@ export function dashboardClientScript(apiPath: string): string {
           head.append(menu);
         }
         return head;
+      }
+
+      function renderGroupEmpty(group) {
+        const item = text('li', 'dash-group-empty', 'No plans yet. ');
+        item.dataset.plan = 'empty:' + group.key;
+        item.append(text('span', 'dash-mouse-only', 'Drag a plan here.'), text('span', 'dash-touch-only', 'Hold a plan, then drag it here.'));
+        return item;
       }
 
       async function toggleGroup(key) {
@@ -490,19 +530,20 @@ export function dashboardClientScript(apiPath: string): string {
       const moveForm = document.getElementById('move-dialog-form');
       const moveName = document.getElementById('move-dialog-name');
       const moveError = document.getElementById('move-dialog-error');
-      let movingPlan = null;
+      // The ids the dialog asks about.
+      let movingPlans = [];
       let moveBusy = false;
 
-      function askMove(shown) {
-        // A row that looks the same keeps its buttons, so read the plan as it is now.
-        const record = (latest && latest.plans.find((plan) => plan.id === shown.id)) || shown;
-        movingPlan = record;
-        movePlan.textContent = record.title || 'Untitled plan';
+      // naming starts in the field for a new name.
+      function askMove(ids, naming) {
+        movingPlans = ids;
+        movePlan.textContent = nameOf(ids);
         moveName.value = '';
         moveError.hidden = true;
-        const current = (record.project || '').toLowerCase();
+        moveError.textContent = ids.length === 1 ? 'Could not move the plan. Try again.' : 'Could not move the plans. Try again.';
+        const current = sharedProject(plansOf(ids));
         moveList.replaceChildren(
-          ...[...projectNames((latest && latest.plans) || []), ''].map((name) => {
+          ...[...projectNames((latest && latest.plans) || [], (latest && latest.projects) || []), ''].map((name) => {
             const choice = text('button', '', name || 'No project');
             choice.type = 'button';
             if (name.toLowerCase() === current) {
@@ -514,35 +555,45 @@ export function dashboardClientScript(apiPath: string): string {
           }),
         );
         moveDialog.showModal();
+        if (naming) moveName.focus();
       }
 
       async function sendMove(name) {
-        if (!movingPlan || moveBusy) return;
+        if (moveBusy) return;
         moveBusy = true;
         moveError.hidden = true;
-        const id = movingPlan.id;
+        const ok = await movePlans(movingPlans, name, () => moveDialog.close());
+        moveBusy = false;
+        moveError.hidden = ok;
+      }
+
+      // Empty is "No project". False when the request failed.
+      async function movePlans(ids, name, beforePaint) {
+        let moved = null;
         try {
-          const response = await fetch('/api/dashboard/plans/' + encodeURIComponent(id) + '/project', {
+          const response = await fetch('/api/dashboard/projects/plans', {
             method: 'PUT',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ project: name || null }),
+            body: JSON.stringify({ plans: ids, project: name || null }),
           });
-          if (!response.ok) throw new Error('Request failed');
-          const project = (await response.json()).project;
-          // Show where it went, also when that section was collapsed or cut short.
-          const key = (project || '').toLowerCase();
-          grouping = { ...grouping, closed: grouping.closed.filter((other) => other !== key) };
-          fullGroups.add(key);
-          saveGrouping(grouping);
-          await rowsStill(rows);
-          moveDialog.close();
-          if (latest) paint({ ...latest, plans: latest.plans.map((plan) => (plan.id === id ? { ...plan, project } : plan)) });
-          refresh();
+          if (response.ok) moved = await response.json();
         } catch (error) {
-          moveError.hidden = false;
-        } finally {
-          moveBusy = false;
+          // Told by the caller.
         }
+        if (!moved) return false;
+        // Show where they went, also when that section was collapsed or cut short.
+        const key = (moved.project || '').toLowerCase();
+        grouping = { ...grouping, closed: grouping.closed.filter((other) => other !== key) };
+        fullGroups.add(key);
+        saveGrouping(grouping);
+        // The selection is done when its plans moved. A drag of another plan leaves it.
+        if (selection && selection.some((id) => ids.includes(id))) selection = null;
+        await rowsStill(rows);
+        if (beforePaint) beforePaint();
+        if (latest) paint(withMovedPlans(latest, moved.plans, moved.project));
+        refresh();
+        toast(movedText(moved.plans.length, moved.project));
+        return true;
       }
 
       moveForm.addEventListener('submit', (event) => {
@@ -557,8 +608,10 @@ export function dashboardClientScript(apiPath: string): string {
         // The closed dialog can still hold the focus for a moment.
         const held = document.activeElement;
         if (held && held !== document.body && !moveDialog.contains(held)) return;
-        const button = movingPlan && rows.querySelector('[data-plan="' + CSS.escape(movingPlan.id) + '"] [data-focus="move"]');
-        if (button) button.focus({ preventScroll: true });
+        const row = rows.querySelector('[data-plan="' + CSS.escape(movingPlans[0] || '') + '"]');
+        // The row's own button when it is open. Otherwise what is always on the row.
+        const button = row && (row.querySelector('[data-focus="move"]') || row.querySelector('[data-focus="check"], [data-focus="toggle"]'));
+        (button || optionsButton).focus({ preventScroll: true });
       });
       moveDialog.addEventListener('click', (event) => {
         if (event.target === moveDialog) moveDialog.close();
@@ -708,10 +761,7 @@ export function dashboardClientScript(apiPath: string): string {
         saveGrouping(grouping);
         await rowsStill(rows);
         if (latest) {
-          paint({
-            ...latest,
-            plans: latest.plans.map((plan) => ((plan.project || '').toLowerCase() === from ? { ...plan, project: name } : plan)),
-          });
+          paint(withRenamedProject(latest, project, name));
         }
         refresh();
       }
@@ -756,7 +806,7 @@ export function dashboardClientScript(apiPath: string): string {
             const lines = document.createElement('span');
             lines.append(
               text('strong', '', project.name),
-              text('small', '', projectUseText(plansText(project.plans), usedAgo(project.lastUsedAt, Date.now()))),
+              text('small', '', projectUseText(plansText(project.plans), project.lastUsedAt === null ? '' : usedAgo(project.lastUsedAt, Date.now()))),
             );
             button.append(lines, icon('', nextIcon));
             list.append(button);
@@ -764,7 +814,7 @@ export function dashboardClientScript(apiPath: string): string {
           nodes.push(list);
           const loose = projectList.loose;
           if (loose > 0) nodes.push(text('p', 'dash-move-note', loose === 1 ? '1 plan has no project.' : loose + ' plans have no project.'));
-        } else if (projectList) nodes.push(text('p', 'dash-move-note', 'No plan has a project yet.'));
+        } else if (projectList) nodes.push(text('p', 'dash-move-note', 'There are no projects yet.'));
         else if (!projectsUnread) {
           const waiting = text('p', 'dash-move-note', 'Loading projects…');
           waiting.setAttribute('role', 'status');
@@ -775,8 +825,99 @@ export function dashboardClientScript(apiPath: string): string {
           actions.append(projectButton(primary, 'Try again', () => readProjects()));
         }
         actions.append(projectButton(secondary, 'Close', () => projectsDialog.close()));
+        if (projectList && !projectsUnread) {
+          const add = () => {
+            typedName = '';
+            showProjects({ view: 'new' });
+          };
+          actions.append(projectButton(primary, 'New project', add));
+        }
         nodes.push(actions);
         return nodes;
+      }
+
+      function newView() {
+        const form = text('form', 'dash-edit-project');
+        const label = text('label', '', 'Name');
+        label.htmlFor = 'projects-dialog-name';
+        const field = projectField();
+        const note = text('p', 'dash-move-note', ${JSON.stringify(NEW_PROJECT_TEXT)});
+        note.id = 'projects-dialog-note';
+        const actions = text('div', 'dash-move-actions');
+        const save = text('button', primary, 'Create');
+        save.type = 'submit';
+        save.dataset.part = 'save';
+        const typed = () => typedName.replace(/\\s+/g, ' ').trim();
+        const update = () => (save.disabled = projectsBusy || !typed());
+        field.addEventListener('input', () => {
+          typedName = field.value;
+          clearProjectError(form);
+          update();
+        });
+        form.addEventListener('submit', (event) => {
+          event.preventDefault();
+          if (typed()) createProject(typed());
+          else field.focus();
+        });
+        update();
+        actions.append(projectButton(secondary, 'Back', () => showProjects({ view: 'list' })), save);
+        form.append(projectHeading('New project'), label, field, note, ...(projectsError ? [errorLine(projectsError)] : []), actions);
+        return [form];
+      }
+
+      async function createProject(name) {
+        if (projectsBusy) return;
+        const turn = projectsTurn;
+        projectsBusy = true;
+        projectsError = '';
+        drawProjects();
+        let response = null;
+        let saved = null;
+        try {
+          response = await fetch('/api/dashboard/projects', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ name }),
+          });
+          if (response.ok) saved = await response.json();
+        } catch (error) {
+          response = null;
+        }
+        if (saved) {
+          grouping = { on: true, closed: grouping.closed.filter((key) => key !== saved.name.toLowerCase()) };
+          groupProjects.checked = true;
+          saveGrouping(grouping);
+          await rowsStill(rows);
+          if (latest) paint(withNewProject(latest, saved.name));
+          refresh();
+          if (turn === projectsTurn) await readProjects();
+        }
+        if (turn !== projectsTurn) return;
+        projectsBusy = false;
+        if (saved) return showProjects({ view: 'list' });
+        if (response && response.status === 409) projectsError = 'This project already exists.';
+        else if (response && response.status === 400) projectsError = 'A project cannot have this name.';
+        else projectsError = 'Could not create the project. Try again.';
+        drawProjects();
+      }
+
+      function projectField() {
+        const field = document.createElement('input');
+        field.id = 'projects-dialog-name';
+        field.type = 'text';
+        field.maxLength = ${PROJECT_NAME_LIMIT};
+        field.autocomplete = 'off';
+        field.value = typedName;
+        field.dataset.part = 'name';
+        field.setAttribute('aria-describedby', 'projects-dialog-note');
+        return field;
+      }
+
+      function clearProjectError(form) {
+        if (!projectsError) return;
+        projectsError = '';
+        const shown = form.querySelector('.dash-move-error');
+        if (shown) shown.remove();
       }
 
       function removeView(project, plans) {
@@ -797,14 +938,7 @@ export function dashboardClientScript(apiPath: string): string {
         const form = text('form', 'dash-edit-project');
         const label = text('label', '', 'Name');
         label.htmlFor = 'projects-dialog-name';
-        const field = document.createElement('input');
-        field.id = 'projects-dialog-name';
-        field.type = 'text';
-        field.maxLength = ${PROJECT_NAME_LIMIT};
-        field.autocomplete = 'off';
-        field.value = typedName;
-        field.dataset.part = 'name';
-        field.setAttribute('aria-describedby', 'projects-dialog-note');
+        const field = projectField();
         const note = text('p', 'dash-move-note');
         note.id = 'projects-dialog-note';
         note.setAttribute('aria-live', 'polite');
@@ -827,11 +961,7 @@ export function dashboardClientScript(apiPath: string): string {
         };
         field.addEventListener('input', () => {
           typedName = field.value;
-          if (projectsError) {
-            projectsError = '';
-            const shown = form.querySelector('.dash-move-error');
-            if (shown) shown.remove();
-          }
+          clearProjectError(form);
           update();
         });
         form.addEventListener('submit', (event) => {
@@ -866,11 +996,11 @@ export function dashboardClientScript(apiPath: string): string {
         const held = projectsDialog.contains(document.activeElement) ? document.activeElement : null;
         const part = held && held.dataset.part;
         const caret = part === 'name' ? [held.selectionStart, held.selectionEnd] : null;
-        projectsDialog.replaceChildren(...(view === 'list' ? projectListView() : view === 'remove' ? removeView(project, plans) : editView(project, plans)));
+        projectsDialog.replaceChildren(...(view === 'list' ? projectListView() : view === 'new' ? newView() : view === 'remove' ? removeView(project, plans) : editView(project, plans)));
         if (!held) return;
         const next = (part && projectsDialog.querySelector('[data-part="' + CSS.escape(part) + '"]:not(:disabled)')) || projectsDialog.querySelector('h2');
         next.focus({ preventScroll: true });
-        if (caret) next.setSelectionRange(caret[0], caret[1]);
+        if (caret && next.dataset.part === 'name') next.setSelectionRange(caret[0], caret[1]);
       }
 
       document.getElementById('manage-projects').addEventListener('click', () => {
@@ -939,13 +1069,16 @@ export function dashboardClientScript(apiPath: string): string {
           button.querySelector('span').textContent = String(listPlans(plans, button.dataset.filter, reader).length);
         }
         const matching = listPlans(plans, filter, reader);
+        const unused = (payload.projects || []).filter((project) => project.created && project.plans === 0).map((project) => project.name);
         // Without a project on any plan there is nothing to group.
-        const grouped = grouping.on && plans.some((plan) => plan.project);
+        const grouped = grouping.on && (unused.length > 0 || plans.some((plan) => plan.project));
+        // An empty project has nothing to wait on, work on, or finish, so only All shows it.
+        const groups = grouped ? groupPlans(matching, reader, filter === 'all' ? unused : []) : [];
         const limit = grouped || showAll ? matching.length : Math.max(rowsShown, listPlans(matching, 'waiting', reader).length);
         const hidden = Math.max(0, matching.length - limit);
         more.hidden = hidden === 0;
         more.textContent = 'Show ' + hidden + ' more';
-        if (matching.length === 0) {
+        if (matching.length === 0 && groups.length === 0) {
           const lines = [text('p', '', emptyPlansText(filter, period))];
           if (plans.length === 0) lines.push(text('p', '', ${JSON.stringify(EMPTY_PLANS_HINT)}));
           showEmpty(lines);
@@ -956,7 +1089,7 @@ export function dashboardClientScript(apiPath: string): string {
         listHead.hidden = grouped;
         if (grouped) rows.dataset.grouped = '';
         else delete rows.dataset.grouped;
-        const next = grouped ? groupPlans(matching, reader).flatMap(groupItems) : matching.slice(0, limit).map(renderRow);
+        const next = grouped ? groups.flatMap(groupItems) : matching.slice(0, limit).map(renderRow);
         setRows(next, reveal || fade);
         // Added last, so the next poll does not take the class for a change and draw every row again.
         next.forEach((row, index) => {
@@ -969,6 +1102,7 @@ export function dashboardClientScript(apiPath: string): string {
         const open = !grouping.closed.includes(group.key);
         const head = renderGroup(group, open);
         if (!open) return [head];
+        if (group.plans.length === 0) return [head, renderGroupEmpty(group)];
         // Rows with a question come first in a section, so the count of them is a safe limit.
         const limit = fullGroups.has(group.key) ? group.plans.length : Math.max(groupRowsShown, group.waiting);
         const hidden = Math.max(0, group.plans.length - limit);
@@ -989,6 +1123,7 @@ export function dashboardClientScript(apiPath: string): string {
           setPending(false);
         }
         const summary = payload.summary || {};
+        drawSelection();
         stats.replaceChildren(factList(summaryFacts(summary, formatDuration(summary.durationMs), true)));
         // Same text as dashboardStatusLine in src/dashboardFormat.ts.
         const range = summary.from ? rangeText(summary.from, summary.to) : '';
@@ -996,6 +1131,106 @@ export function dashboardClientScript(apiPath: string): string {
         notice.hidden = true;
         drawRows(payload, kind === 'enter' && !still, (kind === 'filter' || kind === 'period') && !still);
       }
+
+      // Selecting plans, to move them together. The rows show a check in place of the ring.
+      const selectionBar = document.getElementById('selection');
+      const selectionCount = document.getElementById('selection-count');
+      const selectionMove = document.getElementById('selection-move');
+
+      // Selected plans that are still there.
+      function selectedPlans() {
+        return selection && latest ? selection.filter((id) => latest.plans.some((plan) => plan.id === id)) : [];
+      }
+
+      function drawSelection() {
+        const count = selectedPlans().length;
+        selectionBar.hidden = !selection || list.hidden;
+        if (selection) list.dataset.selecting = '';
+        else delete list.dataset.selecting;
+        const said = count + ' selected';
+        if (selectionCount.textContent !== said) selectionCount.textContent = said;
+        selectionMove.disabled = count === 0;
+      }
+
+      async function startSelection(ids) {
+        openPlan = null;
+        selection = ids;
+        drawSelection();
+        await rowsStill(rows);
+        if (latest) drawRows(latest);
+        // The options menu is gone when a selection starts from it, so the keyboard goes on at the first check.
+        const first = rows.querySelector('.dash-check input');
+        if (first && !list.contains(document.activeElement)) first.focus({ preventScroll: true });
+      }
+
+      function toggleSelected(id) {
+        selection = selection.includes(id) ? selection.filter((other) => other !== id) : [...selection, id];
+        drawSelection();
+        const row = rows.querySelector('[data-plan="' + CSS.escape(id) + '"]');
+        if (row) {
+          // In place, so the check keeps the focus.
+          const on = selection.includes(id);
+          if (on) row.dataset.selected = '';
+          else delete row.dataset.selected;
+          // The browser puts back the check of a click on it when the click is over.
+          setTimeout(() => {
+            const box = row.querySelector('.dash-check input');
+            if (box) box.checked = Boolean(selection && selection.includes(id));
+          });
+          drawn.set(row, row.outerHTML);
+        }
+      }
+
+      async function endSelection() {
+        if (!selection) return;
+        selection = null;
+        drawSelection();
+        await rowsStill(rows);
+        if (latest) drawRows(latest);
+      }
+
+      document.getElementById('select-plans').addEventListener('click', () => {
+        document.getElementById('dash-options').hidePopover();
+        startSelection([]);
+      });
+      function cancelSelection() {
+        endSelection();
+        optionsButton.focus({ preventScroll: true });
+      }
+      document.getElementById('selection-cancel').addEventListener('click', cancelSelection);
+      selectionMove.addEventListener('click', () => askMove(selectedPlans(), false));
+      document.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape' || !selection || event.defaultPrevented || document.querySelector('dialog[open], :popover-open')) return;
+        if (event.target instanceof Element && event.target.closest('.dash-search')) return;
+        cancelSelection();
+      });
+
+      const toastLine = document.getElementById('toast');
+      let toastTimer = 0;
+      function toast(said) {
+        clearTimeout(toastTimer);
+        toastLine.textContent = said;
+        toastTimer = setTimeout(() => (toastLine.textContent = ''), 5000);
+      }
+
+      const plansOf = (ids) => ((latest && latest.plans) || []).filter((plan) => ids.includes(plan.id));
+      function nameOf(ids) {
+        const plan = plansOf(ids)[0];
+        return ids.length === 1 ? (plan && plan.title) || 'Untitled plan' : plansText(ids.length);
+      }
+
+      dragPlans(list, {
+        enabled: () => painted && !document.querySelector('dialog[open]'),
+        plansWith: (id) => (selectedPlans().includes(id) ? selectedPlans() : [id]),
+        label: nameOf,
+        projects: () => projectNames(latest.plans, latest.projects),
+        home: (ids) => sharedProject(plansOf(ids)),
+        onHold: (id) => (selection ? toggleSelected(id) : startSelection([id])),
+        onDrop: async (ids, project) => {
+          if (project === null) askMove(ids, true);
+          else if (!(await movePlans(ids, project))) toast(ids.length === 1 ? 'Could not move the plan. Try again.' : 'Could not move the plans. Try again.');
+        },
+      });
 
       function followInternalPage(event) {
         if (motionOff()) return;
@@ -1175,6 +1410,7 @@ export function dashboardClientScript(apiPath: string): string {
         searchActions.hidden = true;
         searchRetry.hidden = true;
         list.hidden = false;
+        drawSelection();
         searchResults.replaceChildren();
         shownResult = null;
       }
@@ -1262,6 +1498,7 @@ export function dashboardClientScript(apiPath: string): string {
         if (searchVersions.checked) params.set('version', 'all');
         if (searchAny.checked) params.set('match', 'any');
         list.hidden = true;
+        drawSelection();
         searchView.hidden = false;
         searchActions.hidden = false;
         searchRetry.hidden = true;

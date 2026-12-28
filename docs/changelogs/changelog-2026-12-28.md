@@ -25,3 +25,27 @@ You can see every project in use, and rename, merge, or remove one, on the local
 ### Notes
 
 A merge cannot be undone in one step. Local plans need the service to run this version.
+
+## 2.53.0
+
+**PR:** #PRNUM
+
+**Bump:** minor
+
+### Summary
+
+You can drag plans between projects, move several plans together, and create a project before a plan uses it. All of it works on a computer and on a phone, on the local and the hosted dashboard.
+
+### New features
+
+- Drag a plan to another project's section, or to the list of projects that shows at the bottom while you drag. On a phone, hold the plan first. Drop it on *New project* to name a new one.
+- *Select plans* in the options menu selects several plans to move together. You can also hold a plan and let go on a phone, or press Cmd or Ctrl and click on a computer.
+- *New project* in *Manage projects* creates a project with no plans. It stays on the dashboard until you remove it, and agents see its name.
+
+### Improvements
+
+- A message says where the plans went after a move.
+
+### Notes
+
+On a phone, holding a plan's title no longer opens the browser's own menu for links. Local plans need the service to run this version.

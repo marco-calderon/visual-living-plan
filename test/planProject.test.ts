@@ -5,18 +5,23 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { openQuestions, planActivity, type DashboardPayload } from '../src/dashboard.ts'
-import { groupPlans, listPlans, projectNames, type PlanReader } from '../src/dashboardFormat.ts'
+import { groupPlans, listPlans, movedText, projectNames, sharedProject, type PlanReader } from '../src/dashboardFormat.ts'
 import { readGitSnapshot, repositoryName } from '../src/gitStatus.ts'
 import { parsePlan } from '../src/parse.ts'
 import { projectHint, projectsNote } from '../src/mcp/projectTools.ts'
 import { projectInSource } from '../src/planMdx/frontmatter.ts'
+import { withMovedPlans, withNewProject, withRenamedProject } from '../src/projectEdits.ts'
 import {
   listProjects,
+  newProject,
+  PLANS_MOVED_LIMIT,
   planProject,
   planProjectChange,
   projectChange,
   projectChoice,
+  plansMove,
   projectName,
+  readCreatedProjects,
   readRenames,
   reclaimProject,
   type ProjectList,
@@ -69,12 +74,70 @@ test('the list of projects counts each plan once, under the spelling used last',
       { id: 'c', project: 'Recipe box', usedAt: 3 },
       { id: 'd', project: null, usedAt: 4 },
     ]),
-    { projects: [{ name: 'Recipe box', plans: 2, lastUsedAt: 9 }, { name: 'Trail guide', plans: 1, lastUsedAt: 5 }], loose: 1 },
+    {
+      projects: [
+        { name: 'Recipe box', plans: 2, lastUsedAt: 9, created: false },
+        { name: 'Trail guide', plans: 1, lastUsedAt: 5, created: false },
+      ],
+      loose: 1,
+    },
   )
 })
 
+test('a created project stays without plans, follows a rename, and is gone after a merge or a removal', () => {
+  const created = readCreatedProjects(['Winter market', {}, ' winter  MARKET ', 'No project', 'Quilts'])
+  assert.deepEqual(created, ['Winter market', 'Quilts'])
+  assert.deepEqual(readCreatedProjects({ 0: 'Quilts' }), [])
+  const list = listProjects([{ id: 'a', project: 'QUILTS', usedAt: 5 }], created).projects
+  assert.deepEqual(list, [
+    { name: 'QUILTS', plans: 1, lastUsedAt: 5, created: true },
+    { name: 'Winter market', plans: 0, lastUsedAt: null, created: true },
+  ])
+  const after = (project: string, name: string | null, merge = false) => {
+    const planned = planProjectChange({ project, name, merge }, list, new Map(), created)
+    return planned.status === 'ok' ? planned.created : planned.status
+  }
+  assert.deepEqual(after('winter market', 'Spring market'), ['Quilts', 'Spring market'])
+  assert.equal(after('Winter market', 'quilts'), 'taken')
+  assert.deepEqual(after('Winter market', 'quilts', true), ['Quilts'])
+  assert.deepEqual(after('Winter market', null), ['Quilts'])
+  // A created project that joins one that lives by its plans makes it stay too.
+  const mixed = listProjects([{ id: 'a', project: 'Trail guide', usedAt: 1 }], ['Quilts']).projects
+  const joined = planProjectChange({ project: 'Quilts', name: 'trail guide', merge: true }, mixed, new Map(), ['Quilts'])
+  assert.deepEqual(joined.status === 'ok' && joined.created, ['Trail guide'])
+})
+
+test('a request to create a project or to move plans is checked', () => {
+  assert.deepEqual(newProject({ name: ' Winter  market ' }), { name: 'Winter market' })
+  for (const body of [null, 'x', {}, { name: '' }, { name: 7 }, { name: 'no PROJECT' }]) assert.ok('error' in newProject(body), JSON.stringify(body))
+  assert.deepEqual(plansMove({ plans: ['a', 'b', 'a', 7], project: ' Trail  guide ' }), { ids: ['a', 'b'], choice: 'Trail guide' })
+  assert.deepEqual(plansMove({ plans: ['a'], project: null }), { ids: ['a'], choice: '' })
+  const many = Array.from({ length: PLANS_MOVED_LIMIT + 1 }, (_, index) => String(index))
+  for (const body of [null, { plans: ['a'] }, { plans: ['a'], project: 7 }, { plans: [], project: null }, { plans: 'a', project: null }, { plans: many, project: null }])
+    assert.ok('error' in plansMove(body), JSON.stringify(body)?.slice(0, 60))
+})
+
+test('a dashboard shows a move, a rename, and a new project before the next read', () => {
+  const entry = (name: string, plans: number, made = false) => ({ name, plans, lastUsedAt: plans ? 1 : null, created: made })
+  const body = {
+    plans: [{ id: 'a', project: 'Trail guide' }, { id: 'b', project: 'trail guide' }, { id: 'c', project: null }, { id: 'd', project: 'Quilts' }],
+    projects: [entry('Quilts', 1, true), entry('Trail guide', 3)],
+  }
+  const shown = (next: typeof body) => [next.plans.map((plan) => plan.project), next.projects.map((project) => [project.name, project.plans])]
+  assert.deepEqual(shown(withMovedPlans(body, ['a', 'c', 'gone'], 'Radio')), [['Radio', 'trail guide', 'Radio', 'Quilts'], [['Quilts', 1], ['Trail guide', 2], ['Radio', 2]]])
+  // A created project stays when its last plan leaves.
+  assert.deepEqual(shown(withMovedPlans(body, ['d'], null)), [['Trail guide', 'trail guide', null, null], [['Quilts', 0], ['Trail guide', 3]]])
+  assert.deepEqual(shown(withRenamedProject(body, 'TRAIL guide', 'Hikes')), [['Hikes', 'Hikes', null, 'Quilts'], [['Quilts', 1], ['Hikes', 3]]])
+  assert.deepEqual(shown(withRenamedProject(body, 'Trail guide', 'Quilts')), [['Quilts', 'Quilts', null, 'Quilts'], [['Quilts', 4]]])
+  assert.deepEqual(shown(withRenamedProject(body, 'Quilts', null)), [['Trail guide', 'trail guide', null, null], [['Trail guide', 3]]])
+  assert.deepEqual(shown(withNewProject(body, 'Radio'))[1], [['Quilts', 1], ['Trail guide', 3], ['Radio', 0]])
+  // The body itself is left alone, and an answer from before 2.53 has no projects.
+  assert.equal(body.projects[1]!.plans, 3)
+  assert.deepEqual(withMovedPlans({ plans: [{ id: 'a', project: null }] }, ['a'], 'Radio').plans, [{ id: 'a', project: 'Radio' }])
+})
+
 test('a rename covers later names from agents, follows a second rename, and ends when the name is used again', () => {
-  const project = (name: string) => ({ name, plans: 1, lastUsedAt: 0 })
+  const project = (name: string) => ({ name, plans: 1, lastUsedAt: 0, created: false })
   const saved = (planned: ReturnType<typeof planProjectChange>) => {
     assert.equal(planned.status, 'ok')
     return planned.status === 'ok' ? planned : assert.fail()
@@ -175,6 +238,12 @@ test('sections: a question first, then an agent at work, then newest use, and "N
   // A finished run waits on nobody.
   assert.equal(groups[2]?.questions, 0)
   assert.deepEqual(projectNames(rows), ['Podcast', 'Quilts', 'recipe box', 'Trail guide'])
+  // Projects without a plan come after those with one, before "No project".
+  const more = groupPlans(listPlans(rows, 'all', read), read, ['Winter market', 'QUILTS'])
+  assert.deepEqual(more.map((group) => [group.name, group.plans.length]).slice(-3), [['Quilts', 1], ['Winter market', 0], ['No project', 1]])
+  assert.deepEqual(projectNames(rows, [{ name: 'Winter market' }, { name: 'quilts' }]), ['Podcast', 'quilts', 'recipe box', 'Trail guide', 'Winter market'])
+  assert.deepEqual([sharedProject([{ project: 'Quilts' }, { project: 'quilts' }]), sharedProject([{}, { project: null }]), sharedProject([{}, { project: 'Quilts' }])], ['quilts', '', null])
+  assert.deepEqual([movedText(1, 'Quilts'), movedText(3, null)], ['Plan moved to “Quilts”.', '3 plans moved to “No project”.'])
 })
 
 test('search finds plans by their project, alone or together with their text', () => {
@@ -310,6 +379,33 @@ test('the local service renames, merges, and removes projects, also for plans se
     assert.deepEqual(await list(), [['Community garden', 2], 5])
     await serve('frames', 'Greenhouse')
     assert.deepEqual(await list(), [['Community garden', 2], ['Greenhouse', 1], 5])
+
+    // A project made here stays without a plan, also after a restart, and every dashboard answer lists it.
+    const create = (name: unknown) =>
+      fetch(`${server.url}/api/dashboard/projects`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) })
+    assert.equal((await create('')).status, 400)
+    const inUse = await create('greenhouse')
+    assert.deepEqual([inUse.status, ((await inUse.json()) as { name: string }).name], [409, 'Greenhouse'])
+    const made = await create(' Winter  market ')
+    assert.deepEqual([made.status, await made.json()], [201, { ok: true, name: 'Winter market' }])
+    await server.close()
+    server = await start()
+    assert.deepEqual(await list(), [['Community garden', 2], ['Greenhouse', 1], ['Winter market', 0], 5])
+    const payload = (await (await fetch(`${server.url}/api/dashboard?period=day`)).json()) as { projects: ProjectList['projects'] }
+    assert.deepEqual(payload.projects.at(-1), { name: 'Winter market', plans: 0, lastUsedAt: null, created: true })
+
+    // Several plans move together. Ids that are not plans are left out, and only those are an error.
+    const extra = await serve('soil', 'Greenhouse')
+    assert.equal((await send('projects/plans', { plans: [], project: null })).status, 400)
+    assert.equal((await send('projects/plans', { plans: ['0000000000000000'], project: null })).status, 404)
+    const movedPlans = await send('projects/plans', { plans: [extra, '0000000000000000', seeds], project: 'Winter market' })
+    assert.deepEqual(await movedPlans.json(), { ok: true, project: 'Winter market', plans: [extra, seeds] })
+    assert.deepEqual(await list(), [['Community garden', 1], ['Greenhouse', 1], ['Winter market', 2], 5])
+    assert.equal((await send('projects/plans', { plans: [extra, seeds], project: null })).status, 200)
+    assert.equal((await change({ project: 'Winter market', name: 'Spring market' })).status, 200)
+    assert.deepEqual(await list(), [['Community garden', 1], ['Greenhouse', 1], ['Spring market', 0], 7])
+    assert.deepEqual(await (await change({ project: 'Spring market', name: null })).json(), { ok: true, name: null, plans: 0 })
+    assert.deepEqual(await list(), [['Community garden', 1], ['Greenhouse', 1], 7])
   } finally {
     await server.close()
     await rm(home, { recursive: true, force: true })

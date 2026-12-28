@@ -1,4 +1,5 @@
 import type { PlanActivity } from './dashboard'
+import { dashboardDragCss } from './dashboardDrag'
 
 /**
  * What both dashboards draw the same way: the progress ring, the icons, the one-line plan rows and
@@ -16,7 +17,7 @@ export const GROUP_ROWS_SHOWN = 5
 const svg = (body: string) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`
 
-/** The local page's icons. The hosted page draws the same Lucide ones: `chart-no-axes-column`, `refresh-ccw`, `list-filter`, `chevron-down`, `arrow-up-right`, `folder-input`, `check`, `chevron-right`, `ellipsis`, `folder`, and `trash-2`. */
+/** The local page's icons. The hosted page draws the same Lucide ones: `chart-no-axes-column`, `refresh-ccw`, `list-filter`, `chevron-down`, `arrow-up-right`, `folder-input`, `check`, `chevron-right`, `ellipsis`, `folder`, `list-checks`, and `trash-2`. */
 export const DASHBOARD_ICONS = {
   activity: svg('<path d="M5 21v-6"/><path d="M12 21V3"/><path d="M19 21V9"/>'),
   refresh: svg(
@@ -34,6 +35,7 @@ export const DASHBOARD_ICONS = {
   folder: svg(
     '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
   ),
+  select: svg('<path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>'),
   remove: svg(
     '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
   ),
@@ -289,11 +291,16 @@ export function rowClicks(): (event: MouseEvent, row: Element, toggle: () => voi
 }
 
 /**
- * Resolves once no row in the list grows or shrinks. A read that answers while one does is shown
- * after it: new or reordered elements would cut the movement short.
+ * Resolves once no row in the list grows or shrinks, and no plan is dragged. A read that answers
+ * while one does is shown after it: new or reordered elements would cut the movement short.
  */
 export async function rowsStill(list: Element): Promise<void> {
   for (;;) {
+    const dragged = list.closest('[data-dragging]')
+    if (dragged) {
+      await new Promise((resolve) => dragged.addEventListener('plandragend', resolve, { once: true }))
+      continue
+    }
     const moving = Array.from(list.querySelectorAll('.dash-row-fold')).flatMap((fold) => fold.getAnimations())
     if (moving.length === 0) return
     await Promise.allSettled(moving.map((animation) => animation.finished))
@@ -483,7 +490,7 @@ export function dashboardRowsCss(): string {
     .dash-rows { margin: 0; padding: 0; list-style: none; }
     /* A project's section: its head and its rows are items of the same list. The whole head collapses it. */
     .dash-group { border-bottom: 1px solid var(--line); }
-    .dash-row + .dash-group, .dash-group + .dash-group, .dash-group-more + .dash-group { padding-top: 20px; }
+    :is(.dash-row, .dash-group, .dash-group-more, .dash-group-empty) + .dash-group { padding-top: 20px; }
     .dash-group h2 { margin: 0; font: inherit; }
     .dash-group-toggle {
       display: flex;
@@ -638,6 +645,7 @@ export function dashboardRowsCss(): string {
     .dash-move h2:focus { outline: none; }
     .dash-move h2 { overflow-wrap: anywhere; }
     .dash-move form.dash-edit-project { margin: 0; padding: 0; border: 0; }
+    .dash-edit-project h2 + label { margin-top: var(--space-md); }
     .dash-move-note { margin: var(--space-sm) 0 0; color: var(--muted); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
     .plan-btn.dash-remove { color: var(--dash-delete); }
     .dash-remove-link { height: 44px; margin-right: auto; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--dash-delete); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
@@ -794,6 +802,7 @@ export function dashboardRowsCss(): string {
     .dash-empty p { max-width: 34ch; margin: 0; color: var(--muted); font-size: 15px; line-height: 1.5; }
     .dash-empty p:first-child { color: var(--ink); font-size: 18px; font-weight: 600; line-height: 1.4; }
 
+${dashboardDragCss()}
     @media (max-width: 860px) {
       .dash-bar { flex-direction: column; align-items: stretch; }
       .dash-tabs { order: 2; }

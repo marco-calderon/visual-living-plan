@@ -15,7 +15,7 @@ import { acceptClientLog, installServiceLogCapture, readLogs, recordLog, recordU
 import { bindElysia } from './httpServer'
 import { archivePlanFile, archivedPlanPath, isPathInside } from './planArchive'
 import { createPlanHost, type PlanHost } from './planHost'
-import { listProjects, planProjectChange, projectChange, projectChoice, projectName, reclaimProject } from './planProject'
+import { findProject, listProjects, newProject, planProjectChange, plansMove, projectChange, projectChoice, projectName, reclaimProject } from './planProject'
 import { registerPlanRoutes } from './planRoutes'
 import { createMcpEndpoint, type McpEndpoint } from './mcp/endpoint'
 import { choosePlanOpen, rememberPageOpened } from './openedPages'
@@ -230,7 +230,7 @@ export async function startRegistryServer(options: {
     planHost,
     planUrl: (id) => `${originBox.current.replace(/\/$/, '')}/plans/${id}/`,
     openPage: options.openPage ?? ((url) => openPageOnce(url, options.home)),
-    projects: () => ({ ...listProjects(projectPlans()), renames: store.projectRenames() }),
+    projects: () => ({ ...projectList(), renames: store.projectRenames() }),
     planProject: (id) => planHost.namedProject(id),
     version: options.version ?? '0.0.0',
   })
@@ -259,6 +259,28 @@ export async function startRegistryServer(options: {
       usedAt: lastUsedAt(record, now),
       open: record.status === 'running',
     }))
+  }
+
+  const projectList = () => listProjects(projectPlans(), store.createdProjects())
+
+  /** Save the project the person chose for these plans and their finished runs. Returns the ids that moved. */
+  function movePlans(ids: string[], choice: string): string[] {
+    const moved = ids.filter((id) => store.setProject(id, choice))
+    if (choice && moved.length > 0) endRename(choice)
+    return moved
+  }
+
+  /** The person uses this name again, so a rename away from it ends for plans to come. The open ones it moved stay where the person sees them. */
+  function endRename(name: string): void {
+    const before = store.projectRenames()
+    const renames = reclaimProject(name, before)
+    if (!renames) return
+    const key = name.toLowerCase()
+    for (const open of planHost.listRecords()) {
+      const { named, chosen } = planHost.namedProject(open.id)
+      if (!chosen && named?.toLowerCase() === key) store.setProject(open.id, before.get(key) ?? '')
+    }
+    store.saveProjectRenames(renames)
   }
 
   const app = registerPlanRoutes(
@@ -343,7 +365,7 @@ export async function startRegistryServer(options: {
         store.prune({ staleMs })
         const now = Date.now()
         const range = periodRange(period, now)
-        return buildDashboard(dashboardPlans(range), period, now)
+        return { ...buildDashboard(dashboardPlans(range), period, now), projects: projectList().projects }
       })
       .get('/api/dashboard/search', ({ request }) => {
         let params: ReturnType<typeof dashboardSearchParams>
@@ -390,27 +412,45 @@ export async function startRegistryServer(options: {
           set.status = 400
           return { error: 'project must be a name or null' }
         }
-        if (!id || !store.setProject(id, choice)) {
+        if (!id || movePlans([id], choice).length === 0) {
           set.status = 404
           return { error: 'Plan not found' }
-        }
-        const before = store.projectRenames()
-        const renames = choice ? reclaimProject(choice, before) : null
-        if (renames) {
-          // The rename ends for plans to come. The open ones it moved stay where the person sees them.
-          const key = choice.toLowerCase()
-          for (const open of planHost.listRecords()) {
-            const { named, chosen } = planHost.namedProject(open.id)
-            if (!chosen && named?.toLowerCase() === key) store.setProject(open.id, before.get(key) ?? '')
-          }
-          store.saveProjectRenames(renames)
         }
         return { ok: true, project: choice || null }
       }, { parse: 'none' })
       .get('/api/dashboard/projects', () => {
         store.prune({ staleMs })
-        return listProjects(projectPlans())
+        return projectList()
       })
+      .post('/api/dashboard/projects', async ({ request, set }) => {
+        const asked = newProject(await request.json().catch(() => null))
+        if ('error' in asked) {
+          set.status = 400
+          return asked
+        }
+        const taken = findProject(asked.name, projectList().projects)
+        if (taken) {
+          set.status = 409
+          return { error: 'This project already exists', name: taken.name }
+        }
+        endRename(asked.name)
+        store.saveCreatedProjects([...store.createdProjects(), asked.name])
+        set.status = 201
+        return { ok: true, name: asked.name }
+      }, { parse: 'none' })
+      .put('/api/dashboard/projects/plans', async ({ request, set }) => {
+        const move = plansMove(await request.json().catch(() => null))
+        if ('error' in move) {
+          set.status = 400
+          return move
+        }
+        const plans = movePlans(move.ids, move.choice)
+        if (plans.length === 0) {
+          set.status = 404
+          return { error: 'Plan not found' }
+        }
+        return { ok: true, project: move.choice || null, plans }
+      }, { parse: 'none' })
       .put('/api/dashboard/projects', async ({ request, set }) => {
         const change = projectChange(await request.json().catch(() => null))
         if ('error' in change) {
@@ -418,7 +458,8 @@ export async function startRegistryServer(options: {
           return change
         }
         const listed = projectPlans()
-        const planned = planProjectChange(change, listProjects(listed).projects, store.projectRenames())
+        const created = store.createdProjects()
+        const planned = planProjectChange(change, listProjects(listed, created).projects, store.projectRenames(), created)
         if (planned.status === 'missing') {
           set.status = 404
           return { error: 'Project not found' }
@@ -428,7 +469,7 @@ export async function startRegistryServer(options: {
           return { error: 'Another project has this name', name: planned.name }
         }
         const moved = listed.filter((plan) => plan.project?.toLowerCase() === planned.key)
-        store.pinProject(planned.key, planned.choice, moved.filter((plan) => plan.open).map((plan) => plan.id), planned.renames)
+        store.pinProject(planned.key, planned.choice, moved.filter((plan) => plan.open).map((plan) => plan.id), planned)
         return { ok: true, name: planned.choice || null, plans: new Set(moved.map((plan) => plan.id)).size }
       }, { parse: 'none' })
       .get('/api/plans', () => {

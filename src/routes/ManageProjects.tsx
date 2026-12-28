@@ -2,28 +2,30 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { ChevronRight } from 'lucide-react'
 import { Button } from '../../client/ui/button.tsx'
 import { SHEET_QUERY, SheetDialog, SheetTitle } from '../../client/ui/sheetDialog.tsx'
-import { plansText, projectUseText, removeProjectText, renameProjectText, usedAgo } from '../dashboardFormat.ts'
+import { NEW_PROJECT_TEXT, plansText, projectUseText, removeProjectText, renameProjectText, usedAgo } from '../dashboardFormat.ts'
 import { PROJECT_NAME_LIMIT, type ProjectList } from '../planProject.ts'
 
 const API = '/api/account/projects'
 
-/** The list of projects, or one project to rename or remove. */
-export type ProjectsView = { view: 'list' } | { view: 'edit' | 'remove'; project: string }
+/** The list of projects, a new project, or one project to rename or remove. */
+export type ProjectsView = { view: 'list' } | { view: 'new' } | { view: 'edit' | 'remove'; project: string }
 
 /**
- * Every project in use, to rename, merge, or remove. It opens on the list or, from a section's menu,
+ * Every project, to create, rename, merge, or remove. It opens on the list or, from a section's menu,
  * on one project, and then closes when that is done. The local dashboard draws the same views in
  * src/dashboardClientScript.ts, on the same CSS.
  */
 export function ManageProjects({
   start,
   onChanged,
+  onCreated,
   onClose,
   finalFocus,
 }: {
   start: ProjectsView
   /** The project has a new name, or none when it was removed. */
   onChanged: (project: string, name: string | null) => Promise<void>
+  onCreated: (name: string) => Promise<void>
   onClose: () => void
   finalFocus: () => HTMLElement | null
 }) {
@@ -31,7 +33,7 @@ export function ManageProjects({
   const [at, setAt] = useState<ProjectsView>(start)
   const [list, setList] = useState<ProjectList | null>(null)
   const [unread, setUnread] = useState(false)
-  const [name, setName] = useState(start.view === 'list' ? '' : start.project)
+  const [name, setName] = useState('project' in start ? start.project : '')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const heading = useRef<HTMLHeadingElement>(null)
@@ -62,6 +64,7 @@ export function ManageProjects({
   function show(next: ProjectsView) {
     setError('')
     if (next.view === 'edit' && at.view !== 'remove') setName(next.project)
+    if (next.view === 'new') setName('')
     setAt(next)
   }
 
@@ -96,6 +99,30 @@ export function ManageProjects({
     setPending(false)
   }
 
+  async function create(typed: string) {
+    if (pending) return
+    setPending(true)
+    setError('')
+    const response = await fetch(API, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: typed }),
+    }).catch(() => null)
+    if (response?.ok) {
+      const saved = (await response.json()) as { name: string }
+      await onCreated(saved.name)
+      await load()
+      setPending(false)
+      show({ view: 'list' })
+      return
+    }
+    if (response?.status === 409) setError('This project already exists.')
+    else if (response?.status === 400) setError('A project cannot have this name.')
+    else setError('Could not create the project. Try again.')
+    setPending(false)
+  }
+
   let content: ReactNode
   if (at.view === 'list') {
     content = (
@@ -111,14 +138,14 @@ export function ManageProjects({
                   <button key={project.name} type="button" onClick={() => show({ view: 'edit', project: project.name })}>
                     <span>
                       <strong>{project.name}</strong>
-                      <small>{projectUseText(plansText(project.plans), usedAgo(project.lastUsedAt, Date.now()))}</small>
+                      <small>{projectUseText(plansText(project.plans), project.lastUsedAt === null ? '' : usedAgo(project.lastUsedAt, Date.now()))}</small>
                     </span>
                     <ChevronRight aria-hidden="true" />
                   </button>
                 ))}
               </div>
             ) : (
-              <p className="dash-move-note">No plan has a project yet.</p>
+              <p className="dash-move-note">There are no projects yet.</p>
             )}
             {list.loose > 0 && list.projects.length > 0 ? (
               <p className="dash-move-note">{list.loose === 1 ? '1 plan has no project.' : `${list.loose} plans have no project.`}</p>
@@ -143,8 +170,59 @@ export function ManageProjects({
           <Button type="button" variant="secondary" onClick={() => setOpen(false)}>
             Close
           </Button>
+          {list && !unread ? (
+            <Button type="button" variant="primary" onClick={() => show({ view: 'new' })}>
+              New project
+            </Button>
+          ) : null}
         </div>
       </>
+    )
+  } else if (at.view === 'new') {
+    const typed = name.replace(/\s+/g, ' ').trim()
+    content = (
+      <form
+        className="dash-edit-project"
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (typed) void create(typed)
+          else field.current?.focus()
+        }}
+      >
+        <SheetTitle ref={heading} tabIndex={-1}>
+          New project
+        </SheetTitle>
+        <label htmlFor="project-dialog-name">Name</label>
+        <input
+          ref={field}
+          id="project-dialog-name"
+          type="text"
+          maxLength={PROJECT_NAME_LIMIT}
+          autoComplete="off"
+          aria-describedby="project-dialog-note"
+          value={name}
+          onChange={(event) => {
+            setError('')
+            setName(event.target.value)
+          }}
+        />
+        <p className="dash-move-note" id="project-dialog-note">
+          {NEW_PROJECT_TEXT}
+        </p>
+        {error ? (
+          <p className="dash-move-error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <div className="dash-move-actions">
+          <Button type="button" variant="secondary" onClick={() => show({ view: 'list' })}>
+            Back
+          </Button>
+          <Button type="submit" variant="primary" disabled={pending || !typed}>
+            Create
+          </Button>
+        </div>
+      </form>
     )
   } else {
     const project = at.project

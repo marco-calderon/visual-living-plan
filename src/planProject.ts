@@ -55,15 +55,33 @@ export function planProject(plan: { choice?: unknown; source?: unknown; repo?: s
 /** One plan as the list of projects counts it. */
 export type ProjectPlan = { id: string; project: string | null; usedAt: number }
 
-/** A project in use. */
-export type ProjectSummary = { name: string; plans: number; lastUsedAt: number }
+/**
+ * A project on the dashboard. One that the person created stays when no plan uses it, and has no
+ * last use then. Any other project exists only while a plan names it.
+ */
+export type ProjectSummary = { name: string; plans: number; lastUsedAt: number | null; created: boolean }
 
-/** Every project in use, in alphabetical order, and how many plans have none. */
+/** Every project, in alphabetical order, and how many plans have none. */
 export type ProjectList = { projects: ProjectSummary[]; loose: number }
 
-/** Counts each plan once in a project, also when it has several runs there. A project reads as its last used plan spells it. */
-export function listProjects(plans: ProjectPlan[]): ProjectList {
+/** Saved names of the projects the person created, each once, without anything that is not a name. */
+export function readCreatedProjects(value: unknown): string[] {
+  const names = new Map<string, string>()
+  for (const saved of Array.isArray(value) ? value : []) {
+    const name = projectName(saved)
+    if (name && !names.has(keyOf(name))) names.set(keyOf(name), name)
+  }
+  return [...names.values()]
+}
+
+/**
+ * Counts each plan once in a project, also when it has several runs there. A project reads as its
+ * last used plan spells it. `created` are the projects that stay without a plan.
+ */
+export function listProjects(plans: ProjectPlan[], created: string[] = []): ProjectList {
   const found = new Map<string, { name: string; ids: Set<string>; lastUsedAt: number }>()
+  const kept = new Set(created.map(keyOf))
+  for (const name of created) found.set(keyOf(name), { name, ids: new Set(), lastUsedAt: -1 })
   const loose = new Set<string>()
   for (const plan of plans) {
     if (plan.project === null) {
@@ -78,7 +96,12 @@ export function listProjects(plans: ProjectPlan[]): ProjectList {
     }
     found.set(keyOf(plan.project), entry)
   }
-  const projects = [...found.values()].map(({ name, ids, lastUsedAt }) => ({ name, plans: ids.size, lastUsedAt }))
+  const projects = [...found].map(([key, { name, ids, lastUsedAt }]) => ({
+    name,
+    plans: ids.size,
+    lastUsedAt: ids.size > 0 ? lastUsedAt : null,
+    created: kept.has(key),
+  }))
   return { projects: projects.sort((left, right) => left.name.localeCompare(right.name)), loose: loose.size }
 }
 
@@ -100,20 +123,21 @@ export type PlannedChange =
   /** Another project has the name, and the request did not ask for a merge. */
   | { status: 'taken'; name: string }
   /** `choice` is saved as the person's choice on every plan of the project `key`. Empty is "No project". */
-  | { status: 'ok'; key: string; choice: string; renames: ProjectRenames }
+  | { status: 'ok'; key: string; choice: string; renames: ProjectRenames; created: string[] }
 
 /**
  * What a rename, a merge, or a removal saves. The plans the project has now get the new name as the
  * person's choice, so no later version moves them back. The rename covers plans that come later.
  */
-export function planProjectChange(change: ProjectChange, projects: ProjectSummary[], saved: ProjectRenames): PlannedChange {
+export function planProjectChange(change: ProjectChange, projects: ProjectSummary[], saved: ProjectRenames, created: string[] = []): PlannedChange {
   const key = keyOf(change.project)
   if (!projects.some((project) => keyOf(project.name) === key)) return { status: 'missing' }
   const renames = new Map(saved)
+  const others = created.filter((name) => keyOf(name) !== key)
   if (change.name === null) {
     // A later plan with this name makes the project again, so nothing may still point to it.
     for (const [from, to] of saved) if (keyOf(to) === key) renames.delete(from)
-    return { status: 'ok', key, choice: '', renames }
+    return { status: 'ok', key, choice: '', renames, created: others }
   }
   const target = keyOf(change.name)
   const other = target === key ? undefined : projects.find((project) => keyOf(project.name) === target)
@@ -122,7 +146,20 @@ export function planProjectChange(change: ProjectChange, projects: ProjectSummar
   for (const [from, to] of saved) if (keyOf(to) === key) renames.set(from, name)
   renames.delete(target)
   renames.set(key, name)
-  return { status: 'ok', key, choice: name, renames }
+  const wasCreated = others.length < created.length
+  return { status: 'ok', key, choice: name, renames, created: wasCreated && !others.some((kept) => keyOf(kept) === target) ? [...others, name] : others }
+}
+
+/** The name in a request to create a project, or what is wrong with it. */
+export function newProject(body: unknown): { name: string } | { error: string } {
+  const raw = body && typeof body === 'object' && 'name' in body ? body.name : null
+  const name = typeof raw === 'string' ? projectName(raw) : null
+  return name ? { name } : { error: 'name must be a project name' }
+}
+
+/** The project that has this name now, in any capitals. */
+export function findProject(name: string, projects: ProjectSummary[]): ProjectSummary | undefined {
+  return projects.find((project) => keyOf(project.name) === keyOf(name))
 }
 
 /**
@@ -142,4 +179,20 @@ export function projectChoice(body: unknown): string | undefined {
   if (!body || typeof body !== 'object' || !('project' in body)) return undefined
   if (body.project === null) return ''
   return typeof body.project === 'string' ? (projectName(body.project) ?? '') : undefined
+}
+
+/** The most plans one request moves. */
+export const PLANS_MOVED_LIMIT = 500
+
+/** A request to move plans to one project. An empty `choice` is "No project". */
+export type PlansMove = { ids: string[]; choice: string }
+
+/** The move in a request body, or what is wrong with it. */
+export function plansMove(body: unknown): PlansMove | { error: string } {
+  const choice = projectChoice(body)
+  if (choice === undefined) return { error: 'project must be a name or null' }
+  const plans = (body as { plans?: unknown }).plans
+  const ids = Array.isArray(plans) ? [...new Set(plans.filter((id): id is string => typeof id === 'string'))] : []
+  if (ids.length === 0 || ids.length > PLANS_MOVED_LIMIT) return { error: `plans must be 1 to ${PLANS_MOVED_LIMIT} plan ids` }
+  return { ids, choice }
 }
