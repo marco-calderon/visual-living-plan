@@ -78,7 +78,7 @@ Search still finds plans of every project. Local plans need the service to run t
 
 ## 2.63.1
 
-**PR:** (link once known)
+**PR:** [#260](https://github.com/marco-calderon/visual-living-plan/pull/260)
 
 **Bump:** patch
 
