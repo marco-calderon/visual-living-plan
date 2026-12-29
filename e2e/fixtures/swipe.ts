@@ -1,10 +1,11 @@
 import type { Page } from '@playwright/test'
 
-/** Moves a finger up the screen by `distance`, so the page scrolls down, or the other way when negative. */
-export async function swipe(page: Page, distance: number, x = 6): Promise<void> {
+/**
+ * Moves a finger up the screen by `distance`, so the page scrolls down, or the other way when negative.
+ * It starts at `from`, by default at the side the finger leaves, so that a long way fits on the screen.
+ */
+export async function swipe(page: Page, distance: number, x = 6, from = distance > 0 ? 580 : 120): Promise<void> {
   const client = await page.context().newCDPSession(page)
-  // From the side the finger leaves, so that a long way fits on the screen.
-  const from = distance > 0 ? 580 : 120
   const steps = 12
   const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', y?: number) =>
     client.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x, y }] })
