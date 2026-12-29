@@ -211,7 +211,7 @@ No registry restart needed for hosted plans. Local plans need the service to run
 
 ## 2.60.1
 
-**PR:** #PRNUM
+**PR:** [#252](https://github.com/marco-calderon/visual-living-plan/pull/252)
 
 **Bump:** patch
 
