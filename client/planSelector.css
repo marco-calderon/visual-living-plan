@@ -149,49 +149,51 @@ html[data-pane-dragging] { transition: none; user-select: none; }
 
 .plan-agent-dock {
   position: fixed;
-  left: var(--pane-left);
-  right: var(--pane-right);
-  bottom: 0;
+  right: calc(var(--pane-right) + 16px);
+  bottom: 72px;
   z-index: 45;
-  display: flex;
-  justify-content: center;
-  padding: 0 1rem 1rem;
-  pointer-events: none;
 }
 
+/* A round button over Comment and Approve. A new reply makes it a blue pill with the words. */
 button.plan-agent-toggle {
-  pointer-events: auto;
-  display: inline-flex;
+  position: relative;
+  display: flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
+  min-width: 48px;
+  height: 48px;
+  padding: 0;
   border: 1px solid var(--line);
+  border-radius: 999px;
   background: var(--paper);
   color: var(--ink);
-  border-radius: 999px;
-  padding: 8px 12px;
-  font: 600 0.85rem/1 var(--font-body);
+  font: 600 0.875rem/1 var(--font-body);
   cursor: pointer;
   box-shadow: var(--shadow);
 }
 
-button.plan-agent-toggle.has-reply { padding-right: 6px; }
-
-.plan-agent-toggle.is-working:not(.has-reply) {
-  display: grid;
-  place-items: center;
-  width: 2.25rem;
-  height: 2.25rem;
-  padding: 0;
+/* White on this blue is 5.2:1. The accent is too light for it, and can be the color of Approve. */
+button.plan-agent-toggle.has-reply {
+  padding: 0 16px 0 14px;
+  border-color: #0b6fc7;
+  background: #0b6fc7;
+  color: #fff;
 }
 
-.plan-agent-toggle.is-working { color: var(--accent); }
-
-.plan-agent-new {
-  padding: 4px 8px;
+.plan-agent-toggle.is-working:not(.has-reply)::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border: 3px solid var(--line);
+  border-top-color: var(--accent);
+  border-right-color: var(--accent);
   border-radius: 999px;
-  background: var(--accent-fill);
-  color: var(--on-accent);
-  font-size: 0.75rem;
+  animation: plan-comment-spin 0.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plan-agent-toggle.is-working:not(.has-reply)::after { animation: none; }
 }
 
 /* Beside the plan, under the title bar. It covers nothing: the page keeps clear of --pane-left and --pane-right. */
@@ -524,26 +526,9 @@ html[data-pane-dragging] .plan-agent-pane-edge::after { opacity: 1; }
 }
 
 @media (max-width: 559.98px) {
-  /* Beside Deny, so it does not cover Comment. */
-  body[data-plan-mode='review'] .plan-agent-dock { justify-content: flex-start; padding-left: 77px; }
   body[data-plan-mode='review'] .plan-corner-actions { right: 12px; }
-  /* No room for the words there: a dot on the button. Its label says the same. */
-  body[data-plan-mode='review'] button.plan-agent-toggle.has-reply { position: relative; padding-right: 12px; }
-  body[data-plan-mode='review'] .plan-agent-new {
-    position: absolute;
-    top: -2px;
-    right: 4px;
-    width: 10px;
-    height: 10px;
-    padding: 0;
-    overflow: hidden;
-    text-indent: 1rem;
-  }
-}
-
-/* Four buttons do not fit in one row: Messages goes above Approve. */
-@media (max-width: 389.98px) {
-  body[data-plan-mode='review'] .plan-agent-dock { justify-content: flex-end; padding: 0 12px 4rem; }
+  /* Level with Contents at the other side. */
+  body[data-plan-mode='review'] .plan-agent-dock { right: 12px; bottom: 84px; }
 }
 
 @media print {

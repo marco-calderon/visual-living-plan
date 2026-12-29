@@ -252,6 +252,11 @@ body.has-review-bar .execution-canvas .react-flow__panel.bottom.react-flow__cont
   margin-bottom: 144px;
 }
 
+/* The Messages button is over the corner buttons at the right, so the map goes over it. */
+body:has(.plan-agent-dock) .execution-canvas .react-flow__panel.bottom.react-flow__minimap {
+  margin-bottom: 144px;
+}
+
 /* On a phone held sideways the steps sit just above the bottom, so the zoom buttons go beside Contents and the map lower. */
 @media (max-height: 480px) {
   .execution-canvas .react-flow__controls {
@@ -268,6 +273,11 @@ body.has-review-bar .execution-canvas .react-flow__panel.bottom.react-flow__cont
 
   .execution-canvas .react-flow__panel.bottom.react-flow__minimap {
     margin-bottom: 56px;
+  }
+
+  /* No height to go over the Messages button: the map goes beside it. */
+  body:has(.plan-agent-dock) .execution-canvas .react-flow__panel.bottom.react-flow__minimap {
+    margin: 0 76px 56px 0;
   }
 }
 

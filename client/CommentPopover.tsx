@@ -166,7 +166,8 @@ export function CommentPopover({
         side="right"
         align="start"
         sideOffset={10}
-        collisionPadding={{ top: 12, right: 12, bottom: 88, left: 12 }}
+        // Clear of the Messages button over the corner buttons. A short window has room only for the corner buttons.
+        collisionPadding={{ top: 12, right: 12, bottom: window.innerHeight >= 640 ? 144 : 88, left: 12 }}
         collisionAvoidance={{ side: 'shift', align: 'shift', fallbackAxisSide: 'none' }}
         finalFocus={false}
       >

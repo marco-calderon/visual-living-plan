@@ -292,17 +292,34 @@ test('a reply while the pane is closed marks the button and leaves the plan stil
   await load(page)
   const posted = await page.request.post('/api/comments', { data: { partId: 'review:message', kind: 'message', text: 'A question' } })
   const { comment } = (await posted.json()) as { comment: { id: string } }
-  await expect(toggle(page)).toHaveText('Messages 1')
+  await expect(toggle(page)).toHaveAccessibleName(/, 1 in total/)
   const left = () => page.locator('.plan-document').evaluate((node) => node.getBoundingClientRect().left)
   const before = await left()
   await page.request.post(`/api/comments/${comment.id}/reply`, { data: { text: 'The answer' } })
   await expect(page.locator('.plan-agent-new')).toBeVisible()
+  await expect(toggle(page)).toHaveText('New reply')
   await expect(pane(page)).toBeHidden()
   expect(await left()).toBe(before)
   await openPane(page)
   await expect(page.getByText('The answer')).toBeInViewport()
   await page.getByRole('button', { name: 'Close messages' }).click()
   await expect(page.locator('.plan-agent-new')).toHaveCount(0)
+})
+
+test('the closed button is round, and leaves the small map and the corner buttons free', async ({ page }) => {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 844, height: 390 }]) {
+    await page.setViewportSize(viewport)
+    await load(page)
+    const box = (await toggle(page).boundingBox())!
+    expect([Math.round(box.width), Math.round(box.height)]).toEqual([48, 48])
+    await page.getByRole('tab', { name: 'Workflow' }).click()
+    await expect(page.locator('.execution-canvas .react-flow__minimap')).toBeVisible()
+    for (const selector of ['.react-flow__minimap', '.react-flow__controls', '.plan-corner-actions', '.review-bar']) {
+      const other = (await page.locator(selector).first().boundingBox())!
+      const apart = other.x >= box.x + box.width || other.x + other.width <= box.x || other.y >= box.y + box.height || other.y + other.height <= box.y
+      expect(apart, `${selector} at ${viewport.width}px`).toBe(true)
+    }
+  }
 })
 
 test.describe('phone', () => {
@@ -364,6 +381,21 @@ test.describe('phone', () => {
         )
       })
       expect(overlaps).toEqual([])
+    }
+  })
+
+  test('a new reply leaves every corner button free on the smallest phone', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 })
+    await load(page)
+    const posted = await page.request.post('/api/comments', { data: { partId: 'review:message', kind: 'message', text: 'Phone question' } })
+    const { comment } = (await posted.json()) as { comment: { id: string } }
+    await page.request.post(`/api/comments/${comment.id}/reply`, { data: { text: 'Phone answer' } })
+    await expect(toggle(page)).toHaveText('New reply')
+    const box = (await toggle(page).boundingBox())!
+    for (const selector of ['.review-bar button', '.plan-corner-actions', '.plan-toc-toggle']) {
+      const other = (await page.locator(selector).first().boundingBox())!
+      const apart = other.x >= box.x + box.width || other.x + other.width <= box.x || other.y >= box.y + box.height || other.y + other.height <= box.y
+      expect(apart, selector).toBe(true)
     }
   })
 })
