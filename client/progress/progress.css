@@ -639,26 +639,30 @@ html:has(main.dashboard .progress-views) {
   position: fixed;
   z-index: 6;
   top: calc(3.75rem + 112px);
-  left: 50%;
-  margin: 0;
+  left: 0;
+  right: 0;
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: calc(100% - 2 * var(--space-md));
+  margin: 0 auto;
   padding: 4px 12px;
   border-radius: 999px;
   background: var(--primary);
   color: var(--on-primary);
   font-size: 13px;
-  transform: translateX(-50%);
 }
 
 .progress-projects {
   position: absolute;
   z-index: 5;
   top: calc(var(--bar-gap) + 4px);
-  left: var(--bar-inset);
+  /* The room at the sides is for the focus ring. */
+  left: calc(var(--bar-inset) - 8px);
   /* Up to the toggle. */
   right: calc(var(--bar-inset) + 128px);
   display: flex;
   gap: var(--space-xs);
-  padding: 2px 0;
+  padding: 2px 8px;
   overflow-x: auto;
   scrollbar-width: none;
 }

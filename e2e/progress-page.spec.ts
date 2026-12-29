@@ -353,3 +353,15 @@ test('a scroll bar that takes room does not move the view buttons', async ({ pla
     await browser.close()
   }
 })
+
+test('on the narrowest phone the title bar keeps one line, and the view buttons stay in place', async ({ page }) => {
+  await open(page, { width: 320, height: 640 })
+  expect((await page.locator('.titlebar').boundingBox())!.height).toBeLessThan(64)
+  const views = page.getByRole('group', { name: 'View', exact: true })
+  const general = await views.boundingBox()
+  await openCanvas(page)
+  expect(await views.boundingBox()).toEqual(general)
+  await page.getByRole('button', { name: 'General' }).click()
+  await expect(page.locator('.dash-row').first()).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+})

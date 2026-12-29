@@ -616,7 +616,9 @@ ${dashboardDragCss()}
     /* On a phone the field is behind a button, on a line of its own, and a plan's steps are under its name. */
     @media (max-width: 720px) {
       main.dashboard { padding: var(--space-md) var(--space-md) 40px; }
-      .titlebar .chrome-tools { gap: var(--space-xxs); }
+      /* One line also on the narrowest phone: Detailed counts on the height of the title bar. */
+      .titlebar .chrome-tools { flex-wrap: nowrap; gap: var(--space-xxs); }
+      .titlebar .brand { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .dash-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px 0; margin-bottom: var(--space-xs); }
       .dash-bar .dash-search { display: contents; }
       .dash-bar .progress-views { order: -1; }
