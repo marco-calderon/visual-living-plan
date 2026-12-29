@@ -29,6 +29,7 @@ import {
   summaryFacts,
   usedAgo,
 } from './dashboardFormat'
+import { hideBarsOnScroll } from './hideBars'
 import { PROJECT_NAME_LIMIT } from './planProject'
 import { dragPlans } from './dashboardDrag'
 import { withMovedPlans, withNewProject, withRenamedProject } from './projectEdits'
@@ -1411,6 +1412,7 @@ export function dashboardClientScript(apiPath: string): string {
         if (next) next.querySelector('.dash-row-head a, .dash-row-head button').focus({ preventScroll: true });
       });
       keepDismissOffRows();
+      (${hideBarsOnScroll.toString()})();
       for (const button of document.querySelectorAll('[popovertarget]')) {
         const popover = document.getElementById(button.getAttribute('popovertarget'));
         popover.addEventListener('beforetoggle', (event) => {

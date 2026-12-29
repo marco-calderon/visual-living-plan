@@ -23,6 +23,9 @@
   background: var(--canvas);
 }
 
+/* The bars above it are away (src/hideBars.ts). */
+html[data-bars] .plan-editor-bar { top: var(--space-xs); }
+
 .plan-editor-status-text {
   display: flex;
   flex-direction: column;

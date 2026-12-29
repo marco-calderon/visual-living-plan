@@ -5,6 +5,7 @@ import { startOfflineEngine } from '../client/offline/engine.ts'
 import { desktopInfo } from './desktopBridge.ts'
 import { loadPostHog, startErrorReporting } from './errorReporting.ts'
 import type { ErrorReporting } from './errorReportingSettings.ts'
+import { hideBarsOnScroll } from './hideBars.ts'
 import { registerServiceWorker } from './registerServiceWorker.ts'
 
 /** Set by vite.config.ts. Null without a PostHog key, and the build then drops the PostHog code. */
@@ -19,6 +20,7 @@ const reportCaughtError =
 // That default only hydrates StartClient. Registration stays here, in the entry
 // the browser actually runs. The local plan bundle registers from client/main.tsx.
 registerServiceWorker()
+hideBarsOnScroll()
 void startOfflineEngine()
 
 startTransition(() => {

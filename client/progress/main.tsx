@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client'
 import { DesktopModeSwitch } from '../../src/DesktopModeSwitch.tsx'
+import { hideBarsOnScroll } from '../../src/hideBars.ts'
 import { registerServiceWorker } from '../../src/registerServiceWorker.ts'
 import type { ProgressPayload } from '../../src/planSteps.ts'
 import { QueryProvider } from '../queryClient.tsx'
@@ -37,6 +38,7 @@ function LocalProgress() {
 }
 
 registerServiceWorker()
+hideBarsOnScroll()
 const root = document.getElementById('progress-root')
 if (root)
   createRoot(root).render(

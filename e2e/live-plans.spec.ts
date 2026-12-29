@@ -1,6 +1,7 @@
-import { expect, test, type BrowserContext, type Page } from '@playwright/test'
+import { devices, expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
 import { request } from 'node:http'
+import { swipe } from './fixtures/swipe'
 import { startHostedServer, type HostedServer } from './fixtures/hostedServer'
 
 let server: HostedServer
@@ -186,4 +187,32 @@ test('a change reaches only the pages of its account, and a signed-out page gets
   )
   expect(answer).toBe('refused')
   for (const context of [owner, neighbor, visitor]) await context.close()
+})
+
+test.describe('phone', () => {
+  const { viewport, userAgent, isMobile, hasTouch } = devices['iPhone 13']
+  test.use({ viewport, userAgent, isMobile, hasTouch })
+
+  test('the bars leave on the way down and come back on the way up, on a plan and on the plan lists', async ({ context }) => {
+    await signUp(context, 'Pia')
+    const plan = await publish(context, 'Long borders')
+    const page = await context.newPage()
+    const shown = (selector: string) =>
+      page.locator(selector).evaluate((node) => node.getBoundingClientRect().bottom > 0 && node.getBoundingClientRect().top < window.innerHeight)
+    for (const { path, bars } of [
+      { path: `/plans/${plan.id}`, bars: ['.titlebar', '.view-bar', '.plan-toc-toggle', '.plan-corner-actions'] },
+      { path: '/dashboard', bars: ['.titlebar'] },
+      { path: '/progress', bars: ['.titlebar'] },
+    ]) {
+      await page.goto(`${server.url}${path}`)
+      for (const bar of bars) await expect(page.locator(bar)).toBeVisible()
+      // Room to scroll, whatever the page holds.
+      await page.addStyleTag({ content: 'body { min-height: 3000px }' })
+      await page.waitForLoadState('networkidle')
+      await swipe(page, 400)
+      for (const bar of bars) await expect.poll(() => shown(bar), `${path} ${bar}`).toBe(false)
+      await swipe(page, -60)
+      for (const bar of bars) await expect.poll(() => shown(bar), `${path} ${bar}`).toBe(true)
+    }
+  })
 })

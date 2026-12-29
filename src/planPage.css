@@ -1461,6 +1461,17 @@ body:has([data-tab-panel="workflow"]:not([hidden])) .shell { padding-block: 0; }
     backdrop-filter: none;
   }
 }
+/* On a phone the title bar, this bar, and the buttons at the bottom leave while the person scrolls down, and
+   come back on the way up (src/hideBars.ts). At the end of the page only the ones at the top stay away.
+   `translate` adds to the `transform` that some of them have. */
+:is(.titlebar, .view-bar, .plan-toc-toggle, .plan-corner-actions, .review-dock, .plan-agent-dock) {
+  transition: translate 200ms var(--ease-out);
+}
+html[data-bars] :is(.titlebar, .view-bar) { translate: 0 calc(-1 * (var(--titlebar-offset) + var(--view-bar-space) + var(--space-md))); }
+html[data-bars="hidden"] :is(.plan-toc-toggle, .plan-corner-actions, .review-dock, .plan-agent-dock) { translate: 0 10rem; }
+@media (prefers-reduced-motion: reduce) {
+  :is(.titlebar, .view-bar, .plan-toc-toggle, .plan-corner-actions, .review-dock, .plan-agent-dock) { transition: none; }
+}
 /* A maximized diagram fills the page and has its own controls at the top. */
 body.mermaid-maximized .view-bar { display: none; }
 @media print {

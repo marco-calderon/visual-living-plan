@@ -615,7 +615,7 @@ export function bindBlockEditButton(options: BlockEditActions): BlockEditBinding
     // Beside the block's first line (a phase's padding puts its title below the hairline), in the
     // gutter right of the column when there is room, over the block's corner when there is not.
     const padTop = Number.parseFloat(getComputedStyle(block).paddingTop) || 0
-    const titleBar = (document.querySelector('.view-bar') ?? document.querySelector('header.titlebar'))?.getBoundingClientRect().bottom ?? 0
+    const titleBar = Math.max(0, (document.querySelector('.view-bar') ?? document.querySelector('header.titlebar'))?.getBoundingClientRect().bottom ?? 0)
     const edges = planEdges()
     const roomRight = edges.right - rect.right >= width + 24
     const left = roomRight ? rect.right + 12 : Math.max(edges.left + 8, Math.min(rect.right - width, edges.right - width - 8))

@@ -163,3 +163,23 @@ The hosted dashboard and Progress page show each change of a plan by themselves,
 ### Notes
 
 The *Refresh* button stays. Plans on this computer are not changed. Self-hosted: `wrangler deploy` creates the new Durable Object class by itself.
+
+## 2.59.0
+
+**PR:** #PRNUM
+
+**Bump:** minor
+
+### Summary
+
+On a phone, the bars leave the screen while you scroll down, so more of the page shows. Scroll up a little and they come back.
+
+### Improvements
+
+- The title bar does this on every page. On a plan page, *Plan* and *Workflow* and the buttons at the bottom (contents, *Messages*, *Comment*, *Approve*, *Deny*) do it too.
+- At the end of a plan the buttons at the bottom show again, so you can answer without scrolling up.
+- The bars stay while a menu or the contents is open. Computers are not changed.
+
+### Notes
+
+No registry restart needed for hosted plans. Local plans need the service to run this version.

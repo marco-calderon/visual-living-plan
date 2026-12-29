@@ -29,6 +29,10 @@ The plan page reads as one document, not a stack of cards ([ADR 0039](docs/archi
 - **D6 · Editable in place.** There is no edit mode. Text opens where it reads with a click; a card opens its own editor where it sits, from its Edit pill, with no frame around it. + under a block adds an empty line below it. Leaving an editor keeps the change on the page; Apply changes makes the version. A block is read-only only when it carries `locked`, or is an answer card (form, questions) that has not set `locked="false"`.
 - **D7 · Room.** No two blocks touch. A block after a block gets `--space-md` (a card after a card in a phase) or `--flow-gap` (at the top level); a heading after a data block starts a new part with `--space-xl`. Only endpoints in a row join into one card, on purpose.
 
+### Bars on a phone
+
+On a touch screen up to 720px wide, or up to 500px high, the bars leave while the person scrolls down and come back after 12px of scrolling up, over 200ms with `--ease-out` (`src/hideBars.ts`). That is the title bar on every page, and on a plan page also Plan and Workflow and the buttons at the bottom. At the end of the page the bottom buttons show again. Only a scroll by touch moves the bars, never a jump or new text, and they stay while a menu or the contents is open from one of them. With reduced motion they change at once.
+
 ### Dashboard
 
 The dashboards are an app screen, not a document. They are one quiet list, so a person sees at a glance which plan waits on them. Both dashboards draw it from `src/dashboardRows.ts`.
