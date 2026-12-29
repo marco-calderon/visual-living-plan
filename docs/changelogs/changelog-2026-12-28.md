@@ -209,7 +209,7 @@ On a phone, the bars leave the screen while you scroll down, so more of the page
 
 No registry restart needed for hosted plans. Local plans need the service to run this version.
 
-## 2.60.1
+## 2.59.1
 
 **PR:** [#251](https://github.com/marco-calderon/visual-living-plan/pull/251)
 
