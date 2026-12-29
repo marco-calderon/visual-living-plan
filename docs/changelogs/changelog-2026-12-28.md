@@ -211,7 +211,7 @@ No registry restart needed for hosted plans. Local plans need the service to run
 
 ## 2.60.0
 
-**PR:** pending
+**PR:** [#250](https://github.com/marco-calderon/visual-living-plan/pull/250)
 
 **Bump:** minor
 
