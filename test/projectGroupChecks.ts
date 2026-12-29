@@ -706,6 +706,33 @@ export async function checkDropMotion({ page, server }: ProjectHost) {
   await rowsStill(page)
   for (const { name, top } of await places(page)) near(topOf(quiet, name), top, name)
   await toasted(page, 'Plan moved to “Community garden”.')
+
+  // Dropped again before the host answers, the plan stays at the last place, and the host gets the moves in order.
+  server.moves.length = 0
+  await page.unroute('**/projects/plans')
+  let first = true
+  await page.route('**/projects/plans', async (route) => {
+    if (first) {
+      first = false
+      await page.waitForTimeout(3000)
+    }
+    await route.fallback()
+  })
+  await hand.press('loose')
+  await hand.toSection('Trail guide')
+  await hand.release()
+  await page.locator('.dash-list[data-landing]').waitFor({ state: 'detached' })
+  assert.ok((await under(page, 'Trail guide')).includes('Plan the closing party'))
+  await hand.press('loose')
+  await hand.toSection('Community garden')
+  await hand.release()
+  await rowsStill(page)
+  assert.deepEqual(server.moves, [])
+  await toasted(page, 'Plan moved to “Trail guide”.')
+  assert.ok((await under(page, 'Community garden')).includes('Plan the closing party'))
+  await toasted(page, 'Plan moved to “Community garden”.')
+  assert.ok((await under(page, 'Community garden')).includes('Plan the closing party'))
+  assert.deepEqual(server.moves.map((move) => move.project), ['Trail guide', 'Community garden'])
 }
 
 /** A section grows and shrinks: an edge uncovers its rows, and what is below moves with that edge. */

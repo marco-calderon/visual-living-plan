@@ -1,4 +1,4 @@
-import { easeOut, reducedMotion } from './dashboardMotion'
+import { besideList, easeOut, reducedMotion } from './dashboardMotion'
 
 /** Drag a plan row to another project. It draws with DOM calls only, over whatever draws the rows. */
 
@@ -103,7 +103,7 @@ export function dragPlans(area: HTMLElement, options: PlanDragOptions): () => vo
     frame.className = 'dash-drop'
     frame.hidden = true
     document.body.append(frame, ghost)
-    drag = { ids, home: options.home(ids), ghost, frame, middle: box.left + box.width / 2, grip: Math.min(y - box.top, 48), moved: false, target: undefined, y, at: performance.now(), loop: 0 }
+    drag = { ids, home: options.home(ids), ghost, frame, middle: box.left + box.width / 2, grip: Math.max(0, Math.min(y - box.top, 48)), moved: false, target: undefined, y, at: performance.now(), loop: 0 }
     document.documentElement.dataset.planDrag = ''
     for (const row of area.querySelectorAll<HTMLElement>('.dash-row')) if (ids.includes(row.dataset.plan || '')) row.dataset.dragged = ''
     window.getSelection()?.removeAllRanges()
@@ -201,7 +201,7 @@ export function dragPlans(area: HTMLElement, options: PlanDragOptions): () => vo
    * only fade in.
    */
   function land(id: string, ids: string[], target: string, ghost: HTMLElement) {
-    const items = () => Array.from(area.querySelectorAll<HTMLElement>('.dash-rows > li, .dash-rows ~ *'))
+    const items = () => [...besideList(area), ...area.querySelectorAll<HTMLElement>('.dash-notice, .dash-rows > li, .dash-rows ~ *')]
     const before = new Map(items().map((item) => [item, item.getBoundingClientRect().top]))
     const lifted = ghost.getBoundingClientRect().top
     const { boxShadow } = getComputedStyle(ghost)
@@ -345,8 +345,8 @@ export function dashboardDragCss(): string {
     .dash-ghost .dash-row { border-bottom: 0; }
     /* A dropped row on its way to its place looks like the lifted one, over the other rows and under the title bar. */
     .dash-list[data-landing] { overflow-anchor: none; }
-    .dash-row[data-landed] { position: relative; z-index: 3; margin: 0 -10px; padding: 0 10px; border-bottom-color: transparent; border-radius: 12px; background: var(--canvas); }
-    .dash-row[data-landed="first"] { z-index: 4; }
+    .dash-list .dash-row[data-landed] { position: relative; z-index: 3; margin: 0 -10px; padding: 0 10px; border-bottom-color: transparent; border-radius: 12px; background: var(--canvas); }
+    .dash-list .dash-row[data-landed="first"] { z-index: 4; }
     .dash-ghost-count { position: absolute; top: -10px; left: -4px; display: grid; place-items: center; box-sizing: border-box; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 999px; background: var(--primary); color: var(--on-primary); font-size: 13px; font-weight: 700; }
     /* The section a plan would go to. Under the title bar, over the rows. */
     .dash-drop {

@@ -5,6 +5,10 @@ export const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: r
 /** `--ease-out` of the page, for `element.animate`, which reads no variables. */
 export const easeOut = (area: Element) => getComputedStyle(area).getPropertyValue('--ease-out').trim() || 'ease-out'
 
+/** What is above and under the list on the page. It moves too when the page gets shorter at its end. */
+export const besideList = (area: Element) =>
+  Array.from(area.parentElement?.children ?? []).filter((item): item is HTMLElement => item !== area && item instanceof HTMLElement && getComputedStyle(item).position !== 'fixed')
+
 export type SectionFold = {
   key: string
   /** Goes back the way it came. */
@@ -68,8 +72,7 @@ export function foldSection(area: HTMLElement, key: string, opening: boolean, do
   })
   for (const item of below) shift(item, lower - height, travel - height)
   if (lower > 0) {
-    const beside = Array.from(area.parentElement?.children ?? []).filter((item) => item !== area && getComputedStyle(item).position !== 'fixed')
-    for (const item of [...beside, ...area.querySelectorAll('.dash-notice'), ...items.slice(0, head + 1), ...rows]) shift(item, lower, 0)
+    for (const item of [...besideList(area), ...area.querySelectorAll('.dash-notice'), ...items.slice(0, head + 1), ...rows]) shift(item, lower, 0)
   }
 
   let ended = false

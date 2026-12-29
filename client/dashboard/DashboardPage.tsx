@@ -376,8 +376,26 @@ export function DashboardPage({ source, period, onPeriod, bar }: DashboardPagePr
     setFullGroups((full) => (full.includes(key) ? full : [...full, key]));
   }
 
-  /** Move plans to a project, or to none when it is empty. False when the request failed. */
-  async function moveToProject(ids: string[], name: string, dropped = false): Promise<boolean> {
+  /** Moves the host has not answered yet. */
+  const openMoves = useRef<Array<{ ids: string[]; done: Promise<boolean> }>>([]);
+
+  /**
+   * Move plans to a project, or to none when it is empty. False when the request failed. A plan that
+   * is moved again waits for its move before, so the last choice is the one the host keeps.
+   */
+  function moveToProject(ids: string[], name: string, dropped = false): Promise<boolean> {
+    const before = openMoves.current.filter((move) => move.ids.some((id) => ids.includes(id)));
+    const done = Promise.allSettled(before.map((move) => move.done)).then(() => sendMove(ids, name, dropped));
+    const move = { ids, done };
+    openMoves.current.push(move);
+    const close = () => {
+      openMoves.current = openMoves.current.filter((other) => other !== move);
+    };
+    done.then(close, close);
+    return done;
+  }
+
+  async function sendMove(ids: string[], name: string, dropped: boolean): Promise<boolean> {
     const response = await fetch(`${source.api}/projects/plans`, {
       method: "PUT",
       credentials: "include",
