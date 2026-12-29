@@ -706,10 +706,12 @@ export async function checkDropMotion({ page, server }: ProjectHost) {
   await rowsStill(page)
   for (const { name, top } of await places(page)) near(topOf(quiet, name), top, name)
   await toasted(page, 'Plan moved to “Community garden”.')
+}
 
-  // Dropped again before the host answers, the plan stays at the last place, and the host gets the moves in order.
-  server.moves.length = 0
-  await page.unroute('**/projects/plans')
+/** Dropped again before the host answers, a plan stays at its last place, and the host gets the moves in order. */
+export async function checkDropTwice({ page, server }: ProjectHost) {
+  await head(page, 'Trail guide').waitFor()
+  const hand = await pointer(page)
   let first = true
   await page.route('**/projects/plans', async (route) => {
     const wait = first ? 3000 : 600
@@ -720,7 +722,8 @@ export async function checkDropMotion({ page, server }: ProjectHost) {
   await hand.press('loose')
   await hand.toSection('Trail guide')
   await hand.release()
-  await page.locator('.dash-list[data-landing]').waitFor({ state: 'detached' })
+  await page.waitForFunction(() => document.querySelector('.dash-row[data-plan="loose"]')?.closest('ul')?.querySelector('.dash-group[data-project=""]') === null)
+  await rowsStill(page)
   assert.ok((await under(page, 'Trail guide')).includes('Plan the closing party'))
   await hand.press('loose')
   await hand.toSection('Community garden')
