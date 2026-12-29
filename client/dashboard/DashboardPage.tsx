@@ -186,7 +186,11 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
       if (!signal.aborted && !managingNow.current && !result.offline && lastProjects.current.length > 0) {
         const { plans, projects } = dashboardOf(result.copy, "all");
         const kept = chosenProjects(lastProjects.current, projectChoices(plans, projects));
-        if (kept.length < lastProjects.current.length) keepProjects(kept);
+        if (kept.length < lastProjects.current.length) {
+          // Another tab may have saved a choice of its own.
+          const mine = readDashboardChoice().projects.join("\n") === lastProjects.current.join("\n");
+          keepProjects(kept, mine);
+        }
       }
       return result;
     },

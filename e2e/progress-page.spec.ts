@@ -621,4 +621,15 @@ test('a chosen project that is gone does not come back and hide plans', async ({
   await page.getByRole('button', { name: 'Refresh' }).click()
   await expect(page.locator('.dash-row')).toHaveCount(3)
   await expect(page.getByRole('button', { name: 'Filter: All', exact: true })).toBeVisible()
+
+  // The choice another tab saved stays when this one drops its own.
+  await page.getByRole('button', { name: /^Filter: / }).click()
+  await page.getByRole('menuitemcheckbox', { name: /^Trail guide/ }).click()
+  await page.keyboard.press('Escape')
+  await expect.poll(saved).toEqual(['trail guide'])
+  await page.evaluate(() => localStorage.setItem('living-plan-progress', JSON.stringify({ projects: ['recipe box'] })))
+  plans.pop()
+  await page.getByRole('button', { name: 'Refresh' }).click()
+  await expect(page.locator('.dash-row')).toHaveCount(2)
+  expect(await saved()).toEqual(['recipe box'])
 })
