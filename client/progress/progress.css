@@ -1,6 +1,6 @@
-/* The Progress page, on the hosted app and the local service. The tabs, project heads, rings, and
- * question pills are the dashboard's (src/dashboardRows.ts). The step cards are the Workflow tab's
- * (client/execution.css), with the colors and the one size set here. */
+/* A plan's steps, its diagram, and the canvas of all diagrams, on the dashboard. The rows around them
+ * are in src/dashboardRows.ts. The step cards are the Workflow tab's (client/execution.css), with the
+ * colors and the one size set here. */
 :root {
   --progress-line: #a1a1aa;
   --progress-stage: #fafafa;
@@ -24,26 +24,6 @@
   --stage-bg: var(--progress-stage);
   --font-display: var(--font-body);
   color: var(--ink);
-}
-
-.progress-page .progress-home svg {
-  display: none;
-  width: 20px;
-  height: 20px;
-}
-
-.progress-general {
-  max-width: 1180px;
-  margin: 0 auto;
-  padding: 24px var(--space-xxl) var(--space-section);
-}
-
-.progress-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-md);
-  margin-bottom: 20px;
 }
 
 .progress-views {
@@ -100,6 +80,10 @@
   outline-offset: 2px;
 }
 
+.progress-loading p {
+  margin: 0 0 var(--space-xs);
+}
+
 .progress-loading {
   margin: 0;
   padding: var(--space-lg) 0;
@@ -107,65 +91,14 @@
   font-size: 14px;
 }
 
-/* A plan's line */
-.progress-project {
-  margin-bottom: 22px;
-}
-
-.progress-plans {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.progress-plan {
-  border-bottom: 1px solid var(--line);
-}
-
-.progress-line {
-  display: grid;
-  grid-template-columns: 248px minmax(0, 1fr) 48px;
-  align-items: center;
-  min-height: 76px;
-}
-
-.progress-line[data-steps] {
-  cursor: pointer;
-}
-
-.progress-line .dash-chevron {
-  justify-self: end;
-  margin-right: -15px;
-}
-
-.progress-who {
-  display: grid;
-  grid-template-columns: 22px minmax(0, 1fr);
-  gap: 0 var(--space-sm);
-  align-items: start;
-  padding: var(--space-xs) var(--space-md) var(--space-xs) 0;
-}
-
-.progress-page .dash-ring svg {
-  display: block;
-  width: 22px;
-  height: 22px;
-}
-
-.progress-who > .dash-ring {
-  padding-top: 8px;
-}
-
+/* A plan's name on the canvas */
 .progress-name {
-  justify-self: start;
-  padding: 8px 0 2px;
   border-radius: 4px;
   color: inherit;
   font-size: 16px;
   font-weight: 500;
   line-height: 1.35;
   text-decoration: none;
-  overflow-wrap: anywhere;
 }
 
 @media (hover: hover) {
@@ -173,23 +106,6 @@
     text-decoration: underline;
     text-underline-offset: 3px;
   }
-}
-
-/* A very long title is cut in its row. The plan page has all of it. */
-.progress-who > .progress-name {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-}
-
-.progress-who p {
-  grid-column: 2;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  align-items: center;
-  margin: 0;
 }
 
 .progress-meta {
@@ -629,7 +545,6 @@
 
 .progress-board-plan .progress-name {
   min-width: 0;
-  padding: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -791,54 +706,12 @@
 }
 
 @media (max-width: 720px) {
-  .progress-page .progress-home {
-    justify-content: center;
-    width: 44px;
-    height: 44px;
-    padding: 0;
-    border-color: transparent;
+  .dash-bar .progress-views {
+    margin-right: var(--space-xs);
   }
 
-  .progress-page .progress-home svg {
-    display: block;
-  }
-
-  .progress-page .progress-home span {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-
-  .progress-general {
-    padding: var(--space-md) var(--space-md) 40px;
-  }
-
-  .progress-bar {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 10px;
-    margin-bottom: var(--space-xs);
-  }
-
-  .progress-bar .progress-views {
-    order: -1;
-  }
-
-  .progress-bar .progress-views button {
+  .dash-bar .progress-views button {
     flex: 1;
-  }
-
-  .progress-line {
-    grid-template-columns: minmax(0, 1fr) 48px;
-    padding-bottom: 10px;
-  }
-
-  .progress-line .dash-chevron {
-    grid-row: 1;
-    grid-column: 2;
-    align-self: start;
   }
 
   .progress-steps,
@@ -875,5 +748,12 @@
   .progress-page *::before,
   .progress-page *::after {
     transition: none !important;
+  }
+}
+
+/* A narrow phone has room for the words only. */
+@media (max-width: 359px) {
+  .dash-bar .progress-views svg {
+    display: none;
   }
 }

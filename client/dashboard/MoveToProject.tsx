@@ -1,12 +1,12 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { Check } from 'lucide-react'
-import { Button } from '../../client/ui/button.tsx'
-import { SheetDialog, SheetTitle } from '../../client/ui/sheetDialog.tsx'
-import { PROJECT_NAME_LIMIT } from '../planProject.ts'
+import { Button } from '../ui/button.tsx'
+import { SheetDialog, SheetTitle } from '../ui/sheetDialog.tsx'
+import { PROJECT_NAME_LIMIT } from '../../src/planProject.ts'
 
 /**
  * Asks which project plans belong to. A tap on a project moves them at once, or a new name is
- * typed. The local dashboard draws the same dialog in src/dashboardParts.ts, on the same CSS.
+ * typed.
  */
 export function MoveToProject({
   title,

@@ -7,8 +7,7 @@ export const SEARCH_THROTTLE_MS = 300
 
 /**
  * Call `run` at most once per `wait` ms. The first call after a pause runs at once and the last
- * call in a burst always runs, so the final text is always searched. Self-contained: the local
- * dashboard script inlines it with `toString()`.
+ * call in a burst always runs, so the final text is always searched.
  */
 export function throttle<A extends unknown[]>(
   run: (...args: A) => void,
@@ -45,7 +44,7 @@ export function throttle<A extends unknown[]>(
   return call
 }
 
-/** Styles for the dashboard search row and its results. Both dashboards use them, on the same tokens. */
+/** Styles for the dashboard search row and its results.  */
 export function dashboardSearchCss(): string {
   return `
     .dash-search, .dash-search *, .dash-search-results, .dash-search-results * { box-sizing: border-box; }

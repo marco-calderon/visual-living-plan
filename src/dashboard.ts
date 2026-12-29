@@ -2,7 +2,7 @@ import type { PlanRecord } from './processRecord'
 
 export type DashboardPeriod = 'day' | 'week' | 'month'
 
-/** Finished plans stay on the Progress page this long. */
+/** Finished plans stay in the dashboard's list this long. */
 export const FINISHED_PLANS_MS = 30 * 24 * 60 * 60_000
 
 export type DashboardSummary = {
@@ -51,8 +51,6 @@ export type DashboardRow = PlanRecord & { earlier?: boolean }
  * - `active`: the plan is open and an agent is connected to it.
  * - `idle`: the plan is open, and no agent is waiting on it.
  * - `executed` and `interrupted`: the run is over.
- *
- * Self-contained: the local dashboard script inlines it with `toString()`.
  */
 export type PlanActivity = 'active' | 'idle' | 'executed' | 'interrupted'
 
@@ -65,7 +63,6 @@ export function planActivity(plan: { status: string; agentConnected?: boolean | 
  * Questions an open plan still waits on the person to answer: choices, forms, questions, and
  * approvals without a response. A finished run waits on nobody. The local service counts them as
  * `pendingCount`; the hosted host keeps only the answer counts, so both are read.
- * Self-contained: the local dashboard script inlines it with `toString()`.
  */
 export function openQuestions(plan: {
   status: string
@@ -156,7 +153,7 @@ export function periodRange(period: DashboardPeriod, now: number, timeZone?: str
 
 /**
  * When a plan was last used: started, published, answered, or held by an agent. An open plan with an
- * agent on it is in use at `now`. A finished run was last used when it ended. Self-contained: the local dashboard script inlines it with `toString()`.
+ * agent on it is in use at `now`. A finished run was last used when it ended.
  */
 export function lastUsedAt(
   plan: Pick<PlanRecord, 'status' | 'startedAt' | 'endedAt' | 'heartbeatAt' | 'agentSeenAt' | 'lastActiveAt' | 'agentConnected' | 'executionActive'>,

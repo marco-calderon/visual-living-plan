@@ -35,7 +35,7 @@ export type PlanHost = {
   closePlan(id: string, status?: 'executed' | 'interrupted'): Promise<boolean>
   listRecords(): ProcessRecord[]
   dashboardRecords(): PlanRecord[]
-  /** An open plan's steps, for the Progress page. Null when no open plan has that id. */
+  /** An open plan's steps, for the dashboard. Null when no open plan has that id. */
   planSteps(id: string): PlanSteps | null
   getSession(id: string): PlanSession | undefined
   /** The open session for a plan file, by its absolute path. */

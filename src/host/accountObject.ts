@@ -13,7 +13,7 @@ export const REPLACED_CODE = 4000
 const OPEN = 1
 
 /**
- * One for each account. It holds a WebSocket to every open dashboard and Progress page, and tells
+ * One for each account. It holds a WebSocket to every open dashboard, and tells
  * them when a plan of the account changed
  * ([ADR 0054](../../docs/architecture/decisions/0054-live-plan-list.md)). It stores nothing, and
  * sleeps while the sockets stay open.

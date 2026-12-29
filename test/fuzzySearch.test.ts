@@ -7,7 +7,6 @@ import { test } from 'node:test'
 import { Database } from 'bun:sqlite'
 import { accountSearch } from '../src/host/accountSearch.ts'
 import { publishPlanVersion } from '../src/host/planVersions.ts'
-import { renderDashboardPage } from '../src/dashboardPage.ts'
 import { formatDashboardSearch, highlightParts, searchSummary, throttle } from '../src/dashboardSearchView.ts'
 import {
   dashboardSearchParams,
@@ -170,16 +169,6 @@ test('the throttle runs the first call at once and the last call of a burst once
   typed('d')
   typed.flush()
   assert.deepEqual(seen, ['r', 'red', 'a', 'c', 'd'])
-})
-
-test('the local dashboard page starts with skeletons and a search field that searches as you type', () => {
-  const html = renderDashboardPage()
-  assert.ok((html.match(/class="row-skeleton"/g) ?? []).length >= 3)
-  assert.match(html, /id="status"[^>]*>Loading plans…</)
-  assert.match(html, /id="search-box"/)
-  assert.match(html, /fuzzy: 'on'/)
-  assert.match(html, /const searchThrottleMs = 300/)
-  assert.doesNotMatch(html, /id="search-submit"/)
 })
 
 test('the local dashboard endpoint searches fuzzily when asked', async () => {

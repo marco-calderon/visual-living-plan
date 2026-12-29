@@ -1,19 +1,31 @@
 import assert from 'node:assert/strict'
 import type { Page } from 'playwright'
+import type { PlanSteps } from '../src/planSteps.ts'
 
 /**
- * How a plan row answers clicks and moves, checked the same way on the local dashboard
- * (test/dashboardList.test.ts) and the hosted one (e2e/hosted-dashboard-rows.spec.ts).
+ * How a plan row answers clicks and moves, checked the same way on the local service
+ * (test/dashboardList.test.ts) and the hosted app (e2e/hosted-dashboard-rows.spec.ts).
  * The page must list these plans, with `library` directly above `trail`.
  */
 export type RowPlans = {
   /** An open plan with a short title, and the address its title opens. */
   short: { id: string; url: string }
-  /** An open plan with questions and a title that wraps on both widths once its row is open. */
+  /** An open plan with steps, questions, and a title that wraps on both widths. */
   long: string
   /** The plan listed right after `long`. */
   next: string
   finished: string
+}
+
+/** Steps one after the other, the first ones done. */
+export const chain = (total: number, done: number): PlanSteps => ({
+  nodes: Array.from({ length: total }, (_, index) => ({ id: `s${index}`, label: `Step ${index + 1}`, status: index < done ? 'done' : 'pending' })),
+  links: Array.from({ length: Math.max(0, total - 1) }, (_, index) => ({ from: `s${index}`, to: `s${index + 1}` })),
+})
+
+/** Waits until the code of the diagrams is here. A row that opens before that grows once more when it arrives. */
+export async function diagramsReady(page: Page) {
+  await page.waitForLoadState('networkidle')
 }
 
 const rowOf = (id: string) => `.dash-row:has(#dash-plan-${id})`
@@ -30,12 +42,13 @@ export async function rowsStill(page: Page) {
   await page.waitForFunction(
     () =>
       !document.querySelector('.dash-row[data-open="closing"]') &&
-      Array.from(document.querySelectorAll('.dash-row-fold, .dash-row-name')).every((node) => node.getAnimations().length === 0),
+      Array.from(document.querySelectorAll('.dash-row-fold')).every((node) => node.getAnimations().length === 0),
   )
 }
 
 /** A press at a point of a part, whatever element is on top there. The default is its middle. */
 async function press(page: Page, id: string, part: string, at?: (box: { x: number; y: number; width: number; height: number }) => [number, number]) {
+  await rowPart(page, id, part).first().scrollIntoViewIfNeeded()
   const box = await rowPart(page, id, part).first().boundingBox()
   assert.ok(box, `${id} ${part}`)
   const [x, y] = at ? at(box) : [box.x + box.width / 2, box.y + box.height / 2]
@@ -52,7 +65,7 @@ async function expectState(page: Page, id: string, open: boolean, what: string) 
 }
 
 /** Every place a click can land on a row, and what it does there. */
-export async function checkRowClicks(page: Page, plans: RowPlans, phone: boolean) {
+export async function checkRowClicks(page: Page, plans: RowPlans) {
   const { short, long, finished } = plans
   const home = page.url()
 
@@ -72,21 +85,27 @@ export async function checkRowClicks(page: Page, plans: RowPlans, phone: boolean
     [short.id, '.dash-chevron'],
     [long, '.dash-ask'],
     [finished, '.dash-row-title'],
-    ...(phone ? [] : ([[short.id, '.dash-row-phases']] as Array<[string, string]>)),
+    [short.id, '.progress-steps'],
   ]
   for (const [id, part, at] of heads) {
     await press(page, id, part, at)
     await expectState(page, id, true, `a click on ${part}`)
-    // On a phone an open row has no question pill to press.
-    await press(page, id, part === '.dash-ask' && phone ? '.dash-ring' : part, at)
+    await press(page, id, part, at)
     await expectState(page, id, false, `a second click on ${part}`)
   }
 
-  // The expanded area, its text, and its empty space.
-  for (const part of ['.dash-phase-bar', '.dash-counts', '.dash-quiet p']) {
+  // The expanded area, its text, and its empty space. The diagram moves under a drag, so a press on it stays there.
+  await chevron(page, short.id).click()
+  await expectState(page, short.id, true, 'the chevron')
+  await press(page, short.id, '.progress-diagram', (box) => [box.x + 6, box.y + box.height - 6])
+  await page.waitForTimeout(500)
+  assert.equal(await expanded(page, short.id), true, 'a press on the diagram')
+  await chevron(page, short.id).click()
+  await rowsStill(page)
+  for (const part of ['.dash-quiet p', '.dash-row-foot']) {
     await chevron(page, short.id).click()
     await expectState(page, short.id, true, 'the chevron')
-    await press(page, short.id, part)
+    await press(page, short.id, part, part === '.dash-row-foot' ? (box) => [box.x + box.width / 2, box.y + box.height - 3] : undefined)
     await expectState(page, short.id, false, `a click on ${part}`)
   }
   assert.equal(page.url(), home)
@@ -191,7 +210,7 @@ export async function checkRowClicks(page: Page, plans: RowPlans, phone: boolean
   // A press that closes a popover does that alone, on the row, the chevron, and the title.
   const popover = page.locator('#dash-options')
   for (const part of ['.dash-ring', '.dash-chevron', '.dash-row-title a']) {
-    await page.getByRole('button', { name: 'Filter and search options' }).click()
+    await page.getByRole('button', { name: 'View and search options' }).click()
     await popover.waitFor()
     const covered = await popover.boundingBox()
     const box = await rowPart(page, short.id, part).boundingBox()
@@ -292,7 +311,7 @@ function rising(values: number[], what: string) {
 /** The movement: its steps, a second row, a click midway, many clicks, and reduced motion. */
 export async function checkRowMotion(page: Page, { long, next, short }: RowPlans) {
   await rowsStill(page)
-  const closed = await height(page, long)
+  const [closed, nextClosed] = [await height(page, long), await height(page, next)]
 
   await toggleHeld(page, long)
   const growing: Frame[] = []
@@ -330,7 +349,7 @@ export async function checkRowMotion(page: Page, { long, next, short }: RowPlans
   await frameAt(page, long, next, 50)
   const [leaving, coming] = [await height(page, long), await height(page, next)]
   assert.ok(leaving > closed + 5 && leaving < open - 5, `the first row is midway: ${leaving}`)
-  assert.ok(coming > 60, `the second row is midway: ${coming}`)
+  assert.ok(coming > nextClosed + 5, `the second row is midway: ${coming}`)
   await release(page)
   await rowsStill(page)
   assert.deepEqual([await expanded(page, long), await expanded(page, next)], [false, true])
@@ -391,7 +410,7 @@ export async function checkUpdateMidway(page: Page, id: string, next: string, re
   assert.ok(before > closed + 5)
   assert.ok(Math.abs((await height(page, id)) - before) < 1, `an update midway: ${await height(page, id)} after ${before}`)
   await release(page)
-  await rowPart(page, id, '.dash-counts').getByText(arrived).waitFor()
+  await rowPart(page, id, '.dash-row-when').getByText(arrived).waitFor()
   await rowsStill(page)
   assert.equal(await expanded(page, id), true)
   assert.ok((await height(page, id)) > closed + 100)

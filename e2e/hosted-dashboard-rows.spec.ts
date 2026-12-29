@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { checkDelete } from '../test/deletePlanChecks.ts'
-import { checkRowClicks, checkRowMotion, checkUpdateMidway, chevron, expanded, rowPart, rowsStill, type RowPlans } from '../test/planRowChecks.ts'
+import { chain, checkRowClicks, checkRowMotion, checkUpdateMidway, chevron, diagramsReady, expanded, rowPart, rowsStill, type RowPlans } from '../test/planRowChecks.ts'
 import {
   checkDrag,
   checkDragScroll,
@@ -50,6 +50,7 @@ function row(id: string, title: string, ago: number, extra: Record<string, unkno
     durationMs: ago + DAY,
     phaseTotal: 0,
     phaseDone: 0,
+    steps: chain(Number(extra.phaseTotal ?? 0), Number(extra.phaseDone ?? 0)),
     ...extra,
   }
 }
@@ -88,9 +89,7 @@ async function open(page: Page, size: { name: string; width: number; height: num
   await signUp(page)
   await page.route(/\/api\/account\/changes/, (route) => {
     reads += 1
-    // The page itself decides what belongs to Today, so a finished plan ends now.
-    const plans = rows.map((entry) => (entry.endedAt ? { ...entry, endedAt: Date.now() } : entry))
-    return route.fulfill({ json: { account: 'olive', seq: reads, full: true, agents: [], plans, removed: [], created: projects.created, measuring: 0 } })
+    return route.fulfill({ json: { account: 'olive', seq: reads, full: true, agents: [], plans: rows, removed: [], created: projects.created, measuring: 0 } })
   })
   await page.route(/\/api\/account\/projects(\/plans)?$/, (route) => {
     return route.fulfill(projects.answer(route.request().method(), new URL(route.request().url()).pathname, route.request().postDataJSON()))
@@ -99,6 +98,7 @@ async function open(page: Page, size: { name: string; width: number; height: num
   await chevron(page, ready).waitFor()
   // The page answers clicks once React has it, and its first rows have risen in.
   await expect(page.locator('.dash-list')).toHaveAttribute('data-shift', 'quiet')
+  await diagramsReady(page)
   return { page, server: projects, rows, reads: () => reads }
 }
 
@@ -115,7 +115,7 @@ for (const size of SIZES) {
   test(`${size.name}: the title opens the plan, and a click anywhere else expands or collapses the row`, async ({ page }) => {
     test.setTimeout(90_000)
     await open(page, size)
-    await checkRowClicks(page, rowPlans(), size.name === 'phone')
+    await checkRowClicks(page, rowPlans())
   })
 
   test(`${size.name}: a row grows and shrinks smoothly, and the rows below move with it`, async ({ page }) => {
@@ -131,12 +131,12 @@ for (const size of SIZES) {
       'podcast',
       async () => {
         const bike = rows.find((entry) => entry.id === 'bike')!
-        Object.assign(bike, { phaseDone: 4, agentConnected: true, heartbeatAt: Date.now() })
+        Object.assign(bike, { phaseDone: 4, steps: chain(7, 4), agentConnected: true, heartbeatAt: Date.now() })
         const before = reads()
         await page.getByRole('button', { name: 'Refresh' }).dispatchEvent('click')
         await expect.poll(reads).toBeGreaterThan(before)
       },
-      '4 of 7 phases',
+      '4 of 7',
     )
   })
 
@@ -291,11 +291,18 @@ test('a new day begins on an open dashboard by itself, when no plan changed', as
   })
   await page.goto(`${server.url}/dashboard`)
   await chevron(page, 'podcast').waitFor()
-  await page.clock.fastForward(9 * HOUR)
-  await expect(page.locator('#dash-plan-podcast')).toHaveCount(0)
-  expect(asked.at(-1)).toContain('after=1')
-  // The plan is still in the copy. Only its day is over.
   await page.getByRole('button', { name: 'Activity numbers' }).click()
-  await page.getByRole('button', { name: 'This month' }).click()
+  const numbers = page.locator('#dash-activity .dash-facts')
+  await expect(numbers).toContainText('Plans used1')
+  await page.clock.fastForward(9 * HOUR)
+  await expect(numbers).toContainText('Plans used0')
+  expect(asked.at(-1)).toContain('after=1')
+  // The plan stays in the list. Only its day is over.
   await expect(page.locator('#dash-plan-podcast')).toHaveCount(1)
+  await page.getByRole('button', { name: 'This month' }).click()
+  await expect(numbers).toContainText('Plans used1')
+  // One step can be 24 days at most.
+  await page.clock.fastForward(15 * DAY)
+  await page.clock.fastForward(15 * DAY)
+  await expect(page.locator('#dash-plan-podcast')).toHaveCount(0)
 })

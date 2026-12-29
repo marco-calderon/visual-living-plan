@@ -9,7 +9,6 @@ import {
   changesPath,
   dashboardOf,
   FULL_READ_MS,
-  progressOf,
   withoutPlan,
   withPlansMoved,
   withProjectCreated,
@@ -195,17 +194,19 @@ const plan = (id: string, ago: number, extra: Partial<ProgressPlan> = {}) =>
   ({ id, title: id, status: 'running', startedAt: now - ago, heartbeatAt: now - ago, lastActiveAt: now - ago, endedAt: null, durationMs: 0, directory: id, steps: null, project: null, ...extra }) as ProgressPlan
 const copyOf = (plans: ProgressPlan[], extra: Partial<PlanCopy> = {}): PlanCopy => ({ account: 'owner', seq: 4, plans, created: [], measuring: 0, fullAt: now, ...extra })
 
-test('the device builds every period and the Progress page from one copy', () => {
+test('the list has open plans and those finished in 30 days, and the period changes only the numbers', () => {
   const copy = copyOf([
     plan('today', 60_000),
     plan('week', 2 * DAY),
     plan('finished', 5 * DAY, { status: 'executed', endedAt: now - 60_000, durationMs: 7 }),
     plan('long-ago', 50 * DAY, { status: 'executed', endedAt: now - 40 * DAY }),
   ])
-  const rows = (period: 'day' | 'week' | 'month') => dashboardOf(copy, period, now).plans.filter((row) => !row.earlier).map((row) => row.id)
-  assert.deepEqual([rows('day'), rows('week')], [['today', 'finished'], ['today', 'week', 'finished']])
+  for (const [period, used] of [['day', 2], ['week', 3]] as const) {
+    const view = dashboardOf(copy, period, now)
+    assert.deepEqual(view.plans.map((row) => row.id), ['today', 'week', 'finished'], period)
+    assert.equal(view.summary.plans, used, period)
+  }
   assert.equal(dashboardOf(copy, 'day', now + 5000).plans.find((row) => row.id === 'today')?.durationMs, 65_000)
-  assert.deepEqual(progressOf(copy, now).plans.map((row) => row.id), ['today', 'week', 'finished'])
 })
 
 test('a copy is read in full while plans are measured, and once a day', () => {
@@ -223,5 +224,11 @@ test('a change shows at once', () => {
   assert.deepEqual(projects(withProjectRenamed(copy, 'Garden', 'Maps')), [['Maps', null], ['Maps']])
   assert.deepEqual(projects(withProjectRenamed(copy, 'Garden', null)), [[null, null], ['Maps']])
   assert.deepEqual(withProjectCreated(copy, 'New').created, ['Garden', 'Maps', 'New'])
+  // The local service sends its own list, which is old after a change.
+  const local = { ...copy, projects: [{ name: 'Garden', plans: 1, lastUsedAt: 1, created: true }] }
+  const names = (next: PlanCopy) => dashboardOf(next, 'day', now).projects.map((project) => project.name).sort()
+  assert.deepEqual(names(local), ['Garden'])
+  assert.deepEqual(names(withProjectCreated(local, 'New')), ['Garden', 'Maps', 'New'])
+  assert.deepEqual(names(withProjectRenamed(local, 'Maps', 'Trails')), ['Garden', 'Trails'])
   assert.deepEqual(withoutPlan(copy, 'a').plans.map((row) => row.id), ['b'])
 })

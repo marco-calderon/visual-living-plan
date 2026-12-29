@@ -1,6 +1,6 @@
 # ADR 0052: A Progress page shows the steps of every plan by project
 
-- Status: Accepted
+- Status: Accepted. The page is the dashboard since [ADR 0055](0055-one-dashboard.md)
 - Date: 2026-12-28
 
 ## Context

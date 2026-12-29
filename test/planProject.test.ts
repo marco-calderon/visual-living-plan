@@ -10,7 +10,6 @@ import { readGitSnapshot, repositoryName } from '../src/gitStatus.ts'
 import { parsePlan } from '../src/parse.ts'
 import { projectHint, projectsNote } from '../src/mcp/projectTools.ts'
 import { projectInSource } from '../src/planMdx/frontmatter.ts'
-import { withMovedPlans, withNewProject, withRenamedProject } from '../src/projectEdits.ts'
 import {
   createdRecord,
   listProjects,
@@ -117,25 +116,6 @@ test('a request to create a project or to move plans is checked', () => {
   const many = Array.from({ length: PLANS_MOVED_LIMIT + 1 }, (_, index) => String(index))
   for (const body of [null, { plans: ['a'] }, { plans: ['a'], project: 7 }, { plans: [], project: null }, { plans: 'a', project: null }, { plans: many, project: null }])
     assert.ok('error' in plansMove(body), JSON.stringify(body)?.slice(0, 60))
-})
-
-test('a dashboard shows a move, a rename, and a new project before the next read', () => {
-  const entry = (name: string, plans: number, made = false) => ({ name, plans, lastUsedAt: plans ? 1 : null, created: made })
-  const body = {
-    plans: [{ id: 'a', project: 'Trail guide' }, { id: 'b', project: 'trail guide' }, { id: 'c', project: null }, { id: 'd', project: 'Quilts' }],
-    projects: [entry('Quilts', 1, true), entry('Trail guide', 3)],
-  }
-  const shown = (next: typeof body) => [next.plans.map((plan) => plan.project), next.projects.map((project) => [project.name, project.plans])]
-  assert.deepEqual(shown(withMovedPlans(body, ['a', 'c', 'gone'], 'Radio')), [['Radio', 'trail guide', 'Radio', 'Quilts'], [['Quilts', 1], ['Trail guide', 2], ['Radio', 2]]])
-  // A created project stays when its last plan leaves.
-  assert.deepEqual(shown(withMovedPlans(body, ['d'], null)), [['Trail guide', 'trail guide', null, null], [['Quilts', 0], ['Trail guide', 3]]])
-  assert.deepEqual(shown(withRenamedProject(body, 'TRAIL guide', 'Hikes')), [['Hikes', 'Hikes', null, 'Quilts'], [['Quilts', 1], ['Hikes', 3]]])
-  assert.deepEqual(shown(withRenamedProject(body, 'Trail guide', 'Quilts')), [['Quilts', 'Quilts', null, 'Quilts'], [['Quilts', 4]]])
-  assert.deepEqual(shown(withRenamedProject(body, 'Quilts', null)), [['Trail guide', 'trail guide', null, null], [['Trail guide', 3]]])
-  assert.deepEqual(shown(withNewProject(body, 'Radio'))[1], [['Quilts', 1], ['Trail guide', 3], ['Radio', 0]])
-  // The body itself is left alone, and an answer from before 2.53 has no projects.
-  assert.equal(body.projects[1]!.plans, 3)
-  assert.deepEqual(withMovedPlans({ plans: [{ id: 'a', project: null }] }, ['a'], 'Radio').plans, [{ id: 'a', project: 'Radio' }])
 })
 
 test('a rename covers later names from agents, follows a second rename, and ends when the name is used again', () => {

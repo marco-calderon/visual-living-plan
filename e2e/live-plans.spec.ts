@@ -103,7 +103,7 @@ test('open pages show each change of a plan by themselves, and read nothing whil
   await signUp(context, 'Olive')
   const first = await publish(context, 'Herb garden')
   const dashboard = await open(context, '/dashboard')
-  const progress = await open(context, '/progress')
+  const progress = await open(context, '/dashboard')
   for (const { page } of [dashboard, progress]) await expect(page.getByRole('link', { name: 'Herb garden' })).toBeVisible()
 
   // Another agent publishes a plan.
@@ -111,7 +111,7 @@ test('open pages show each change of a plan by themselves, and read nothing whil
   for (const { page } of [dashboard, progress]) await expect(page.getByRole('link', { name: 'Orchard paths' })).toBeVisible()
 
   // A step finishes, with the plan's own bearer, as an agent does it.
-  const steps = progress.page.locator('.progress-general')
+  const steps = progress.page.locator('.dash-list')
   const before = await steps.innerText()
   const updated = await context.request.put(`${server.url}/plans/${first.id}/source`, {
     headers: { authorization: `Bearer ${first.token}` },

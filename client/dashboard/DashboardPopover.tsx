@@ -1,5 +1,5 @@
 import { useRef, type ReactNode } from "react";
-import { placePopover } from "../dashboardRows.ts";
+import { placePopover } from "../../src/dashboardRows.ts";
 
 /** An icon button and the native popover it opens. The browser closes it and returns focus. */
 export function DashboardPopover({

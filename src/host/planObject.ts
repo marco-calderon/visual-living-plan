@@ -139,7 +139,7 @@ export class PlanObject extends DurableObject {
     }
   }
 
-  /** Open dashboards and Progress pages of the owner read the plan's row again. */
+  /** Open dashboards of the owner read the plan's row again. */
   private async announce(): Promise<void> {
     const id = planIdOf(this.sql())
     if (id) await announcePlan(this.env as unknown as LiveEnv, id)

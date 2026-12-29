@@ -113,7 +113,7 @@ async function hostedApp() {
   return { addPlan, get, read, metaOf, measured }
 }
 
-test('the hosted Progress page lists the account open plans and those finished lately', async () => {
+test('the hosted answer with steps lists the account open plans and those finished lately', async () => {
   const { addPlan, get, read } = await hostedApp()
   addPlan('open', { meta: { project: 'Garden' } })
   addPlan('lately', { endedAt: Date.now() - 86_400_000 })
@@ -157,12 +157,14 @@ test('the local service answers the same page, also for a plan that is closed', 
   const planPath = join(home, 'rollout.plan.md')
   await copyFile(examplePath, planPath)
   const registry = await startRegistryServer({ home, port: 0, token: 'test-token-value' })
-  const read = async () => (await (await fetch(new URL('/api/progress', registry.url))).json()) as ProgressPayload
+  const read = async () => (await (await fetch(new URL('/api/progress', registry.url))).json()) as PlanCopy
   try {
-    const page = await fetch(new URL('/progress', registry.url))
-    assert.equal(page.status, 200)
-    assert.match(await page.text(), /id="progress-root"/)
-    assert.deepEqual(await read(), { plans: [], measuring: 0 })
+    const old = await fetch(new URL('/progress', registry.url), { redirect: 'manual' })
+    assert.equal(old.status, 302)
+    assert.equal(new URL(old.headers.get('location')!, registry.url).pathname, '/dashboard')
+    const empty = await read()
+    assert.deepEqual([empty.plans, empty.measuring, empty.projects, empty.created], [[], 0, [], []])
+    assert.deepEqual([empty.summaries?.day.plans, empty.summaries?.week.label], [0, 'This week'])
 
     const hosted = await registerHostedPlan(registry.url, registry.token, { planPath, mode: 'watch' })
     await fetch(new URL('api/interactions/fail-mode', hosted.url), {
@@ -172,6 +174,7 @@ test('the local service answers the same page, also for a plan that is closed', 
     })
     const open = await read()
     assert.equal(open.plans.length, 1)
+    assert.deepEqual([open.summaries?.day.running, open.summaries?.month.started], [1, 1])
     assert.deepEqual(open.plans[0]?.steps?.nodes.filter((step) => step.asks).map((step) => step.id), QUESTIONS.slice(1))
 
     await closeHostedPlan(registry.url, registry.token, hosted.id)

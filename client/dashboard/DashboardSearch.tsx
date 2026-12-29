@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ListFilter, Search } from "lucide-react";
-import { Button } from "../../client/ui/button.tsx";
+import { flushSync } from "react-dom";
+import { ListFilter, Search, X } from "lucide-react";
+import { Button } from "../ui/button.tsx";
 import {
   dashboardSearchCss,
   highlightParts,
@@ -12,9 +13,9 @@ import {
   searchSummary,
   throttle,
   versionLabel,
-} from "../dashboardSearchView.ts";
+} from "../../src/dashboardSearchView.ts";
 import { DashboardPopover } from "./DashboardPopover.tsx";
-import type { DashboardSearchPlan, DashboardSearchResponse } from "../planSearch.ts";
+import type { DashboardSearchPlan, DashboardSearchResponse } from "../../src/planSearch.ts";
 
 type SearchState =
   | { kind: "idle" }
@@ -31,22 +32,26 @@ type TypedSearch = ReturnType<typeof throttle<[string, SearchOptions]>>;
  * runs the search; this field only sends the text. It searches while someone types, at most
  * once per SEARCH_THROTTLE_MS, and Enter searches at once. Live text only unless "Include saved
  * versions" is checked. While a search is shown, `onActiveChange(true)` lets the page hide its
- * plan list. The tabs share the bar with the field, and the status choices share its options.
+ * plan list. The tabs and the views share the bar with the field, and the choices for the list share
+ * its options. On a phone the field is behind a button.
  */
 export function DashboardSearch({
+  api,
   offline: offlineNow,
   onActiveChange,
   tabs,
-  statusOptions,
-  statusChosen,
+  views,
+  viewOptions,
 }: {
+  /** The search is under this path. */
+  api: string;
   offline: boolean;
   onActiveChange: (active: boolean) => void;
   tabs: ReactNode;
+  /** General or Detailed. */
+  views: ReactNode;
   /** The first group in the options popover. */
-  statusOptions: ReactNode;
-  /** A status only the popover shows is chosen, so its button is marked. */
-  statusChosen: boolean;
+  viewOptions: ReactNode;
 }) {
   const [query, setQuery] = useState("");
   const [versions, setVersions] = useState(false);
@@ -55,6 +60,9 @@ export function DashboardSearch({
   const token = useRef(0);
   const inFlight = useRef<AbortController | null>(null);
   const field = useRef<HTMLInputElement>(null);
+  /** A phone shows the field only after a press. A wider window always does. */
+  const opener = useRef<HTMLButtonElement>(null);
+  const [opened, setOpened] = useState(false);
   // The server cannot know the connection. Render online until the browser has mounted, so hydration matches.
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -80,7 +88,7 @@ export function DashboardSearch({
       previous: current.kind === "done" ? current.result : current.kind === "loading" ? current.previous : null,
     }));
     try {
-      const response = await fetch(`/api/account/search?${params}`, {
+      const response = await fetch(`${api}/search?${params}`, {
         credentials: "include",
         cache: "no-store",
         signal: controller.signal,
@@ -146,6 +154,21 @@ export function DashboardSearch({
     typed.current?.(value, { versions, any });
   }
 
+  function openField() {
+    if (opened) return leaveField();
+    // iOS opens the keyboard only when the focus moves inside the press itself.
+    flushSync(() => setOpened(true));
+    field.current?.focus();
+  }
+
+  function leaveField() {
+    clear(false);
+    if (!opened) return;
+    setOpened(false);
+    // The button is there only on a phone, where the field is gone now.
+    opener.current?.focus({ preventScroll: true });
+  }
+
   // A changed option reruns a search that is already shown.
   function toggle(next: SearchOptions) {
     setVersions(next.versions);
@@ -164,69 +187,81 @@ export function DashboardSearch({
       <style dangerouslySetInnerHTML={{ __html: dashboardSearchCss() }} />
       <div className="dash-bar">
         {tabs}
-      <form className="dash-search" role="search" aria-label="Search plans" onSubmit={submit}>
-        <span className="dash-search-box" data-busy={busy ? "" : undefined}>
-          <span className="dash-search-icon" aria-hidden="true">
-            <Search className="dash-search-glass" />
-            <span className="dash-spinner" />
+        <form className="dash-search" data-open={opened || shown ? "" : undefined} role="search" aria-label="Search plans" onSubmit={submit}>
+          <span className="dash-search-box" data-busy={busy ? "" : undefined}>
+            <span className="dash-search-icon" aria-hidden="true">
+              <Search className="dash-search-glass" />
+              <span className="dash-spinner" />
+            </span>
+            <input
+              ref={field}
+              className="dash-search-field"
+              type="search"
+              maxLength={200}
+              placeholder={offline ? "Search needs a connection" : "Search plans"}
+              aria-label="Search plans"
+              autoComplete="off"
+              disabled={offline}
+              value={query}
+              onChange={(event) => change(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && (shown || query || opened)) {
+                  event.stopPropagation();
+                  leaveField();
+                }
+              }}
+            />
           </span>
-          <input
-            ref={field}
-            className="dash-search-field"
-            type="search"
-            maxLength={200}
-            placeholder={offline ? "Search needs a connection" : "Search plans"}
-            aria-label="Search plans"
-            autoComplete="off"
-            disabled={offline}
-            value={query}
-            onChange={(event) => change(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape" && (shown || query)) {
-                event.stopPropagation();
-                clear(false);
-              }
-            }}
-          />
-        </span>
-        {shown ? (
-          <span className="dash-search-actions">
-            <Button type="button" variant="ghost" onClick={() => clear(true)}>
-              Clear
-            </Button>
-          </span>
-        ) : null}
-        <DashboardPopover
-          id="dash-options"
-          label="Filter and search options"
-          icon={<ListFilter />}
-          className="dash-pop-options"
-          marked={statusChosen || versions || any}
-        >
-          {statusOptions}
-          <fieldset>
-            <legend>Search</legend>
-            <label className="dash-option">
-              <input
-                type="checkbox"
-                checked={versions}
-                disabled={offline}
-                onChange={(event) => toggle({ versions: event.target.checked, any })}
-              />
-              Include saved versions
-            </label>
-            <label className="dash-option">
-              <input
-                type="checkbox"
-                checked={any}
-                disabled={offline}
-                onChange={(event) => toggle({ versions, any: event.target.checked })}
-              />
-              Match any term
-            </label>
-          </fieldset>
-        </DashboardPopover>
-      </form>
+          {shown ? (
+            <span className="dash-search-actions">
+              <Button type="button" variant="ghost" onClick={() => clear(true)}>
+                Clear
+              </Button>
+            </span>
+          ) : null}
+          <button
+            ref={opener}
+            type="button"
+            className="dash-icon-btn dash-search-open"
+            aria-label={opened ? "Close search" : "Search plans"}
+            title={opened ? "Close search" : "Search plans"}
+            aria-expanded={opened}
+            onClick={openField}
+          >
+            {opened ? <X aria-hidden="true" /> : <Search aria-hidden="true" />}
+          </button>
+          <DashboardPopover
+            id="dash-options"
+            label="View and search options"
+            icon={<ListFilter />}
+            className="dash-pop-options"
+            marked={versions || any}
+          >
+            {viewOptions}
+            <fieldset>
+              <legend>Search</legend>
+              <label className="dash-option">
+                <input
+                  type="checkbox"
+                  checked={versions}
+                  disabled={offline}
+                  onChange={(event) => toggle({ versions: event.target.checked, any })}
+                />
+                Include saved versions
+              </label>
+              <label className="dash-option">
+                <input
+                  type="checkbox"
+                  checked={any}
+                  disabled={offline}
+                  onChange={(event) => toggle({ versions, any: event.target.checked })}
+                />
+                Match any term
+              </label>
+            </fieldset>
+          </DashboardPopover>
+        </form>
+        {views}
       </div>
       {offline ? (
         <p className="dash-search-note">Search reads the plans on this host, so it needs a connection.</p>

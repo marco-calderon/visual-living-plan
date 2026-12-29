@@ -51,7 +51,7 @@ export type PlanReview = { mode: PlanMode; outcome: ReviewOutcome | null }
  * Save progress into `plans.meta` beside the other keys, the same fields the local store keeps.
  * `usedAt` is set when a write to the plan caused this, so the dashboard counts the plan as used then.
  * `project` is what a newly published version says; undefined leaves the saved one.
- * `steps` are what the Progress page draws; undefined leaves the saved ones.
+ * `steps` are what the dashboard draws; undefined leaves the saved ones.
  * `review` is the plan's mode and its last verdict now; undefined leaves the saved ones.
  */
 export async function saveHostedProgress(
@@ -211,12 +211,12 @@ export function hostedSteps(meta: string | null | undefined): PlanSteps | null {
   }
 }
 
-/** The rows the Progress page shows: open plans, and plans that finished lately. */
+/** The rows of /api/account/progress: open plans, and plans that finished lately. */
 export function progressRows(rows: HostedPlanRow[], now = Date.now()): HostedPlanRow[] {
   return rows.filter((row) => !hostedDeleted(row.meta) && (row.ended_at == null || row.ended_at >= now - FINISHED_PLANS_MS))
 }
 
-/** The Progress page's payload: the dashboard's rows, each with its steps. */
+/** The answer of /api/account/progress: the dashboard's rows, each with its steps. */
 export function hostedProgressPage(rows: HostedPlanRow[], origin: string, now = Date.now()): ProgressPayload {
   return { plans: plansWithSteps(rows, origin, now), measuring: stepsDue(rows, now).length }
 }
@@ -227,7 +227,7 @@ export function plansWithSteps(rows: HostedPlanRow[], origin: string, now = Date
   return hostedPlans(rows, origin, now).map((plan) => ({ ...plan, steps: steps.get(plan.id) ?? null }))
 }
 
-/** The Progress page's plans whose steps were never saved, and may be measured now. */
+/** The plans whose steps were never saved, and may be measured now. */
 export function stepsDue(rows: HostedPlanRow[], now = Date.now()): HostedPlanRow[] {
   return progressRows(rows, now).filter((row) => !hostedSteps(row.meta) && backfillDue(row.meta, 'stepsBackfillFailedAt', now))
 }

@@ -163,3 +163,28 @@ The hosted dashboard and Progress page show each change of a plan by themselves,
 ### Notes
 
 The *Refresh* button stays. Plans on this computer are not changed. Self-hosted: `wrangler deploy` creates the new Durable Object class by itself.
+
+## 2.58.0
+
+**PR:** [#248](https://github.com/marco-calderon/visual-living-plan/pull/248)
+
+**Bump:** minor
+
+### Summary
+
+The dashboard and the Progress page are one page now, on the hosted app and on your computer.
+
+### New features
+
+- The dashboard has two views. *General* shows each plan's steps as a line of icons, by project. *Detailed* shows all the diagrams on one canvas.
+- Open a row to see the plan's diagram, with its details and actions under it: *Open plan*, *Versions*, *Move to project*, and *Delete*.
+
+### Improvements
+
+- Finished plans stay in the list for 30 days. *Today*, *Week*, and *Month* change only the activity numbers.
+- On a phone the search field opens from a button, so more plans fit on the screen.
+- Search, projects, drag and drop, and *Select plans* work as before.
+
+### Notes
+
+The choices *Active*, *Idle*, *Executed*, and *Interrupted* are gone from the options menu. The tabs stay. The old address `/progress` opens the dashboard. Local plans need the service to run this version.

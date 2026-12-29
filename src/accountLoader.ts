@@ -10,10 +10,10 @@ function isAccountPayload(value: unknown): value is AccountPayload {
 }
 
 /**
- * The signed-in account, for a page that lists its plans. Signed out goes to the login page and back
- * to `page`. Without a network, the copy this device saved.
+ * The signed-in account, for the dashboard. Signed out goes to the login page and back. Without a
+ * network, the copy this device saved.
  */
-export async function loadPageAccount(page: "/dashboard" | "/progress"): Promise<AccountPayload> {
+export async function loadPageAccount(): Promise<AccountPayload> {
   const browser = typeof window !== "undefined";
   const online = browser ? navigator.onLine : true;
   try {
@@ -22,7 +22,7 @@ export async function loadPageAccount(page: "/dashboard" | "/progress"): Promise
       !result.ok ||
       dashboardAccountDecision({ ok: result.ok, networkFailure: false, hasStored: false }) === "login"
     ) {
-      throw redirect({ to: "/login", search: { next: page } });
+      throw redirect({ to: "/login", search: { next: "/dashboard" } });
     }
     if (browser) {
       const engine = await startOfflineEngine();
