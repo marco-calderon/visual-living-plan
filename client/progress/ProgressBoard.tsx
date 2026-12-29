@@ -3,6 +3,7 @@ import { Maximize, Minus, Plus } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent } from 'react'
 import type { PlanGroup } from '../../src/dashboardFormat.ts'
 import type { ProgressPlan } from '../../src/planSteps.ts'
+import { glideAfterSwipe } from '../execution-canvas/adapters/reactFlow/touchGlide.ts'
 import { holdView, layoutBoard, leastZoom, MOST_ZOOM, PLAN_HEAD, viewOf, widestBoard, zoomBy, type Board, type BoardFrame, type BoardPlan, type Size, type View } from './boardLayout.ts'
 import { diagramElements, linkEdgeTypes, openStep, READ_ONLY_FLOW, stepNodeTypes } from './flowParts.tsx'
 import { PlanName, PlanQuestions, PlanRing } from './PlanName.tsx'
@@ -114,8 +115,30 @@ function Stage({ groups, stage }: { groups: PlanGroup<ProgressPlan>[]; stage: Si
   const moving = useRef(0)
   useEffect(() => () => cancelAnimationFrame(moving.current), [])
 
+  const host = useRef<HTMLDivElement>(null)
+  const gliding = useRef<ReturnType<typeof glideAfterSwipe> | null>(null)
+  const held = useRef({ view, board, stage })
+  useLayoutEffect(() => {
+    held.current = { view, board, stage }
+  }, [view, board, stage])
+  useEffect(() => {
+    if (!host.current) return
+    const glide = glideAfterSwipe(host.current, {
+      read: () => held.current.view,
+      move(to) {
+        const { view, board, stage } = held.current
+        const next = holdView({ ...to, zoom: view.zoom }, board, stage)
+        setChosen(next)
+        return next
+      },
+    })
+    gliding.current = glide
+    return () => glide.remove()
+  }, [])
+
   /** React Flow's own animation stops as soon as the held view is written back, so the canvas moves itself. */
   function show(next: View) {
+    gliding.current?.stop()
     cancelAnimationFrame(moving.current)
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return setChosen(next)
     const from = view
@@ -151,7 +174,7 @@ function Stage({ groups, stage }: { groups: PlanGroup<ProgressPlan>[]; stage: Si
           </button>
         ))}
       </nav>
-      <div className="progress-flow progress-canvas" data-far={view.zoom < FAR_ZOOM ? '' : undefined} onFocus={showFocused}>
+      <div className="progress-flow progress-canvas" data-far={view.zoom < FAR_ZOOM ? '' : undefined} onFocus={showFocused} ref={host}>
         <ReactFlow
           {...READ_ONLY_FLOW}
           id="progress-board"

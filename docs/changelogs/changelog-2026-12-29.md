@@ -39,3 +39,21 @@ You can filter the dashboard by day, week, and month, in General and in Detailed
 ### Notes
 
 A plan is in a period when you or an agent last used it then. A plan that waits for your answer is hidden too when it was last used earlier: choose All to see it. Search finds plans of every period. Local plans need the service to run this version.
+
+## 2.62.1
+
+**PR:** [#258](https://github.com/marco-calderon/visual-living-plan/pull/258)
+
+**Bump:** patch
+
+### Summary
+
+On a phone, the Detailed view and the Workflow tab scroll on after a swipe.
+
+### Bugs fixed
+
+- A swipe on the Detailed view of the dashboard, or on the diagram in the Workflow tab, stopped at once when the finger lifted. Now the diagram moves on and slows down, as the rest of the page does. Touch it to stop it.
+
+### Notes
+
+Local plans need the service to run this version.
