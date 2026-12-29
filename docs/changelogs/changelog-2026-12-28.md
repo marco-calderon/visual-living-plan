@@ -123,7 +123,7 @@ The hosted app reads much less from its database on each request.
 
 ## 2.56.0
 
-**PR:** PRLINK
+**PR:** [#246](https://github.com/marco-calderon/visual-living-plan/pull/246)
 
 **Bump:** minor
 
