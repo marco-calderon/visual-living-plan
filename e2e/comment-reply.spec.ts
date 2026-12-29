@@ -22,7 +22,7 @@ test('the first reply marks the button when it arrives together with its message
 
   // A reply that is there when the page loads is not new.
   await page.reload()
-  await expect(page.locator('.plan-agent-toggle')).toHaveText('Messages 1')
+  await expect(page.locator('.plan-agent-toggle')).toHaveAccessibleName(/, 1 in total/)
 })
 
 test('an agent reply shows on the part thread and on the message tray', async ({ page }) => {
