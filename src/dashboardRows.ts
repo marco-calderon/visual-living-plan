@@ -272,6 +272,12 @@ export function dashboardRowsCss(): string {
     }
     .dash-tab span { margin-left: 2px; font-weight: 500; opacity: 0.8; font-variant-numeric: tabular-nums; }
     .dash-tab[aria-pressed="true"] { background: var(--primary); color: var(--on-primary); }
+    /* The status filters: an icon and its count. The name is in the tooltip. */
+    .dash-tabs .dash-tab { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 56px; }
+    .dash-tabs .dash-tab span { margin: 0; }
+    .dash-tabs .dash-tab svg { width: 20px; height: 20px; }
+    .dash-tabs .dash-tab:is([data-filter="waiting"], [data-filter="active"]):not([aria-pressed="true"]) svg { color: var(--dash-on); }
+    .dash-tabs .dash-tab[data-filter="finished"]:not([aria-pressed="true"]) svg { color: var(--dash-done); }
     .dash-tab:focus-visible,
     .dash-icon-btn:focus-visible,
     .dash-delete:focus-visible,
@@ -610,7 +616,9 @@ ${dashboardDragCss()}
     /* On a phone the field is behind a button, on a line of its own, and a plan's steps are under its name. */
     @media (max-width: 720px) {
       main.dashboard { padding: var(--space-md) var(--space-md) 40px; }
-      .titlebar .chrome-tools { gap: var(--space-xxs); }
+      /* One line also on the narrowest phone: Detailed counts on the height of the title bar. */
+      .titlebar .chrome-tools { flex-wrap: nowrap; gap: var(--space-xxs); }
+      .titlebar .brand { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .dash-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px 0; margin-bottom: var(--space-xs); }
       .dash-bar .dash-search { display: contents; }
       .dash-bar .progress-views { order: -1; }
