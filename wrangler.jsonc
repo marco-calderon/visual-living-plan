@@ -19,9 +19,15 @@
     }
   ],
   "durable_objects": {
-    "bindings": [{ "name": "PLANS", "class_name": "PlanObject" }]
+    "bindings": [
+      { "name": "PLANS", "class_name": "PlanObject" },
+      { "name": "ACCOUNTS", "class_name": "AccountObject" }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PlanObject"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["PlanObject"] },
+    { "tag": "v2", "new_sqlite_classes": ["AccountObject"] }
+  ],
   "observability": {
     "enabled": true,
     // Groups 5xx responses, uncaught exceptions, and error-level logs into issues.
@@ -35,11 +41,14 @@
   // Preview deployments for pull requests (`wrangler preview` in Workers Builds).
   // They use the separate `living-plan-preview` D1 database and inherit the PUBLIC_URL secret.
   // `vars` and Durable Object bindings are not inherited, so both are set again here.
-  // Each Preview also gets its own empty PlanObject storage. Nothing a Preview writes
+  // Each Preview also gets its own empty PlanObject and AccountObject storage. Nothing a Preview writes
   // reaches production.
   "previews": {
     "durable_objects": {
-      "bindings": [{ "name": "PLANS", "class_name": "PlanObject" }]
+      "bindings": [
+        { "name": "PLANS", "class_name": "PlanObject" },
+        { "name": "ACCOUNTS", "class_name": "AccountObject" }
+      ]
     },
     "vars": {
       "TRUSTED_ORIGINS": "https://*-visual-living-plan.mcalderon-code.workers.dev,https://*.plan.logspace.qzz.io"

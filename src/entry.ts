@@ -1,5 +1,6 @@
 import handler from '@tanstack/react-start/server-entry'
 import { handleHostRequest, type HostEnv } from './host/app.ts'
+import { AccountObject } from './host/accountObject.ts'
 import { PlanObject } from './host/planObject.ts'
 import { faviconFromAsset } from './favicon.ts'
 import { pwaIconFromAsset, pwaIconName } from './pwaIcons.ts'
@@ -8,7 +9,7 @@ import shellWorkerSource from './shellWorker.js?raw'
 import { SHELL_WORKER_PATH, shellWorkerResponse } from './shellWorkerResponse.ts'
 import { WEB_MANIFEST_PATH, webManifestResponse } from './webManifest.ts'
 
-export { PlanObject }
+export { AccountObject, PlanObject }
 
 type StartEnv = HostEnv
 

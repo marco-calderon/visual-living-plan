@@ -20,6 +20,7 @@ import { refreshOnReturn } from '../../src/dashboardPoll.ts'
 import type { PlanStep, PlanSteps, ProgressPayload, ProgressPlan } from '../../src/planSteps.ts'
 import { StatusIcon, statusLabel } from '../execution-canvas/adapters/reactFlow/StatusIcon.tsx'
 import { Button } from '../ui/button.tsx'
+import { useMinute } from '../useMinute.ts'
 import { useWindowActive } from '../useWindowActive.ts'
 import { PlanName, PlanQuestions, PlanRing } from './PlanName.tsx'
 import { currentStep, nowText, stepAsks, stepColumns, stepsDone } from './stepLine.ts'
@@ -37,7 +38,10 @@ export type ProgressPageProps = {
   read: () => Promise<ProgressRead>
   /** This device's copy, shown before the network answers. */
   saved?: () => Promise<ProgressRead | null>
-  refreshMs: number
+  /** Reads again this often while the page is in use. Without it, `watch` says when. */
+  refreshMs?: number
+  /** Calls `read` when a plan changed, until the returned function is called. `read` answers false when it did not reach the host. */
+  watch?: (read: () => Promise<boolean>) => () => void
   /** The page's title bar around these controls. */
   bar: (controls: ReactNode) => ReactNode
 }
@@ -79,7 +83,7 @@ function emptyText(filter: DashboardFilter): string {
 }
 
 /** How far every plan is, by project: a line of steps for each plan, or all the diagrams on one canvas. */
-export function ProgressPage({ read, saved, refreshMs, bar }: ProgressPageProps) {
+export function ProgressPage({ read, saved, refreshMs, watch, bar }: ProgressPageProps) {
   const queryClient = useQueryClient()
   const [choice, setChoice] = useState<Choice>({ view: 'general', closed: [] })
   // The server cannot read this device's choice.
@@ -90,7 +94,7 @@ export function ProgressPage({ read, saved, refreshMs, bar }: ProgressPageProps)
 
   const dataUpdatedAt = useRef(0)
   const active = useWindowActive(() => {
-    if (navigator.onLine && refreshOnReturn(dataUpdatedAt.current, Date.now())) void queryClient.refetchQueries({ queryKey: QUERY_KEY })
+    if (refreshMs && navigator.onLine && refreshOnReturn(dataUpdatedAt.current, Date.now())) void queryClient.refetchQueries({ queryKey: QUERY_KEY })
   })
   /** Plans left to measure at the last read. The quick reads stop when the number does not go down. */
   const left = useRef(Number.POSITIVE_INFINITY)
@@ -105,13 +109,22 @@ export function ProgressPage({ read, saved, refreshMs, bar }: ProgressPageProps)
       left.current = result.body.measuring || Number.POSITIVE_INFINITY
       return result
     },
-    refetchInterval: () => (navigator.onLine && active ? (quick.current ? MEASURING_MS : refreshMs) : false),
-    // useWindowActive refreshes when someone comes back.
+    refetchInterval: () => (navigator.onLine && active ? (quick.current ? MEASURING_MS : (refreshMs ?? false)) : false),
+    // useWindowActive or `watch` refreshes when someone comes back.
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     networkMode: 'always',
   })
   dataUpdatedAt.current = progress.dataUpdatedAt
+  useEffect(
+    () =>
+      watch?.(async () => {
+        await queryClient.refetchQueries({ queryKey: QUERY_KEY }, { throwOnError: true })
+        return queryClient.getQueryData<ProgressRead>(QUERY_KEY)?.offline === false
+      }),
+    [queryClient, watch],
+  )
+  useMinute()
 
   useEffect(() => {
     let cancelled = false

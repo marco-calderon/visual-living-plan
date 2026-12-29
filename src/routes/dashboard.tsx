@@ -1,7 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { dashboardPollInterval, refreshOnReturn } from "../dashboardPoll";
 import { lastUsedAt, openQuestions, planActivity, type DashboardPeriod } from "../dashboard.ts";
 import {
   DASHBOARD_FILTERS,
@@ -38,7 +37,8 @@ import {
 import { agentSeenAgo } from "../agentPresence.ts";
 import { dashboardRowsCss, GROUP_ROWS_SHOWN, keepDismissOffRows, phaseBar, progressRing, rowClicks, ROWS_SHOWN, rowsStill } from "../dashboardRows.ts";
 import { Button } from "../../client/ui/button.tsx";
-import { useWindowActive } from "../../client/useWindowActive.ts";
+import { watchAccount } from "../../client/liveAccount.ts";
+import { useMinute } from "../../client/useMinute.ts";
 import { HostBar } from "../HostBar.tsx";
 import { loadPageAccount } from "../accountLoader.ts";
 import { PlanRowActions } from "./PlanRowActions.tsx";
@@ -130,21 +130,12 @@ function DashboardPage() {
   const [online, setOnline] = useState(true);
   const queryClient = useQueryClient();
 
-  // Refreshes once a minute, and only while this window has focus, was used in the last few
-  // minutes and is online: each refresh reads D1, which bills every row. Coming back refreshes once
-  // when the rows are a minute old. Nothing reads in the background. A failed refresh keeps the last rows.
-  const dataUpdatedAt = useRef(0);
-  const active = useWindowActive(() => {
-    if (navigator.onLine && refreshOnReturn(dataUpdatedAt.current, Date.now())) {
-      void queryClient.refetchQueries({ queryKey: PLANS });
-    }
-  });
+  // Reads when the host says a plan changed (watchAccount below). Nothing reads on a timer. A failed
+  // read keeps the last rows.
   const dashboard = useQuery({
     queryKey: PLANS,
     queryFn: async () => syncPlans(await startOfflineEngine()),
-    refetchInterval: () => dashboardPollInterval({ online: navigator.onLine, active }),
-    // The activity listener below refreshes when someone comes back. A tab switch or a reconnect
-    // in an unattended window reads nothing.
+    // watchAccount reads when someone comes back or the network does.
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     // The query reads this device's copy itself when the network is down.
@@ -167,7 +158,15 @@ function DashboardPage() {
     };
   }, [queryClient]);
 
-  dataUpdatedAt.current = dashboard.dataUpdatedAt;
+  useEffect(
+    () =>
+      watchAccount(async () => {
+        await queryClient.refetchQueries({ queryKey: PLANS }, { throwOnError: true });
+        return queryClient.getQueryData<PlansRead>(PLANS)?.offline === false;
+      }),
+    [queryClient],
+  );
+  const minute = useMinute();
 
   useEffect(() => {
     function onOnline() {
@@ -205,7 +204,8 @@ function DashboardPage() {
 
   // New rows wait until then (see rowsStill).
   const copy = dashboard.data?.copy;
-  const latest = useMemo(() => (copy ? dashboardOf(copy, period) : null), [copy, period]);
+  // Each minute moves the open plans' time on, and the periods when a new day starts.
+  const latest = useMemo(() => (copy ? dashboardOf(copy, period) : null), [copy, period, minute]);
   const still = useRef(latest);
   if (!moving) still.current = latest;
   const payload = moving ? still.current : latest;

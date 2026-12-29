@@ -1,9 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { startOfflineEngine } from "../../client/offline/engine.ts";
 import { savedPlans, syncPlans, type PlansRead } from "../../client/offline/warmPlans.ts";
+import { watchAccount } from "../../client/liveAccount.ts";
 import { ProgressPage, type ProgressRead } from "../../client/progress/ProgressPage.tsx";
 import { loadPageAccount } from "../accountLoader.ts";
-import { DASHBOARD_POLL_MS } from "../dashboardPoll.ts";
 import { dashboardRowsCss } from "../dashboardRows.ts";
 import { HostBar } from "../HostBar.tsx";
 import { progressOf } from "../planSync.ts";
@@ -34,7 +34,7 @@ function Progress() {
       <ProgressPage
         read={readProgress}
         saved={savedProgress}
-        refreshMs={DASHBOARD_POLL_MS}
+        watch={watchAccount}
         bar={(controls) => <HostBar title="Progress" label={account.user.name || account.user.email} actions={controls} />}
       />
     </>

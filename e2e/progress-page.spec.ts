@@ -259,7 +259,10 @@ test('a real hosted plan shows its steps, an answer changes them, and a step ope
   const reads: Array<{ url: string; plans: number }> = []
   page.on('response', async (response) => {
     if (!CHANGES.test(response.url())) return
-    const { plans } = (await response.json()) as { plans: unknown[] }
+    // A page that is left takes the answer with it.
+    const body = (await response.json().catch(() => null)) as { plans: unknown[] } | null
+    if (!body) return
+    const { plans } = body
     reads.push({ url: response.url(), plans: plans.length })
   })
   await page.goto(`${server.url}/progress`)
@@ -273,13 +276,12 @@ test('a real hosted plan shows its steps, an answer changes them, and a step ope
     data: { kind: 'choice', id: 'fail-mode', optionId: 'open', label: 'Fail open' },
   })
   expect(answered.ok(), await answered.text()).toBe(true)
-  await page.getByRole('button', { name: 'Refresh' }).click()
+  // The host tells the page, and the device asks only for what changed.
   await expect(row).toContainText('2 of 9')
   await expect(row.locator('[data-status="asks"]')).toHaveCount(3)
+  expect(reads.filter((read) => /after=\d+/.test(read.url) && read.plans === 1)).toHaveLength(1)
 
-  // The device asked only for what changed. A read with nothing new brings no plan, and the row stays.
-  await expect.poll(() => reads.at(-1)?.plans).toBe(1)
-  expect(reads.at(-1)?.url).toMatch(/after=\d+/)
+  // A read with nothing new brings no plan, and the row stays.
   const before = reads.length
   await page.getByRole('button', { name: 'Refresh' }).click()
   await expect.poll(() => reads.length).toBeGreaterThan(before)

@@ -1,4 +1,5 @@
 import { cloudCredential, readCloudFile } from './cloudStore'
+import { SOCKET_PING, SOCKET_PONG } from './socketPing'
 import { pendingFromHello, submissionEvent } from './submissionEvent'
 import type { PlanSubmissionEvent } from './types'
 
@@ -113,8 +114,6 @@ export function refusalIsFinal(status: number): boolean {
 }
 
 /** The hosted object answers this frame itself, so the CLI can tell a live socket from a dead one. */
-const SOCKET_PING = 'ping'
-const SOCKET_PONG = 'pong'
 const SOCKET_PING_MS = 25_000
 
 /** Read hello and notice frames from the hosted plan socket. A `pong` is passed on as a `ping` event. */

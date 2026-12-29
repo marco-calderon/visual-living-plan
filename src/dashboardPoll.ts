@@ -1,10 +1,11 @@
 /**
- * When the hosted dashboard refreshes. Each refresh reads D1, which bills every row it reads, so
- * the dashboard refreshes once a minute and only while someone is using it: its window has focus
- * and saw a pointer, key or wheel event in the last few minutes. Plan pages update live over their
- * own socket, and the Refresh button reads at once.
+ * When the local service's Progress page refreshes: while its window has focus and saw a pointer,
+ * key or wheel event in the last few minutes. The hosted pages have no timer. Their host tells them
+ * when a plan changed (client/liveAccount.ts).
  */
-export const DASHBOARD_POLL_MS = 60_000
+
+/** Coming back to a page with rows this old reads at once. */
+export const RETURN_REFRESH_MS = 60_000
 
 /** Focused but untouched this long counts as away. */
 export const DASHBOARD_IDLE_MS = 5 * 60_000
@@ -14,12 +15,7 @@ export function dashboardActive(state: { focused: boolean; lastActivityAt: numbe
   return state.focused && state.now - state.lastActivityAt < DASHBOARD_IDLE_MS
 }
 
-/** The refresh interval for React Query, or false to stop refreshing. */
-export function dashboardPollInterval(state: { online: boolean; active: boolean }): number | false {
-  return state.online && state.active ? DASHBOARD_POLL_MS : false
-}
-
-/** Coming back reads again only when the rows on screen are a full interval old. */
+/** Coming back reads again only when the rows on screen are old. */
 export function refreshOnReturn(dataUpdatedAt: number, now: number): boolean {
-  return now - dataUpdatedAt >= DASHBOARD_POLL_MS
+  return now - dataUpdatedAt >= RETURN_REFRESH_MS
 }
