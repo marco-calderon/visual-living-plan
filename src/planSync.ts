@@ -10,6 +10,8 @@ export type PlanChanges = {
   /** True when `plans` is every plan of the account, not only the changed ones. */
   full: boolean
   plans: ProgressPlan[]
+  /** Every plan an agent holds now. */
+  agents: string[]
   /** Plans deleted since the last read. */
   removed: string[]
   /** Projects the person made. They stay without a plan. */
@@ -40,7 +42,12 @@ export function applyChanges(copy: PlanCopy | null, changes: PlanChanges, now: n
   if (changes.full || !copy || copy.account !== account) return { account, seq, created, measuring, plans: changes.plans, fullAt: now }
   const gone = new Set([...changes.removed, ...changes.plans.map((plan) => plan.id)])
   const kept = gone.size > 0 ? copy.plans.filter((plan) => !gone.has(plan.id)) : copy.plans
-  return { account, seq, created, measuring, plans: [...kept, ...changes.plans], fullAt: copy.fullAt }
+  const agents = new Set(changes.agents)
+  const plans = [...kept, ...changes.plans].map((plan) => {
+    const agentConnected = agents.has(plan.id)
+    return Boolean(plan.agentConnected) === agentConnected ? plan : { ...plan, agentConnected }
+  })
+  return { account, seq, created, measuring, plans, fullAt: copy.fullAt }
 }
 
 /** A stored copy, or null for anything else. */

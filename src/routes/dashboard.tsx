@@ -87,6 +87,7 @@ export const Route = createFileRoute("/dashboard")({
 
 function DashboardPage() {
   const account = Route.useLoaderData();
+  const userId = account.user.id;
   const search = Route.useSearch();
   const navigate = useNavigate();
   const period = search.period ?? "day";
@@ -141,7 +142,7 @@ function DashboardPage() {
   });
   const dashboard = useQuery({
     queryKey: PLANS,
-    queryFn: async () => syncPlans(await startOfflineEngine()),
+    queryFn: async () => syncPlans(await startOfflineEngine(), userId),
     refetchInterval: () => dashboardPollInterval({ online: navigator.onLine, active }),
     // The activity listener below refreshes when someone comes back. A tab switch or a reconnect
     // in an unattended window reads nothing.
@@ -157,7 +158,7 @@ function DashboardPage() {
     let cancelled = false;
     /** Show this device's saved copy right away, before the network answers. */
     void startOfflineEngine().then((engine) => {
-      const saved = savedPlans(engine);
+      const saved = savedPlans(engine, userId);
       if (cancelled || !saved || queryClient.getQueryData(PLANS)) return;
       // updatedAt 0 keeps it stale, so the network read in flight still replaces it.
       queryClient.setQueryData<PlansRead>(PLANS, saved, { updatedAt: 0 });
@@ -165,7 +166,7 @@ function DashboardPage() {
     return () => {
       cancelled = true;
     };
-  }, [queryClient]);
+  }, [queryClient, userId]);
 
   dataUpdatedAt.current = dashboard.dataUpdatedAt;
 
@@ -205,7 +206,8 @@ function DashboardPage() {
 
   // New rows wait until then (see rowsStill).
   const copy = dashboard.data?.copy;
-  const latest = useMemo(() => (copy ? dashboardOf(copy, period) : null), [copy, period]);
+  // Every read counts the period again, also one that brings no change: a new day may have begun.
+  const latest = useMemo(() => (copy ? dashboardOf(copy, period) : null), [copy, period, dashboard.dataUpdatedAt]);
   const still = useRef(latest);
   if (!moving) still.current = latest;
   const payload = moving ? still.current : latest;

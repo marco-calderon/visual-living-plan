@@ -116,6 +116,15 @@ test('an agent that only renews its lease is not a change, and one that connects
   assert.equal(copy().plans[0]?.agentConnected, true)
   lease(true, Date.now() + 1)
   assert.deepEqual(ids(await sync()), [])
+  // A lease that runs out, or comes back, writes nothing that counts as a change.
+  lease(true, Date.now() - 60 * 60_000)
+  assert.deepEqual(ids(await sync()), [])
+  assert.equal(copy().plans[0]?.agentConnected, false)
+  sqlite.run(`UPDATE plans SET title = 'Edited' WHERE id = 'before-0001'`)
+  assert.deepEqual((await sync()).agents, [])
+  lease(true, Date.now())
+  assert.deepEqual(ids(await sync()), [])
+  assert.equal(copy().plans[0]?.agentConnected, true)
   lease(false, Date.now() + 2)
   assert.deepEqual(ids(await sync()), ['before-0001'])
   assert.equal(copy().plans[0]?.agentConnected, false)
@@ -177,8 +186,8 @@ test('projects follow moves, renames, and new names, and a page can leave the pl
   await sync()
   assert.deepEqual(names(), [['Maps', 1]])
 
-  const plans = async (path: string) => ((await (await call('GET', path)).json()) as { plans: unknown[] }).plans.length
-  assert.deepEqual([await plans('/api/account'), await plans('/api/account?plans=none')], [1, 0])
+  const plans = async (path: string) => ((await (await call('GET', path)).json()) as { plans?: unknown[] }).plans?.length
+  assert.deepEqual([await plans('/api/account'), await plans('/api/account?plans=none')], [1, undefined])
 })
 
 const now = new Date(2026, 5, 17, 12).getTime()

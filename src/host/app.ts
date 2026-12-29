@@ -265,25 +265,41 @@ async function accountChangesApi(request: Request, env: HostEnv, auth: ReturnTyp
   const known = params.get('account') === userId && Number.isSafeInteger(asked) && asked > 0 ? asked : 0
   let changed: ChangedRows
   let created: string[]
+  let agents: string[] | null
   try {
     changed = await listChangedPlanRows(env, userId, known)
     created = (await readProjectSettings(env.DB, userId)).created
+    agents = changed.full ? null : await connectedPlans(env.DB, userId)
   } catch (error) {
     reportError('Plan changes read failed', error)
     return text(500, 'Could not read your plans.')
   }
   const listed = changed.rows.filter((row) => !hostedDeleted(row.meta))
   const rows = await backfillHostedPlans(env, userId, await backfillPlanSteps(env, listed))
+  const plans = plansWithSteps(rows, origin)
   const body: PlanChanges = {
     account: userId,
     seq: changed.seq,
     full: changed.full,
-    plans: plansWithSteps(rows, origin),
+    plans,
+    agents: agents ?? plans.filter((plan) => plan.agentConnected).map((plan) => plan.id),
     removed: changed.full ? [] : changed.rows.filter((row) => hostedDeleted(row.meta)).map((row) => row.id),
     created,
     measuring: stepsDue(rows).length,
   }
   return Response.json(body, { headers: { 'cache-control': 'no-store' } })
+}
+
+/**
+ * The plans an agent holds now. A lease that runs out writes nothing, so no change tells a device
+ * about it, and every answer lists these instead.
+ */
+async function connectedPlans(db: D1Database, userId: string): Promise<string[]> {
+  const listed = await db
+    .prepare(`SELECT id, meta FROM plans WHERE user_id = ? AND json_extract(meta, '$.agentConnected') = 1 AND status = 'running'`)
+    .bind(userId)
+    .all<{ id: string; meta: string }>()
+  return (listed.results ?? []).filter((row) => hostedAgentPresence(row.meta).agentConnected).map((row) => row.id)
 }
 
 type ChangedRows = { rows: HostedPlanRow[]; seq: number; full: boolean }
@@ -500,8 +516,9 @@ async function accountRead(request: Request, env: HostEnv, auth: ReturnType<type
     },
     settings,
     accounts: await listLinkedAccounts(env.DB, session.user.id),
-    // A page reads its plans from `/api/account/changes`. The CLI and pages opened before 2.56 want them here.
-    plans: new URL(request.url).searchParams.get('plans') === 'none' ? [] : await listOpenPlans(env, session.user.id),
+    // A page reads its plans from `/api/account/changes`. The CLI wants them here.
+    // Left out, not empty: a page opened before 2.56 would drop its saved plans for an empty list.
+    ...(new URL(request.url).searchParams.get('plans') === 'none' ? {} : { plans: await listOpenPlans(env, session.user.id) }),
   })
 }
 

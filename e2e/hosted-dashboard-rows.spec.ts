@@ -72,21 +72,25 @@ test.afterAll(async () => {
   await server?.stop()
 })
 
-/** A signed-in dashboard whose plan list is answered here. */
-async function open(page: Page, size: { name: string; width: number; height: number }, rows: Row[] = plans(), ready = 'library'): Promise<ProjectHost & { rows: Row[]; reads: () => number }> {
-  const projects = new ProjectAnswers(rows)
-  let reads = 0
-  await page.setViewportSize(size)
+async function signUp(page: Page): Promise<void> {
   const response = await page.context().request.post(`${server.url}/api/auth/sign-up/email`, {
     headers: { origin: server.url },
     data: { name: 'Olive Owner', email: `olive-${Date.now()}@example.com`, password: 'invented-password-1' },
   })
   expect(response.ok(), await response.text()).toBe(true)
+}
+
+/** A signed-in dashboard whose plan list is answered here. */
+async function open(page: Page, size: { name: string; width: number; height: number }, rows: Row[] = plans(), ready = 'library'): Promise<ProjectHost & { rows: Row[]; reads: () => number }> {
+  const projects = new ProjectAnswers(rows)
+  let reads = 0
+  await page.setViewportSize(size)
+  await signUp(page)
   await page.route(/\/api\/account\/changes/, (route) => {
     reads += 1
     // The page itself decides what belongs to Today, so a finished plan ends now.
     const plans = rows.map((entry) => (entry.endedAt ? { ...entry, endedAt: Date.now() } : entry))
-    return route.fulfill({ json: { account: 'olive', seq: reads, full: true, plans, removed: [], created: projects.created, measuring: 0 } })
+    return route.fulfill({ json: { account: 'olive', seq: reads, full: true, agents: [], plans, removed: [], created: projects.created, measuring: 0 } })
   })
   await page.route(/\/api\/account\/projects(\/plans)?$/, (route) => {
     return route.fulfill(projects.answer(route.request().method(), new URL(route.request().url()).pathname, route.request().postDataJSON()))
@@ -265,3 +269,26 @@ for (const size of SIZES) {
     })
   }
 }
+
+test('a new day begins on an open dashboard, also when no plan changed', async ({ page }) => {
+  const evening = new Date(2026, 5, 17, 23, 50)
+  await page.clock.install({ time: evening })
+  const finished = row('podcast', 'Podcast notes template', 0, {
+    status: 'executed',
+    startedAt: evening.getTime() - 5 * HOUR,
+    heartbeatAt: evening.getTime() - 5 * HOUR,
+    endedAt: evening.getTime() - HOUR,
+  })
+  await signUp(page)
+  let reads = 0
+  await page.route(/\/api\/account\/changes/, (route) => {
+    reads += 1
+    const answer = { account: 'olive', seq: 1, full: reads === 1, plans: reads === 1 ? [finished] : [], agents: [], removed: [], created: [], measuring: 0 }
+    return route.fulfill({ json: answer })
+  })
+  await page.goto(`${server.url}/dashboard`)
+  await chevron(page, 'podcast').waitFor()
+  await page.clock.setSystemTime(new Date(2026, 5, 18, 8, 50))
+  await page.getByRole('button', { name: 'Refresh' }).first().dispatchEvent('click')
+  await expect(page.locator('#dash-plan-podcast')).toHaveCount(0)
+})

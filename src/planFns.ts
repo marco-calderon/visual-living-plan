@@ -15,7 +15,6 @@ export type AccountPayload = {
     updatedAt?: number
   }
   accounts: Array<{ providerId: string }>
-  plans: Array<{ id: string; title: string; mode: string }>
 }
 
 export type HistoryPayload = {
