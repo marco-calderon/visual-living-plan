@@ -283,6 +283,8 @@ async function networkFirstDocument(request: Request, deps: ShellRuntime): Promi
       const dashboard = await cache.match(documentCacheRequest(new Request(`${url.origin}/dashboard`)))
       if (dashboard) return dashboard
     }
+    // The host redirects this old address, and a redirect is never saved.
+    if (normalizePath(url.pathname) === '/progress') return Response.redirect(`${url.origin}/dashboard`, 302)
     return offlineNoticeResponse()
   }
 }

@@ -1,5 +1,5 @@
 import { ChevronDown } from "lucide-react";
-import { Suspense, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { agentSeenAgo } from "../../src/agentPresence.ts";
 import { lastUsedAt, openQuestions } from "../../src/dashboard.ts";
 import { durationPhrase, formatDuration, formatWhen, outcomeLabel, phasesText, planPlace, planSummary, usedAgo } from "../../src/dashboardFormat.ts";
@@ -49,6 +49,7 @@ export function PlanRow({
   onClick,
   offline,
   local,
+  measuring,
   deleteText,
   onDelete,
   onMove,
@@ -61,6 +62,8 @@ export function PlanRow({
   onClick: (event: MouseEvent<HTMLLIElement>) => void;
   offline: boolean;
   local: boolean;
+  /** Some plans are read for the first time, so steps that are missing can still arrive. */
+  measuring: boolean;
   deleteText: string;
   onDelete: () => Promise<boolean>;
   onMove: () => void;
@@ -89,8 +92,8 @@ export function PlanRow({
 
   // Only a changed plan draws its line and its diagram again.
   const line = useMemo(
-    () => (steps ? <StepLine plan={plan} steps={steps} /> : <p className="progress-none">{plan.steps ? "This plan has no steps." : "The steps are not read yet."}</p>),
-    [plan, steps],
+    () => (steps ? <StepLine plan={plan} steps={steps} /> : <p className="progress-none">{plan.steps ? "This plan has no steps." : measuring ? "The steps are not read yet." : "The steps of this plan are not saved."}</p>),
+    [plan, steps, measuring],
   );
 
   return (
@@ -134,9 +137,7 @@ export function PlanRow({
             <div className="dash-row-body">
               {steps ? (
                 <div inert={!open}>
-                  <Suspense fallback={<p className="progress-loading">Loading the diagram…</p>}>
-                    <PlanDiagram plan={plan} steps={steps} />
-                  </Suspense>
+                  <PlanDiagram plan={plan} steps={steps} />
                 </div>
               ) : null}
               <div className="dash-row-foot">

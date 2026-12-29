@@ -226,6 +226,8 @@ async function networkFirstDocument(request, deps) {
       if (dashboard)
         return dashboard;
     }
+    if (normalizePath(url.pathname) === "/progress")
+      return Response.redirect(`${url.origin}/dashboard`, 302);
     return offlineNoticeResponse();
   }
 }

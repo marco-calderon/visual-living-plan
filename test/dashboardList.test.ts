@@ -517,3 +517,41 @@ test('the title bar is one line on a narrow phone, and the logo opens the runnin
     await page.close()
   }
 })
+
+test('without the code of the diagrams the list still works, and Try again brings them', { timeout: 60_000 }, async () => {
+  const { page, errors } = await open(WIDTHS[1]!)
+  try {
+    let blocked = true
+    await page.route(/\/client\/assets\/diagrams-.*\.js/, (route) => (blocked ? route.abort() : route.fallback()))
+    await page.reload()
+    await toggle(page, 'bike').click()
+    const row = page.locator('[data-plan="bike"]')
+    await row.getByText('Could not load the diagram.').waitFor()
+    assert.equal(await page.locator('.dash-row').count(), 5)
+    // The chosen view is saved, so General stays in reach after a reload too.
+    await page.getByRole('button', { name: 'Detailed' }).click()
+    await page.reload()
+    await page.getByText('Could not load the diagram.').waitFor()
+    await page.getByRole('button', { name: 'General' }).click()
+    await toggle(page, 'bike').click()
+    blocked = false
+    await row.getByRole('button', { name: 'Try again' }).click()
+    await row.locator('.rf-step').first().waitFor()
+    assert.equal(await toggle(page, 'bike').getAttribute('aria-expanded'), 'true')
+    assert.deepEqual(errors, [])
+  } finally {
+    await page.close()
+  }
+})
+
+test('the bar fits on a very narrow phone', { timeout: 60_000 }, async () => {
+  const { page } = await open({ width: 320, height: 640 })
+  try {
+    const inside = await page.locator('.progress-views button').evaluateAll((buttons) => buttons.map((button) => button.scrollWidth <= button.clientWidth))
+    assert.deepEqual(inside, [true, true])
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320)
+    await page.screenshot({ path: process.env.SHOT || undefined })
+  } finally {
+    await page.close()
+  }
+})

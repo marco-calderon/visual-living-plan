@@ -88,10 +88,11 @@ const same = (left: string | null | undefined, right: string) => (left ?? '').to
 
 /**
  * How the copy looks after the person changes something, until the next read confirms it. These are
- * not saved on the device.
+ * not saved on the device. The local service's own list of projects is old then, so `dashboardOf`
+ * counts them from the plans.
  */
 export function withPlansMoved(copy: PlanCopy, ids: string[], project: string | null): PlanCopy {
-  return { ...copy, plans: copy.plans.map((plan) => (ids.includes(plan.id) ? { ...plan, project } : plan)) }
+  return { ...copy, projects: undefined, plans: copy.plans.map((plan) => (ids.includes(plan.id) ? { ...plan, project } : plan)) }
 }
 
 /** `name` null removes the project from its plans. */
@@ -100,15 +101,16 @@ export function withProjectRenamed(copy: PlanCopy, project: string, name: string
   const keeps = name !== null && created.length < copy.created.length && !created.some((made) => same(made, name))
   return {
     ...copy,
+    projects: undefined,
     plans: copy.plans.map((plan) => (same(plan.project, project) ? { ...plan, project: name } : plan)),
     created: keeps ? [...created, name] : created,
   }
 }
 
 export function withProjectCreated(copy: PlanCopy, name: string): PlanCopy {
-  return { ...copy, created: [...copy.created, name] }
+  return { ...copy, projects: undefined, created: [...copy.created, name] }
 }
 
 export function withoutPlan(copy: PlanCopy, id: string): PlanCopy {
-  return { ...copy, plans: copy.plans.filter((plan) => plan.id !== id) }
+  return { ...copy, projects: undefined, plans: copy.plans.filter((plan) => plan.id !== id) }
 }

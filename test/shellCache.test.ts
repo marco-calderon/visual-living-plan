@@ -133,6 +133,10 @@ test('the start URL falls back to the cached dashboard', async () => {
   }
   const home = await handleShellFetch(document('/'), runtime.deps)
   assert.equal(await home?.text(), '<html>dash</html>')
+
+  // The old address of the Progress page goes to the dashboard offline too.
+  const old = await handleShellFetch(document('/progress'), runtime.deps)
+  assert.deepEqual([old?.status, old?.headers.get('location')], [302, `${origin}/dashboard`])
 })
 
 test('dashboard periods share one document cache key', async () => {

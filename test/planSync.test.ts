@@ -224,5 +224,11 @@ test('a change shows at once', () => {
   assert.deepEqual(projects(withProjectRenamed(copy, 'Garden', 'Maps')), [['Maps', null], ['Maps']])
   assert.deepEqual(projects(withProjectRenamed(copy, 'Garden', null)), [[null, null], ['Maps']])
   assert.deepEqual(withProjectCreated(copy, 'New').created, ['Garden', 'Maps', 'New'])
+  // The local service sends its own list, which is old after a change.
+  const local = { ...copy, projects: [{ name: 'Garden', plans: 1, lastUsedAt: 1, created: true }] }
+  const names = (next: PlanCopy) => dashboardOf(next, 'day', now).projects.map((project) => project.name).sort()
+  assert.deepEqual(names(local), ['Garden'])
+  assert.deepEqual(names(withProjectCreated(local, 'New')), ['Garden', 'Maps', 'New'])
+  assert.deepEqual(names(withProjectRenamed(local, 'Maps', 'Trails')), ['Garden', 'Trails'])
   assert.deepEqual(withoutPlan(copy, 'a').plans.map((row) => row.id), ['b'])
 })
