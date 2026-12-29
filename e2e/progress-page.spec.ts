@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import type { ProgressPayload } from '../src/planSteps'
 import { startHostedServer, type HostedServer } from './fixtures/hostedServer'
@@ -379,9 +379,51 @@ test('the views zoom into each other, a quick second click wins, and reduced mot
   await expect(canvas(page)).toBeVisible()
   await expect(page.locator('html[data-zoom]')).toHaveCount(0)
 
+  // So is one on the search field, on a row, or on a link with Control held.
+  const pressDuringZoom = async (target: Locator, position?: { x: number; y: number }) => {
+    const at = (await target.boundingBox())!
+    await page.mouse.click(detailed!.x, detailed!.y)
+    await expect(canvas(page)).toBeVisible()
+    await expect(page.locator('html[data-zoom]')).toHaveCount(0)
+    await page.mouse.click(general!.x, general!.y)
+    await page.waitForFunction(() => document.getAnimations().some((move) => move instanceof CSSAnimation && move.animationName === 'dashboard-zoom-in'))
+    await page.mouse.click(at.x + (position?.x ?? at.width / 2), at.y + (position?.y ?? at.height / 2))
+  }
+  await page.mouse.click(general!.x, general!.y)
+  await expect(page.locator('.dash-row').first()).toBeVisible()
+  const search = page.getByRole('searchbox')
+  await pressDuringZoom(search)
+  await expect(search).toBeFocused()
+  const row = page.locator('[data-plan="pantry"]')
+  await pressDuringZoom(row, { x: 60, y: (await row.boundingBox())!.height - 4 })
+  await expect(row.locator('[aria-expanded="true"]')).toHaveCount(1)
+  const opened = page.context().waitForEvent('page')
+  await page.keyboard.down('Control')
+  await pressDuringZoom(page.getByRole('link', { name: 'Move the pantry list to tags' }), { x: 20, y: 8 })
+  await page.keyboard.up('Control')
+  await (await opened).close()
+  await expect(page).toHaveURL(`${server.url}/dashboard`)
+  await page.mouse.click(detailed!.x, detailed!.y)
+  await expect(canvas(page)).toBeVisible()
+  await expect(page.locator('html[data-zoom]')).toHaveCount(0)
+
   await page.emulateMedia({ reducedMotion: 'reduce' })
   expect(await press('General')).toEqual({ moves: [], zoom: null })
   await expect(page.locator('.dash-row').first()).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('canvas code that does not arrive is a message on the page, and no error of its own', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.route(/\/assets\/diagrams/, (route) => route.abort())
+  for (const reducedMotion of ['reduce', 'no-preference'] as const) {
+    await page.emulateMedia({ reducedMotion })
+    await open(page, SIZES[1]!)
+    await page.getByRole('button', { name: 'Detailed' }).click()
+    await expect(page.getByText('Could not load the diagram.')).toBeVisible()
+    await page.getByRole('button', { name: 'General' }).click()
+  }
   expect(errors).toEqual([])
 })
 

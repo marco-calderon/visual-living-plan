@@ -41,10 +41,10 @@ body {
   html[data-zoom='general'] { --zoom-from: 1.04; --zoom-gone: 0.96; }
 
   html[data-zoom] .titlebar { view-transition-name: dash-titlebar; }
-  html[data-zoom] .progress-views { view-transition-name: dash-views; }
-  html[data-zoom] .progress-views [aria-pressed='true'] { view-transition-name: dash-view-ink; }
-  html[data-zoom] .progress-views button:first-child svg { view-transition-name: dash-view-general; }
-  html[data-zoom] .progress-views button:last-child svg { view-transition-name: dash-view-detailed; }
+  html[data-zoom-still] .progress-views { view-transition-name: dash-views; }
+  html[data-zoom-still] .progress-views [aria-pressed='true'] { view-transition-name: dash-view-ink; }
+  html[data-zoom-still] .progress-views button:first-child svg { view-transition-name: dash-view-general; }
+  html[data-zoom-still] .progress-views button:last-child svg { view-transition-name: dash-view-detailed; }
 
   html[data-zoom]::view-transition { background: var(--canvas); }
   html[data-zoom]::view-transition-old(root) { animation: dashboard-zoom-out 120ms var(--ease-out) both; }

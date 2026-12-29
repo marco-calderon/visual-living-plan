@@ -310,7 +310,9 @@ export function DashboardPage({ source, period, onPeriod, bar }: DashboardPagePr
       });
     // Without plans both views say the same.
     if (plans.length === 0) return show();
-    zoomToView(next, show, next === "detailed" ? loadDiagrams() : undefined);
+    zoomToView(next, show, // The canvas itself says when its code does not arrive.
+      next === "detailed" ? loadDiagrams().catch(() => undefined) : undefined,
+    );
   }
 
   function chooseFilter(next: DashboardFilter) {

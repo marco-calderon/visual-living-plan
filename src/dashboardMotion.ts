@@ -101,14 +101,20 @@ export function zoomToView(view: string, show: () => void, code?: Promise<unknow
   const root = document.documentElement
   const zoom = ++zooms
   root.dataset.zoom = view
+  // The view buttons are pictures of their own only where they are at the same place in both views, with nothing over them.
+  root.toggleAttribute('data-zoom-still', window.scrollY === 0 && !document.querySelector(':popover-open'))
   const change = document.startViewTransition(async () => {
-    if (code) await Promise.race([code.catch(() => undefined), new Promise((done) => setTimeout(done, CODE_WAIT_MS))])
+    if (code) await Promise.race([code, new Promise((done) => setTimeout(done, CODE_WAIT_MS))])
     show()
   })
   // The browser gives a press on the pictures to the root. It ends the zoom, and goes to what is under it.
   const pass = (event: MouseEvent) => {
     if (event.target !== root) return
-    document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('button, a')?.click()
+    const under = document.elementFromPoint(event.clientX, event.clientY)
+    if (!under || under === root) return
+    under.closest<HTMLElement>('input')?.focus()
+    // The same click, so that Command or Control on a link still opens a tab.
+    under.dispatchEvent(new MouseEvent('click', event))
   }
   const press = (event: Event) => {
     change.skipTransition()
@@ -117,7 +123,9 @@ export function zoomToView(view: string, show: () => void, code?: Promise<unknow
   window.addEventListener('pointerdown', press)
   const end = () => {
     window.removeEventListener('pointerdown', press)
-    if (zoom === zooms) delete root.dataset.zoom
+    if (zoom !== zooms) return
+    delete root.dataset.zoom
+    root.removeAttribute('data-zoom-still')
   }
   change.finished.then(end, end)
   // A second click ends this one early, which is no error.
