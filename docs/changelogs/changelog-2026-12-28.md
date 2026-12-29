@@ -228,7 +228,29 @@ On a phone, the buttons at the bottom of a plan come back when you close *Messag
 
 No registry restart needed for hosted plans. Local plans need the service to run this version.
 
-## 2.60.2
+## 2.60.0
+
+**PR:** [#250](https://github.com/marco-calderon/visual-living-plan/pull/250)
+
+**Bump:** minor
+
+### Summary
+
+The *Messages* button on a plan page is now a round button with a chat icon, at the right over *Comment* and *Approve*.
+
+### Improvements
+
+- A new reply changes the button to a blue *New reply* button. On a phone it had only a dot before.
+- While the agent works on your message, a ring turns around the button.
+- On a phone, the row at the bottom has one button less. The *Messages* button hides and comes back with that row.
+- On the *Workflow* tab the small map moves, so the button does not cover it.
+- The comment box of a plan part stays clear of the button.
+
+### Notes
+
+The number of messages is no longer on the button. A screen reader still says it. No registry restart needed for hosted plans. Local plans need the service to run this version.
+
+## 2.60.5
 
 **PR:** [#254](https://github.com/marco-calderon/visual-living-plan/pull/254)
 

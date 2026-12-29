@@ -2317,6 +2317,11 @@ body[data-plan-mode="comment"] .plan-add-block { display: none; }
 /* Where the plan column runs under the corner buttons (Comment, contents), the bar sits above them. */
 @media (max-width: 1000px) {
   .plan-apply-bar { bottom: calc(16px + 40px + var(--space-xs)); }
+  /* The Messages button is one row higher (client/planSelector.css). */
+  body:has(.plan-agent-dock) .plan-apply-bar { bottom: calc(72px + 48px + var(--space-xs)); }
+}
+@media (max-width: 559.98px) {
+  body[data-plan-mode='review']:has(.plan-agent-dock) .plan-apply-bar { bottom: calc(84px + 48px + var(--space-xs)); }
 }
 /* The pane moves the column toward the corner buttons, so the bar stays above them. */
 html[data-messages-pane='side'] .plan-apply-bar { bottom: calc(16px + 40px + var(--space-xs)); }
