@@ -5,7 +5,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import test from 'node:test'
 import { PlanVersionsMenu } from '../client/chrome/PlanVersionsMenu.tsx'
-import { PlanRowActions } from '../src/routes/PlanRowActions.tsx'
+import { PlanRowActions } from '../client/dashboard/PlanRowActions.tsx'
 
 function html(props: Parameters<typeof PlanRowActions>[0]): string {
   return renderToStaticMarkup(createElement(PlanRowActions, props))
@@ -50,11 +50,9 @@ test('a finished plan has no Open plan, and Delete waits for a connection', () =
   assert.match(source, /class="dash-delete"[^>]* disabled=""/)
 })
 
-test('neither dashboard links the plan file from a row', async () => {
-  for (const path of ['../src/routes/PlanRowActions.tsx', '../src/dashboardClientScript.ts']) {
-    const source = await readFile(new URL(path, import.meta.url), 'utf8')
-    assert.doesNotMatch(source, /\/archive\//, path)
-  }
+test('a row does not link the plan file', async () => {
+  const source = await readFile(new URL('../client/dashboard/PlanRowActions.tsx', import.meta.url), 'utf8')
+  assert.doesNotMatch(source, /\/archive\//)
 })
 
 test('a row with no actions renders nothing', () => {

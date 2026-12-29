@@ -1,6 +1,6 @@
-import { buildDashboard, FINISHED_PLANS_MS, type DashboardPayload, type DashboardPeriod } from './dashboard'
+import { buildDashboard, FINISHED_PLANS_MS, type DashboardPeriod, type DashboardSummary } from './dashboard'
 import { listProjects, type ProjectSummary } from './planProject'
-import type { ProgressPayload, ProgressPlan } from './planSteps'
+import type { ProgressPlan } from './planSteps'
 
 /** What `GET /api/account/changes` answers. */
 export type PlanChanges = {
@@ -20,13 +20,16 @@ export type PlanChanges = {
   measuring: number
 }
 
-/** The one copy of the account's plans a device keeps. The dashboard and the Progress page both read it. */
+/** The one copy of the account's plans a device keeps. The dashboard reads it. */
 export type PlanCopy = Pick<PlanChanges, 'account' | 'seq' | 'plans' | 'created' | 'measuring'> & {
   /** When every plan was last read. */
   fullAt: number
+  /** The local service counts these itself. It knows every run of a plan, and `plans` has the last one. */
+  projects?: ProjectSummary[]
+  summaries?: Record<DashboardPeriod, DashboardSummary>
 }
 
-export type DashboardView = DashboardPayload & { projects: ProjectSummary[] }
+export type DashboardView = { plans: ProgressPlan[]; summary: DashboardSummary; projects: ProjectSummary[] }
 
 /** Every plan is read again once a day, so a copy that went wrong does not stay wrong. */
 export const FULL_READ_MS = 24 * 60 * 60_000
@@ -63,19 +66,22 @@ function plansNow(copy: PlanCopy, now: number): ProgressPlan[] {
   return copy.plans.map((plan) => (plan.status === 'running' ? { ...plan, durationMs: Math.max(0, now - plan.startedAt) } : plan))
 }
 
-/** The dashboard for one period, in this device's time zone. */
+/**
+ * The dashboard: open plans and those that finished lately, whatever the period, and the activity
+ * numbers of one period in this device's time zone.
+ */
 export function dashboardOf(copy: PlanCopy, period: DashboardPeriod, now = Date.now()): DashboardView {
-  const { projects } = listProjects(
-    copy.plans.map((plan) => ({ id: plan.id, project: plan.project ?? null, usedAt: Math.max(plan.startedAt, plan.lastActiveAt ?? 0) })),
-    copy.created,
-  )
-  return { ...buildDashboard(plansNow(copy, now), period, now), projects }
-}
-
-/** The Progress page's plans: open ones, and those that finished lately. */
-export function progressOf(copy: PlanCopy, now = Date.now()): ProgressPayload {
-  const plans = plansNow(copy, now).filter((plan) => plan.endedAt == null || plan.endedAt >= now - FINISHED_PLANS_MS)
-  return { plans: plans.sort((left, right) => right.startedAt - left.startedAt), measuring: copy.measuring }
+  const all = plansNow(copy, now)
+  const listed = () =>
+    listProjects(
+      copy.plans.map((plan) => ({ id: plan.id, project: plan.project ?? null, usedAt: Math.max(plan.startedAt, plan.lastActiveAt ?? 0) })),
+      copy.created,
+    ).projects
+  return {
+    plans: all.filter((plan) => plan.endedAt == null || plan.endedAt >= now - FINISHED_PLANS_MS).sort((left, right) => right.startedAt - left.startedAt),
+    summary: copy.summaries?.[period] ?? buildDashboard(all, period, now).summary,
+    projects: copy.projects ?? listed(),
+  }
 }
 
 const same = (left: string | null | undefined, right: string) => (left ?? '').toLowerCase() === right.toLowerCase()

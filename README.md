@@ -214,9 +214,9 @@ live-plan theme set --accent #0369a1 --url <printed-plan-url>
 - `POST /mcp` — the MCP server (protocol 2026-07-28 and the 2025 revisions). Takes an OAuth bearer token; a request without one gets 401 pointing to `/.well-known/oauth-protected-resource/mcp`
 - `/.well-known/oauth-authorization-server`, `POST /oauth/register`, `GET`/`POST /oauth/authorize`, `POST /oauth/token`, `POST /oauth/revoke` — the OAuth 2.1 server agents sign in with. Allow is accepted only from a browser on this machine
 - `GET /api/processes` — plans hosted by the service (directory, git status, site URL). `status` is `ok`, `offline`, or `disabled`
-- `GET /dashboard` — registry page for running and finished plans: a list with the plans that wait on you first, and each plan's facts and actions when you open its row. Activity has the day, week, and month numbers
+- `GET /dashboard` — how far every plan is, by project: a line of steps for each plan, the plans that wait on you first, or all the diagrams on one canvas. Open a row for its diagram, details, and actions. Activity has the day, week, and month numbers
 - `GET /api/dashboard?period=day|week|month` — the same summary and rows as JSON. `live-plan tui` reads this route.
-- `GET /progress` — how far every plan is, by project: a line of steps for each plan, or all the diagrams on one canvas. `GET /api/progress` is the same data as JSON.
+- `GET /api/progress` — the dashboard's plans with their steps as JSON. `GET /progress` redirects to the dashboard.
 - `GET /api/plans` — every stored plan run, including executed and interrupted
 - `GET /api/theme` / `PUT /api/theme` — read or set accent color (`{ "accent": "#hex" }`), persisted to the theme config file
 - `POST /api/interactions/:id` — submit an interaction response (409 while execution is live)

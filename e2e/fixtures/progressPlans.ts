@@ -32,6 +32,7 @@ export function progressPlan(
     status: 'running',
     mode: 'watch',
     url: `http://127.0.0.1/plans/${id}/`,
+    directory: `/plans/${id}/`,
     startedAt: now - ago - 24 * HOUR,
     heartbeatAt: now - ago,
     agentSeenAt: now - ago,

@@ -35,7 +35,6 @@ import {
 } from '../src/host/planRoom.ts'
 import { planUrlOnCalledOrigin, registerCloudPlan, uploadSource } from '../src/cloudClient.ts'
 import { requestOrigin } from '../src/host/requestOrigin.ts'
-import { renderDashboardPage } from '../src/dashboardPage.ts'
 import { cloudIdInSource, sourceWithCloudId } from '../src/cloudFrontmatter.ts'
 import { readRegistryLock, type RegistryLock } from '../src/registryLock.ts'
 import { localServiceUrl, rewriteToBindUrl } from '../src/registryClient.ts'
@@ -128,7 +127,7 @@ test('a hosted plan is listed when the versions table was missing', async () => 
   assert.equal(plan.historyUrl, '/plans/rate-limit-rollout/history')
 })
 
-test('the hosted dashboard lists a stored plan the way the local dashboard does', () => {
+test('the hosted dashboard lists a stored plan', () => {
   const now = Date.UTC(2026, 9, 30, 18, 0, 0)
   const payload = hostedDashboard(
     [
@@ -155,15 +154,6 @@ test('the hosted dashboard lists a stored plan the way the local dashboard does'
   const plan = payload.plans[0] as { fileUrl?: string; historyUrl?: string }
   assert.equal(plan.fileUrl, '/plans/plan1234/document')
   assert.equal(plan.historyUrl, '/plans/plan1234/history')
-  const local = renderDashboardPage()
-  assert.match(local, /<header class="titlebar">/)
-  assert.doesNotMatch(local, /data-history-back/)
-  assert.match(local, /href="\/"><span>Running<span class="dash-running-word"> plans</)
-  assert.match(local, /registry's plans folder/)
-  assert.match(local, /const apiPath = "\/api\/dashboard"/)
-  assert.doesNotMatch(local, /api\/account\/dashboard/)
-  assert.doesNotMatch(local, /data-account-section/)
-  assert.doesNotMatch(local, /href="\/settings"/)
 })
 
 test('the account session token from sign-in is accepted without a browser cookie', async () => {
@@ -377,7 +367,7 @@ test('plan room measures progress from its source, answers, and live run', async
   // Phases 1 + 1 + 0, one answer: 3 of 7.
   assert.equal(later?.completionRatio, 43)
 
-  // The Progress page's steps are measured in the same read.
+  // The plan's steps are measured in the same read.
   const step = (at: typeof after, id: string) => at?.steps.nodes.find((node) => node.id === id)
   assert.deepEqual([step(measured, 'fail-mode')?.asks, step(measured, 'implement')?.status], [true, 'active'])
   assert.deepEqual([step(after, 'fail-mode')?.asks, step(after, 'fail-mode')?.status, step(after, 'implement')?.status], [undefined, 'done', 'done'])
@@ -842,7 +832,7 @@ test('the dashboard query reads only this account’s versions, through the inde
   )
 
   // D1 bills every scanned row. This query polls every few seconds, so it must never scan plan_versions.
-  // The Progress page's read is the same query with the saved steps.
+  // The read for the device's copy is the same query with the saved steps.
   for (const query of [LATEST_PLAN_VERSION_SQL, PLAN_STEPS_SQL]) {
     const plan = db.query(`EXPLAIN QUERY PLAN ${query}`).all('user-1') as { detail: string }[]
     assert.ok(plan.every((step) => !/^SCAN plan_versions\b/.test(step.detail)), plan.map((step) => step.detail).join('\n'))

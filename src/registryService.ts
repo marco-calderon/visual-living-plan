@@ -1,11 +1,10 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFile, rm } from 'node:fs/promises'
 import { Elysia } from 'elysia'
-import { buildDashboard, lastUsedAt, parsePeriod, periodRange } from './dashboard'
+import { buildDashboard, lastUsedAt, parsePeriod, periodRange, type DashboardPeriod } from './dashboard'
 import { renderDashboardPage } from './dashboardPage'
 import { loadClientAssets } from './assets'
 import { FINISHED_PLANS_MS } from './planSteps'
-import { renderProgressPage } from './progressPage'
 import { localProgress } from './progressPlans'
 import { assertBodyLimit, html, HttpError, jsonBody } from './http'
 import {
@@ -214,7 +213,6 @@ export async function startRegistryServer(options: {
   const store: RegistryStore = await openRegistryStore(registryDatabasePath(options.home))
   const plansDir = registryPlansDir(options.home)
   const page = renderRegistryPage()
-  const dashboardPage = renderDashboardPage()
   const originBox = { current: '' }
 
   async function remember(record: PlanRecord): Promise<void> {
@@ -258,7 +256,7 @@ export async function startRegistryServer(options: {
     return [...openPlans(), ...store.listRuns(window)]
   }
 
-  const readProgressPage = localProgress()
+  const readLocalPlans = localProgress()
 
   /** Every plan and run on this computer, whatever period the dashboard shows. */
   function projectPlans() {
@@ -367,7 +365,7 @@ export async function startRegistryServer(options: {
         if (!revoked) set.status = 404
         return revoked ? { ok: true, revoked } : { error: 'No agent with that id' }
       })
-      .get('/dashboard', () => html(dashboardPage))
+      .get('/dashboard', async () => html(renderDashboardPage((await loadClientAssets()) ?? undefined)))
       .get('/api/dashboard', ({ request, set }) => {
         const period = parsePeriod(new URL(request.url).searchParams.get('period') ?? 'day')
         if (!period) {
@@ -379,12 +377,26 @@ export async function startRegistryServer(options: {
         const range = periodRange(period, now)
         return { ...buildDashboard(dashboardPlans(range), period, now), projects: projectList().projects }
       })
-      .get('/progress', async () => html(renderProgressPage((await loadClientAssets()) ?? undefined)))
-      .get('/api/progress', () => {
+      // The address of the Progress page, which became the dashboard.
+      .get('/progress', ({ redirect }) => redirect('/dashboard'))
+      .get('/api/progress', async () => {
         store.prune({ staleMs })
         const now = Date.now()
-        const runs = store.listRunsWithSteps({ from: now - FINISHED_PLANS_MS, to: now })
-        return readProgressPage([...openPlans(), ...runs], (id) => planHost.planSteps(id))
+        const listedFrom = now - FINISHED_PLANS_MS
+        const open = openPlans()
+        // A month can be longer than the time a finished plan stays in the list.
+        const runs = store.listRunsWithSteps({ from: Math.min(listedFrom, periodRange('month', now).from), to: now })
+        const listed = [...open, ...runs.filter((run) => (run.endedAt ?? now) >= listedFrom)]
+        const { plans, measuring } = await readLocalPlans(listed, (id) => planHost.planSteps(id))
+        // The numbers count every run. The list has only the last one of a plan.
+        const summary = (period: DashboardPeriod) => buildDashboard([...open, ...runs], period, now).summary
+        return {
+          plans,
+          measuring,
+          created: store.createdProjects(),
+          projects: projectList().projects,
+          summaries: { day: summary('day'), week: summary('week'), month: summary('month') },
+        }
       })
       .get('/api/dashboard/search', ({ request }) => {
         let params: ReturnType<typeof dashboardSearchParams>

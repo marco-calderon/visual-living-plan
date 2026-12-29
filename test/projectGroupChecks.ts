@@ -58,8 +58,8 @@ export class ProjectAnswers {
 }
 
 /**
- * The project sections, checked the same way on the local dashboard (test/dashboardList.test.ts) and
- * the hosted one (e2e/hosted-dashboard-rows.spec.ts). The page must list the plans of `projectPlans`,
+ * The project sections, checked the same way on the local service (test/dashboardList.test.ts) and
+ * the hosted app (e2e/hosted-dashboard-rows.spec.ts). The page must list the plans of `projectPlans`,
  * and `server` must answer its list of projects and every change of them.
  */
 export type ProjectHost = { page: Page; server: ProjectAnswers }
@@ -77,8 +77,8 @@ const heads = (page: Page) => page.locator('.dash-group-name').allTextContents()
 const head = (page: Page, name: string) => page.locator('.dash-group-toggle', { hasText: name })
 const dialog = (page: Page) => page.getByRole('dialog', { name: 'Move to project' })
 
-/** The open dialog: native on the local dashboard, Base UI's on the hosted one. */
-const OPEN_DIALOG = 'dialog[open], .sheet-popup, .plan-alert-content:not(dialog), .settings-dialog'
+/** The open dialog. */
+const OPEN_DIALOG = '.sheet-popup, .plan-alert-content, .settings-dialog'
 
 /** Waits until the dialog has stopped moving. */
 export async function dialogStill(page: Page) {
@@ -181,7 +181,7 @@ export async function checkSections({ page }: ProjectHost) {
 /** The switch in the options menu, and what a reload remembers of it. */
 export async function checkGroupSwitch({ page }: ProjectHost) {
   await head(page, 'Recipe box').waitFor()
-  const options = page.getByRole('button', { name: 'Filter and search options' })
+  const options = page.getByRole('button', { name: 'View and search options' })
   const choice = page.getByLabel('Group by project')
   await options.click()
   assert.equal(await choice.isChecked(), true)
@@ -267,7 +267,7 @@ const focusOn = (page: Page, label: string) =>
 const closed = (page: Page) => anyDialog(page).waitFor({ state: 'hidden' })
 
 async function openList(page: Page) {
-  await page.getByRole('button', { name: 'Filter and search options' }).click()
+  await page.getByRole('button', { name: 'View and search options' }).click()
   await page.getByRole('button', { name: 'Manage projects' }).click()
   await page.getByRole('dialog', { name: 'Projects' }).waitFor()
   await listed(page).first().waitFor()
@@ -376,7 +376,7 @@ export async function checkManageList({ page, server }: ProjectHost) {
   assert.deepEqual(await listed(page).locator('strong').allInnerTexts(), ['Trail guide'])
   await anyDialog(page).getByRole('button', { name: 'Close' }).click()
   await closed(page)
-  await focusOn(page, 'Filter and search options')
+  await focusOn(page, 'View and search options')
   assert.deepEqual(await heads(page), ['Trail guide', 'No project'])
   assert.deepEqual(
     server.changes.map((change) => [change.project, change.name, change.merge]),
@@ -438,7 +438,7 @@ export async function checkSectionMenu({ page, server }: ProjectHost) {
   await closed(page)
   await head(page, 'Trail maps').waitFor({ state: 'detached' })
   assert.equal((await under(page, 'No project')).length, 3)
-  await focusOn(page, 'Filter and search options')
+  await focusOn(page, 'View and search options')
   assert.deepEqual(server.changes.map((change) => change.name), ['Trail maps', null])
 }
 
@@ -453,7 +453,7 @@ export async function checkSwipe({ page, server }: ProjectHost) {
   assert.equal(await anyDialog(page).isVisible(), true)
   await swipeDown(page, 260)
   await closed(page)
-  await focusOn(page, 'Filter and search options')
+  await focusOn(page, 'View and search options')
 
   await chevron(page, 'recipe').click()
   await rowsStill(page)
@@ -616,7 +616,7 @@ export async function checkDrag({ page, server }: ProjectHost) {
   assert.equal(await chevron(page, 'podcast').getAttribute('aria-expanded'), 'true')
 
   // The flat list has no sections, so nothing drags there.
-  await page.getByRole('button', { name: 'Filter and search options' }).click()
+  await page.getByRole('button', { name: 'View and search options' }).click()
   await page.getByLabel('Group by project').uncheck()
   await page.keyboard.press('Escape')
   await page.waitForFunction(() => !document.querySelector('.dash-group'))
@@ -652,7 +652,7 @@ const chosen = (page: Page) => page.locator('.dash-row[data-selected]').evaluate
 /** Selection from the menu, the keyboard, and the rows; and a move of all selected plans, by the bar and by drag. */
 export async function checkSelection({ page, server }: ProjectHost) {
   await head(page, 'Trail guide').waitFor()
-  await page.getByRole('button', { name: 'Filter and search options' }).click()
+  await page.getByRole('button', { name: 'View and search options' }).click()
   await page.getByRole('button', { name: 'Select plans' }).click()
   await bar(page).getByText('0 selected').waitFor()
   const move = bar(page).getByRole('button', { name: 'Move to project' })
@@ -725,20 +725,20 @@ export async function checkSelection({ page, server }: ProjectHost) {
   assert.equal(await checks(page).count(), 0)
   assert.equal(await bar(page).isVisible(), false)
   const start = async () => {
-    await page.getByRole('button', { name: 'Filter and search options' }).click()
+    await page.getByRole('button', { name: 'View and search options' }).click()
     await page.getByRole('button', { name: 'Select plans' }).click()
     await bar(page).waitFor()
   }
 
   // While it is on, the menu does not start it again. Escape ends it.
   await start()
-  await page.getByRole('button', { name: 'Filter and search options' }).click()
+  await page.getByRole('button', { name: 'View and search options' }).click()
   assert.equal(await page.getByRole('button', { name: 'Select plans' }).isDisabled(), true)
   await page.keyboard.press('Escape')
   await page.locator('#dash-options').waitFor({ state: 'hidden' })
   await page.keyboard.press('Escape')
   await bar(page).waitFor({ state: 'hidden' })
-  await focusOn(page, 'Filter and search options')
+  await focusOn(page, 'View and search options')
 
   // The bar fits on a narrow phone.
   await start()
@@ -874,7 +874,7 @@ export async function checkPressDuringRefresh({ page, server }: ProjectHost) {
   const hand = await pointer(page)
   const refresh = async (title: string) => {
     Object.assign(server.rows.find((row) => row.id === 'recipe')!, { title })
-    const answered = page.waitForResponse((response) => /\/dashboard\?|\/account\/changes/.test(response.url()))
+    const answered = page.waitForResponse((response) => /\/api\/progress|\/account\/changes/.test(response.url()))
     await page.getByRole('button', { name: 'Refresh' }).first().dispatchEvent('click')
     await answered
     await page.waitForTimeout(80)

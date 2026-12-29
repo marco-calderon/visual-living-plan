@@ -13,7 +13,7 @@ LEFT JOIN plan_versions v ON v.plan_id = p.id
 WHERE p.user_id = ?${changed}
 ORDER BY p.started_at DESC`
 
-/** An account's plans with their newest version. The steps stay in D1: only the Progress page draws them. */
+/** An account's plans with their newest version. The steps stay in D1: an answer without them is much smaller. */
 export const LATEST_PLAN_VERSION_SQL = latestPlanVersionSql("json_remove(p.meta, '$.steps') AS meta")
 
 /** The same rows with each plan's steps. */

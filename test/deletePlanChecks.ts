@@ -4,8 +4,8 @@ import { chevron, rowPart, rowsStill } from './planRowChecks.ts'
 import { checkShape, dialogStill, isPhone, swipeDown } from './projectGroupChecks.ts'
 
 /**
- * The question before a plan is deleted, checked the same way on the local dashboard
- * (test/dashboardList.test.ts) and the hosted one (e2e/hosted-dashboard-rows.spec.ts).
+ * The question before a plan is deleted, checked the same way on the local service
+ * (test/dashboardList.test.ts) and the hosted app (e2e/hosted-dashboard-rows.spec.ts).
  * `rows` is what the page lists, so a deleted plan leaves its next answer.
  */
 export async function checkDelete(page: Page, rows: Array<{ id: string }>, id: string) {

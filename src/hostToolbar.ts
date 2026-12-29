@@ -1,20 +1,3 @@
-function escapeHtml(value: string): string {
-  return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
-}
-
-const HISTORY_BACK_ICON =
-  '<svg class="lucide lucide-arrow-left" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>'
-
-/** Settings control above the page content. It returns to the previous history entry and does not target a route. */
-export function historyBackButtonHtml(): string {
-  return `<button type="button" class="settings-back" data-history-back>${HISTORY_BACK_ICON}Back</button>`
-}
-
-/** Binds the settings history-back control. */
-export function historyBackScript(): string {
-  return `<script>document.querySelector('[data-history-back]')?.addEventListener('click', () => { history.back() })</script>`
-}
-
 export type PlanHost = 'local' | 'cloud'
 
 export type DesktopModeSide = { mode: PlanHost; label: string; paths: readonly string[] }
@@ -46,20 +29,6 @@ export function desktopModeSwitchHtml(host: PlanHost): string {
       : `<a href="living-plan://switch/${mode}" aria-label="${label}" title="${label}">${icon}</a>`
   }
   return `<nav class="desktop-mode" aria-label="Environment">${DESKTOP_MODE_SIDES.map(side).join('')}</nav>`
-}
-
-/** Title bar shared by the cloud dashboard and settings pages, and by the local dashboard. */
-export function renderHostToolbar(input: { title: string; logoHref: string; endHtml: string; host?: PlanHost }): string {
-  return `<header class="titlebar">
-    <a class="logo-btn" href="${escapeHtml(input.logoHref)}" aria-label="Living Plan">
-      <img class="titlebar-logo" src="/favicon.png" alt="" width="29" height="29" />
-    </a>
-    <h1 class="brand">${escapeHtml(input.title)}</h1>
-    <div class="chrome-tools">
-      ${desktopModeSwitchHtml(input.host ?? 'local')}
-      ${input.endHtml}
-    </div>
-  </header>`
 }
 
 /**

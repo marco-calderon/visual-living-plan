@@ -7,8 +7,8 @@ import {
 } from './dashboard'
 import type { PlanRecord } from './processRecord'
 
-/** `waiting`: an open plan with a question. `finished`: executed or interrupted. The rest is the row's status. */
-export type DashboardFilter = 'all' | 'waiting' | 'finished' | PlanActivity
+/** `waiting`: an open plan with a question. `active`: one with an agent at work. `finished`: executed or interrupted. */
+export type DashboardFilter = 'all' | 'waiting' | 'active' | 'finished'
 
 /** The tabs over the list, each with its count. Working is the Active status. */
 export const DASHBOARD_TABS: Array<{ id: DashboardFilter; label: string }> = [
@@ -18,24 +18,11 @@ export const DASHBOARD_TABS: Array<{ id: DashboardFilter; label: string }> = [
   { id: 'finished', label: 'Finished' },
 ]
 
-/** The status choices in the options beside the search field. */
-export const DASHBOARD_FILTERS: Array<{ id: DashboardFilter; label: string }> = [
-  { id: 'all', label: 'All' },
-  { id: 'active', label: 'Active' },
-  { id: 'idle', label: 'Idle' },
-  { id: 'executed', label: 'Executed' },
-  { id: 'interrupted', label: 'Interrupted' },
-]
-
 const ACTIVITY_LABEL: Record<PlanActivity, string> = {
   active: 'Active',
   idle: 'Idle',
   executed: 'Executed',
   interrupted: 'Interrupted',
-}
-
-export function activityLabel(activity: PlanActivity): string {
-  return ACTIVITY_LABEL[activity]
 }
 
 /** A row's status: Active while an agent is connected, Idle while the plan is open without one. */
@@ -70,7 +57,6 @@ export function formatRange(summary: Pick<DashboardSummary, 'from' | 'to'>): str
 /**
  * A period's window, with the day written once when it starts and ends on the same day:
  * "Nov 15, 12:00 AM – 9:24 PM", or "Nov 10 – Nov 15, 9:24 PM" across days.
- * Self-contained: the local dashboard script inlines it with `toString()`.
  */
 export function rangeText(from: number | null | undefined, to: number | null | undefined): string {
   if (!from && !to) return ''
@@ -103,10 +89,9 @@ export function planReader(now: number): PlanReader<PlanRecord> {
 
 /**
  * The rows one filter shows, in the order the list draws them: plans waiting on the person, plans an
- * agent works on, idle plans, then finished runs, each newest use first. Self-contained: the local
- * dashboard script inlines it with `toString()`.
+ * agent works on, idle plans, then finished runs, each newest use first.
  */
-export function listPlans<T>(plans: T[], filter: string, read: PlanReader<T>): T[] {
+export function listPlans<T>(plans: T[], filter: DashboardFilter, read: PlanReader<T>): T[] {
   return plans
     .map((plan) => {
       const activity = read.activity(plan)
@@ -130,7 +115,6 @@ export type PlanGroup<T> = { key: string; name: string; plans: T[]; waiting: num
  * section reads as its most recently used plan spells it. Sections with a question for the person
  * come first, then those with an agent at work, then newest use, then the projects in `empty`, which
  * have no plans, and "No project" is last.
- * Self-contained: the local dashboard script inlines it with `toString()`.
  */
 export function groupPlans<T extends { project?: string | null }>(plans: T[], read: PlanReader<T>, empty: string[] = []): PlanGroup<T>[] {
   const groups = new Map<string, PlanGroup<T> & { rank: number; usedAt: number }>()
@@ -162,7 +146,7 @@ export function groupPlans<T extends { project?: string | null }>(plans: T[], re
   )
 }
 
-/** Every project a plan can move to, each once: those the server lists and those of the listed plans. Self-contained. */
+/** Every project a plan can move to, each once: those the server lists and those of the listed plans. */
 export function projectNames(plans: Array<{ project?: string | null }>, projects: Array<{ name: string }> = []): string[] {
   const names = new Map<string, string>()
   for (const project of projects) names.set(project.name.toLowerCase(), project.name)
@@ -170,30 +154,30 @@ export function projectNames(plans: Array<{ project?: string | null }>, projects
   return Array.from(names.values()).sort((left, right) => left.localeCompare(right))
 }
 
-/** "1 plan", "4 plans". Self-contained. */
+/** "1 plan", "4 plans". */
 export function plansText(count: number): string {
   return count === 1 ? '1 plan' : `${count} plans`
 }
 
-/** The project all these plans are in, as a key, empty for "No project". Null when they are in several. Self-contained. */
+/** The project all these plans are in, as a key, empty for "No project". Null when they are in several. */
 export function sharedProject(plans: Array<{ project?: string | null }>): string | null {
   const keys = new Set(plans.map((plan) => (plan.project || '').toLowerCase()))
   return keys.size === 1 ? Array.from(keys)[0]! : null
 }
 
-/** What is told after a move. Self-contained. */
+/** What is told after a move. */
 export function movedText(count: number, project: string | null): string {
   const plans = count === 1 ? 'Plan' : `${count} plans`
   return project ? `${plans} moved to “${project}”.` : `${plans} moved to “No project”.`
 }
 
-/** A project's second line in the list of projects: "7 plans, used 2h ago". Both parts are already text; `used` is empty for a project without plans. Self-contained. */
+/** A project's second line in the list of projects: "7 plans, used 2h ago". Both parts are already text; `used` is empty for a project without plans. */
 export function projectUseText(plans: string, used: string): string {
   if (!used) return 'No plans yet'
   return `${plans}, used ${used === 'Now' ? 'now' : `${used} ago`}`
 }
 
-/** What a rename does, or a merge into `other`, the project that has the typed name. `plans` is null while unknown. Self-contained. */
+/** What a rename does, or a merge into `other`, the project that has the typed name. `plans` is null while unknown. */
 export function renameProjectText(project: string, plans: number | null, other: string | null): string {
   if (!other) return `New plans that agents name “${project}” also go to the new name.`
   if (plans === 0) return `“${other}” is in use. “${project}” has no plans, so only its name goes away.`
@@ -204,7 +188,7 @@ export function renameProjectText(project: string, plans: number | null, other: 
 /** What a new project does before it has a plan. */
 export const NEW_PROJECT_TEXT = 'The project stays on the dashboard without plans. Agents see its name too.'
 
-/** What removing a project does, one paragraph each. `plans` is null while unknown. Self-contained. */
+/** What removing a project does, one paragraph each. `plans` is null while unknown. */
 export function removeProjectText(plans: number | null): string[] {
   if (plans === 0) return ['It has no plans.']
   return [
@@ -216,7 +200,7 @@ export function removeProjectText(plans: number | null): string[] {
 /** What this device remembers about sections: whether the list has them, and the collapsed ones by key. */
 export type GroupingChoice = { on: boolean; closed: string[] }
 
-/** The saved choice, or sections on and all open. Self-contained: the local dashboard script inlines it. */
+/** The saved choice, or sections on and all open. */
 export function readGrouping(): GroupingChoice {
   try {
     const saved = JSON.parse(window.localStorage.getItem('living-plan-dashboard-projects') || '{}')
@@ -226,7 +210,7 @@ export function readGrouping(): GroupingChoice {
   }
 }
 
-/** Self-contained. A browser that refuses storage keeps the choice until the page closes. */
+/** A browser that refuses storage keeps the choice until the page closes. */
 export function saveGrouping(choice: GroupingChoice): void {
   try {
     window.localStorage.setItem('living-plan-dashboard-projects', JSON.stringify(choice))
@@ -235,20 +219,37 @@ export function saveGrouping(choice: GroupingChoice): void {
   }
 }
 
-/**
- * The empty list's line for one filter, such as "No executed plans this week." Open plans are listed
- * whatever the period, so only a filter that can hold finished runs names it. Self-contained.
- */
-export function emptyPlansText(filter: string, period: string): string {
+/** The empty list's line for one tab. */
+export function emptyPlansText(filter: DashboardFilter): string {
   if (filter === 'waiting') return 'No plans are waiting on you.'
-  if (filter === 'active' || filter === 'idle') return `No ${filter} plans.`
-  const when = period === 'week' ? 'this week' : period === 'month' ? 'this month' : 'today'
-  const kind = filter === 'finished' || filter === 'executed' || filter === 'interrupted' ? `${filter} ` : ''
-  return `No ${kind}plans ${when}.`
+  if (filter === 'active') return 'No agent is working on a plan.'
+  if (filter === 'finished') return 'No plans finished in the last 30 days.'
+  return 'No plans yet.'
 }
 
 /** The second line when there is no plan at all. */
 export const EMPTY_PLANS_HINT = 'When an agent serves a plan, it shows up here. Plans that need an answer come first.'
+
+/** A line of steps for each plan, or all the diagrams on one canvas. */
+export type DashboardViewName = 'general' | 'detailed'
+
+/** The view this device showed last. */
+export function readView(): DashboardViewName {
+  try {
+    return JSON.parse(window.localStorage.getItem('living-plan-progress') || '{}')?.view === 'detailed' ? 'detailed' : 'general'
+  } catch {
+    return 'general'
+  }
+}
+
+/** A browser that refuses storage keeps the choice until the page closes. */
+export function saveView(view: DashboardViewName): void {
+  try {
+    window.localStorage.setItem('living-plan-progress', JSON.stringify({ view }))
+  } catch {
+    // Nothing to save to.
+  }
+}
 
 /**
  * The status line under the period tabs once plans have loaded: the period and its window,
@@ -260,7 +261,7 @@ export function dashboardStatusLine(summary: Pick<DashboardSummary, 'label' | 'f
   return range ? `${label} · ${range}` : label
 }
 
-/** The review verdict a finished row reads. Empty when there was none. Self-contained. */
+/** The review verdict a finished row reads. Empty when there was none. */
 export function outcomeLabel(outcome: string | null | undefined): string {
   if (outcome === 'approve') return 'Approved'
   if (outcome === 'deny') return 'Denied'
@@ -270,7 +271,7 @@ export function outcomeLabel(outcome: string | null | undefined): string {
 
 /**
  * Where a plan lives: the name of its folder, and the plan file relative to that folder (the whole
- * path when the file is elsewhere). A hosted plan has no file, so both are empty. Self-contained.
+ * path when the file is elsewhere). A hosted plan has no file, so both are empty.
  */
 export function planPlace(plan: { directory?: string | null; planPath?: string | null }): { folder: string; file: string } {
   const path = String(plan.planPath || '')
@@ -281,24 +282,24 @@ export function planPlace(plan: { directory?: string | null; planPath?: string |
   return { folder, file: inside ? path.slice(directory.length + 1) : path }
 }
 
-/** "2 of 9 phases". Self-contained. */
+/** "2 of 9 phases". */
 export function phasesText(plan: { phaseDone?: number; phaseTotal?: number }): string {
   const total = Number(plan.phaseTotal) || 0
   return total > 0 ? `${Number(plan.phaseDone) || 0} of ${total} phases` : 'No phases'
 }
 
-/** How much of a plan's ring is filled: its finished phases, or its overall progress when it has none. Self-contained. */
+/** How much of a plan's ring is filled: its finished phases, or its overall progress when it has none. */
 export function ringFraction(plan: { phaseDone?: number; phaseTotal?: number; completionRatio?: number }): number {
   const total = Number(plan.phaseTotal) || 0
   return total > 0 ? (Number(plan.phaseDone) || 0) / total : (Number(plan.completionRatio) || 0) / 100
 }
 
-/** "1 question", "3 questions". Self-contained. */
+/** "1 question", "3 questions". */
 export function questionsText(count: number): string {
   return count === 1 ? '1 question' : `${count} questions`
 }
 
-/** How long ago a plan was last used: "Now", "5m", "2h", "6d". A row adds "ago" where it has room. Self-contained. */
+/** How long ago a plan was last used: "Now", "5m", "2h", "6d". A row adds "ago" where it has room. */
 export function usedAgo(usedAt: number, now: number): string {
   const minutes = Math.floor(Math.max(0, now - (Number(usedAt) || 0)) / 60_000)
   if (minutes < 1) return 'Now'
@@ -307,7 +308,7 @@ export function usedAgo(usedAt: number, now: number): string {
   return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`
 }
 
-/** How long a plan has been open, or how long its run took. `duration` is already formatted. Self-contained. */
+/** How long a plan has been open, or how long its run took. `duration` is already formatted. */
 export function durationPhrase(status: string, duration: string): string {
   if (status === 'running') return `Open for ${duration}`
   if (status === 'interrupted') return `Stopped after ${duration}`
@@ -317,22 +318,15 @@ export function durationPhrase(status: string, duration: string): string {
 /** Label and value pairs. */
 export type Fact = [label: string, value: string]
 
-/** What an open row says about its plan, most useful first. */
+/** What an open row says about its plan under the diagram. */
 export type PlanSummary = {
-  /** "2 of 9 phases", under the phase bar. */
-  phases: string
-  /** "1 of 3 answered". Empty when a finished plan asked nothing. */
-  answers: string
-  /** Quiet lines under it: the agent or the result, then when it started. */
+  /** The agent or the result, then when it started. */
   lines: string[]
   /** Where a local plan lives: folder, branch, and file. Empty on the hosted app. */
   place: string
 }
 
-/**
- * An open row's summary, leaving out what the plan does not have. `words` holds the parts each page
- * formats itself. Self-contained: the local dashboard script inlines it.
- */
+/** An open row's summary, leaving out what the plan does not have. */
 export function planSummary(
   plan: {
     status: string
@@ -346,9 +340,6 @@ export function planSummary(
     git?: { isRepo?: boolean; branch?: string | null } | null
   },
   words: {
-    phases: string
-    /** Questions still waiting on the person. */
-    asking: number
     /** "6d ago", or empty when no agent was ever seen. */
     agentSeen: string
     verdict: string
@@ -367,24 +358,15 @@ export function planSummary(
   const mode = plan.mode || 'watch'
   const join = (parts: Array<string | false | null | undefined>) => parts.filter(Boolean).join(' · ')
   const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
-  // The local service can count a question before it counts answers.
-  const answers = asked
-    ? `${Number(plan.interactionDone) || 0} of ${asked} answered`
-    : words.asking > 0
-      ? `${words.asking} to answer`
-      : running
-        ? 'Nothing to answer'
-        : ''
   const agent = plan.agentConnected ? 'Agent connected now' : `No agent connected${words.agentSeen ? `, last seen ${words.agentSeen}` : ''}`
   return {
-    phases: words.phases,
-    answers,
     lines: [
       running && plan.executionActive && plan.executionStep ? `Working on: ${plan.executionStep}` : '',
       running ? agent : join([words.verdict, words.duration]),
       join([
         words.started && `Started ${words.started}`,
         words.version && capital(words.version),
+        asked > 0 && `${Number(plan.interactionDone) || 0} of ${asked} answered`,
         mode !== 'watch' && `${capital(mode)} mode`,
         files > 0 && (files === 1 ? '1 file changed' : `${files} files changed`),
       ]),
@@ -395,7 +377,7 @@ export function planSummary(
 
 /**
  * The activity numbers. The first group is the period's, then what is open now. The hosted app has
- * no folders or git changes, so it leaves those out. `workTime` is already formatted. Self-contained.
+ * no folders or git changes, so it leaves those out. `workTime` is already formatted.
  */
 export function summaryFacts(
   summary: Partial<Omit<DashboardSummary, 'period' | 'label'>>,
