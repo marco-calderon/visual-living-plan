@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { FormEvent, KeyboardEvent, PointerEvent } from 'react'
-import { ArrowUp, Circle, CircleCheck, CircleX, PanelLeft, PanelRight, TriangleAlert, X } from 'lucide-react'
+import { ArrowUp, Circle, CircleCheck, CircleX, MessageSquare, PanelLeft, PanelRight, TriangleAlert, X } from 'lucide-react'
 import { CommentProgress } from './CommentProgress.tsx'
 import { CommentReply, type CommentReplyView } from './CommentReply.tsx'
 import { useFollowNewest } from './followNewest.ts'
@@ -311,7 +311,11 @@ export function AgentMessageTray({
   }
 
   const working = messages.some((message) => message.status === 'working')
-  const label = `${working ? 'Messages in progress' : 'Show messages sent to the agent'}${unread ? ', new reply' : ''}`
+  const label = [
+    working ? 'Messages in progress' : 'Show messages sent to the agent',
+    messages.length > 0 ? `${messages.length} in total` : '',
+    unread ? 'new reply' : '',
+  ].filter(Boolean).join(', ')
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -343,9 +347,10 @@ export function AgentMessageTray({
             aria-expanded={false}
             aria-controls="plan-agent-pane"
             aria-label={label}
+            title="Messages"
             onClick={onToggleClick}
           >
-            {working ? <CommentProgress label="Working" /> : `Messages${messages.length > 0 ? ` ${messages.length}` : ''}`}
+            {working && unread ? <CommentProgress label="Working" /> : <MessageSquare size={20} aria-hidden="true" />}
             {unread ? <span className="plan-agent-new">New reply</span> : null}
           </Button>
         </div>

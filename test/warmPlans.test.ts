@@ -5,12 +5,17 @@ const realFetch = globalThis.fetch
 const realNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
 let asked: string[] = []
 let seq = 7
+let signedIn = true
+let cataloged: unknown[] = []
 
 beforeEach(() => {
   asked = []
+  signedIn = true
+  cataloged = []
   Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true })
   globalThis.fetch = (async (url: string) => {
     asked.push(url)
+    if (!signedIn) return new Response('Sign in required', { status: 401 })
     const account = 'ada'
     return Response.json({ account, seq, full: !url.includes('after='), plans: [], agents: [], removed: [], created: [], measuring: 0 })
   }) as unknown as typeof fetch
@@ -32,7 +37,8 @@ function store(keeps: boolean): OfflineHandle {
     dashboard: (id: string) => rows.get(id) ?? null,
     rememberDashboard: (id: string, payload: unknown) => keeps && rows.set(id, { id, payload, savedAt: Date.now() }),
     catalog: () => [],
-    rememberCatalog: () => undefined,
+    rememberCatalog: (rows: unknown) => cataloged.push(rows),
+    account: () => ({ id: 'me' }),
     noteNetwork: () => undefined,
   } as unknown as OfflineHandle
 }
@@ -79,4 +85,16 @@ test('a newer copy that another tab stored wins over the one in memory', async (
   const row = shared.dashboard('plans')!
   row.savedAt += 1000
   expect(page.savedPlans(shared, 'ada')?.copy.seq).toBe(9)
+})
+
+test('a sign-out in another tab leaves nothing behind: the store stays empty and the copy in memory goes', async () => {
+  const page = await loadPage()
+  await page.syncPlans(store(true), 'ada')
+  cataloged = []
+  signedIn = false
+  const cleared = store(true)
+  await page.syncOwnedPlans(cleared)
+  expect(cataloged).toEqual([])
+  expect(cleared.dashboard('plans')).toBeNull()
+  expect(page.savedPlans(cleared)).toBeNull()
 })

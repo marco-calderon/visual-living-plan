@@ -47,6 +47,8 @@ export function hideBarsOnScroll(): void {
     if (!phone.matches || y <= downBy) return show()
     if (!byTouch || grew) {
       turn = y
+      // The page got shorter under a reader who was near its end.
+      if (root.dataset.bars === 'hidden' && max - y <= endWithin) root.dataset.bars = 'end'
       return
     }
     const hidden = root.dataset.bars !== undefined
@@ -68,4 +70,8 @@ export function hideBarsOnScroll(): void {
   document.addEventListener('focusin', onUse)
   document.addEventListener('click', onUse, true)
   phone.addEventListener('change', show)
+  // The Messages sheet covers the bottom buttons. They are there when it closes, also by a drag, which is not a click.
+  new MutationObserver(() => {
+    if (!root.dataset.messagesPane) show()
+  }).observe(root, { attributes: true, attributeFilter: ['data-messages-pane'] })
 }

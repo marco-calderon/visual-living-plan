@@ -164,7 +164,7 @@ for (const size of [
       const ids: string[] = []
       for (let index = 1; index <= 12; index += 1) ids.push(await post(page, `Message ${index}`))
       await open(page)
-      await expect(page.locator('.plan-agent-toggle')).toHaveText('Messages 12')
+      await expect(page.locator('.plan-agent-toggle')).toHaveAccessibleName(/, 12 in total/)
       await reply(page, ids[0]!, 'Reply to the oldest')
       await expect(page.locator('.plan-agent-new')).toBeAttached()
       await expect(panel(page)).toBeHidden()
@@ -186,7 +186,7 @@ for (const size of [
       const texts = Array.from({ length: 8 }, (_, index) => `Part comment ${index + 1}`)
       let last = ''
       for (const text of texts) last = await post(page, text, partId, kind)
-      await expect(page.locator('.plan-agent-toggle')).toHaveText(`Messages ${texts.length}`)
+      await expect(page.locator('.plan-agent-toggle')).toHaveAccessibleName(new RegExp(`, ${texts.length} in total`))
       await reply(page, last, 'Part reply')
 
       const chat = page.locator('.plan-comment-chat')
@@ -238,7 +238,7 @@ for (const size of [
         const kind = (await part.getAttribute('data-plan-kind'))!
         const ids: string[] = []
         for (let index = 1; index <= 12; index += 1) ids.push(await post(page, `Part comment ${index}`, partId, kind))
-        await expect(page.locator('.plan-agent-toggle')).toHaveText('Messages 12')
+        await expect(page.locator('.plan-agent-toggle')).toHaveAccessibleName(/, 12 in total/)
         await reply(page, ids[6]!, 'Middle reply')
         const chat = page.locator('.plan-comment-chat')
         await expect(chat.getByText('Middle reply')).toBeInViewport()

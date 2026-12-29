@@ -55,6 +55,32 @@ test.describe('phone', () => {
     await expectBars(page, { top: true, bottom: true })
   })
 
+  test('the bars come back when the Messages sheet is dragged closed', async ({ page }) => {
+    await open(page)
+    await page.locator('.plan-agent-toggle').tap()
+    const pane = page.locator('.plan-agent-pane')
+    await expect.poll(() => pane.evaluate((node) => node.getBoundingClientRect().height)).toBeGreaterThan(250)
+    // The plan behind the sheet.
+    await swipe(page, 200, 6, 280)
+    await expect.poll(() => onScreen(page, '.titlebar')).toBe(false)
+    const handle = (await page.locator('.plan-agent-sheet-handle').boundingBox())!
+    await page.mouse.move(195, handle.y + 8)
+    await page.mouse.down()
+    await page.mouse.move(195, handle.y + 300, { steps: 30 })
+    await page.mouse.up()
+    await expect(pane).toBeHidden()
+    await expectBars(page, { top: true, bottom: true })
+    expect(await onScreen(page, '.plan-agent-toggle')).toBe(true)
+  })
+
+  test('the buttons at the bottom come back when the page gets shorter up to the reader', async ({ page }) => {
+    await open(page)
+    await swipe(page, 450)
+    await expectBars(page, { top: false, bottom: false })
+    await page.addStyleTag({ content: '.shell { height: 700px; min-height: 0; overflow: hidden }' })
+    await expectBars(page, { top: false, bottom: true })
+  })
+
   test('a jump that no finger made leaves the bars', async ({ page }) => {
     await open(page)
     await page.evaluate(() => window.scrollTo(0, 900))

@@ -35,11 +35,16 @@ export function warmingAllowed(): boolean {
  */
 let latest: PlansRead | null = null
 
+/** The copy in the device store. */
+function storedPlans(engine: OfflineHandle | null): Pick<PlansRead, 'copy' | 'savedAt'> | null {
+  const row = engine?.dashboard(PLANS_KEY)
+  const copy = readPlanCopy(row?.payload)
+  return row && copy ? { copy, savedAt: row.savedAt } : null
+}
+
 /** This device's copy, or null when it has none. With `account`, also null when it is the copy of someone else. */
 export function savedPlans(engine: OfflineHandle | null, account?: string): PlansRead | null {
-  const stored = engine?.dashboard(PLANS_KEY)
-  const copy = readPlanCopy(stored?.payload)
-  const reads = [stored && copy ? { copy, savedAt: stored.savedAt } : null, latest]
+  const reads = [storedPlans(engine), latest]
     .filter((read) => read !== null)
     .filter((read) => account === undefined || read.copy.account === account)
   // Another tab can have stored a newer copy.
@@ -65,7 +70,10 @@ async function readChanges(engine: OfflineHandle | null, account?: string): Prom
   const saved = savedPlans(store, account)
   try {
     const response = await fetch(changesPath(saved?.copy ?? null, Date.now()), { cache: 'no-store', credentials: 'include' })
-    if (response.status === 401) throw new SignedOut('Sign in to read your plans.')
+    if (response.status === 401) {
+      latest = null
+      throw new SignedOut('Sign in to read your plans.')
+    }
     if (!response.ok) throw new Error('Could not read your plans.')
     const changes = (await response.json()) as PlanChanges
     const savedAt = Date.now()
@@ -100,7 +108,9 @@ export async function syncOwnedPlans(engine: OfflineHandle | null): Promise<void
   // A list that is opening reads now. Wait for it, so both do not ask.
   await reading
   try {
-    const saved = savedPlans(engine)
+    // Not `latest`: a sign-out in another tab empties the store, and this must not fill it again. The
+    // server is asked instead, and it says who is signed in.
+    const saved = storedPlans(engine)
     if (saved && !dashboardFetchDue(saved.savedAt, Date.now())) {
       syncOwnedCatalog(engine, saved.copy)
       await warmOwnedPlans(engine)
