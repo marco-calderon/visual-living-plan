@@ -97,3 +97,17 @@ export function DropdownMenuGroupLabel({ className, ...props }: MenuPrimitive.Gr
     />
   )
 }
+
+export function DropdownMenuRadioGroup(props: MenuPrimitive.RadioGroup.Props) {
+  return <MenuPrimitive.RadioGroup data-slot="dropdown-menu-radio-group" {...props} />
+}
+
+export function DropdownMenuRadioItem({ className, ...props }: MenuPrimitive.RadioItem.Props) {
+  return (
+    <MenuPrimitive.RadioItem
+      data-slot="dropdown-menu-radio-item"
+      className={className ? `plan-menu-item ${className}` : 'plan-menu-item'}
+      {...props}
+    />
+  )
+}

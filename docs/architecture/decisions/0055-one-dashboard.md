@@ -1,6 +1,6 @@
 # ADR 0055: The General and Detailed views are the dashboard
 
-- Status: Accepted
+- Status: Accepted. The list follows the period since [ADR 0056](0056-time-filter.md)
 - Date: 2026-12-28
 - Replaces: the page of its own and its address in [ADR 0052](0052-progress-page.md), and the local dashboard without React in [ADR 0049](0049-plan-projects.md), [ADR 0050](0050-manage-projects.md), and [ADR 0051](0051-move-plans-between-projects.md)
 

@@ -2,11 +2,14 @@ import type { PlanRecord } from './processRecord'
 
 export type DashboardPeriod = 'day' | 'week' | 'month'
 
+/** What the dashboard page can show: one period, or every plan it lists. */
+export type DashboardRange = DashboardPeriod | 'all'
+
 /** Finished plans stay in the dashboard's list this long. */
 export const FINISHED_PLANS_MS = 30 * 24 * 60 * 60_000
 
 export type DashboardSummary = {
-  period: DashboardPeriod
+  period: DashboardRange
   label: string
   from: number
   to: number
@@ -124,13 +127,14 @@ function zonedStart(period: DashboardPeriod, now: number, timeZone: string): num
   return midnight - (wallClock(estimate, timeZone) - estimate)
 }
 
-const PERIOD_LABEL: Record<DashboardPeriod, string> = { day: 'Today', week: 'This week', month: 'This month' }
+const PERIOD_LABEL: Record<DashboardRange, string> = { all: 'All plans', day: 'Today', week: 'This week', month: 'This month' }
 
 /**
  * Calendar window ending at `now`. Week starts Monday. Days are the runtime's own unless a time zone
- * is given: the hosted Worker runs in UTC, so the page sends the person's zone.
+ * is given: the hosted Worker runs in UTC, so the page sends the person's zone. `all` has no start.
  */
-export function periodRange(period: DashboardPeriod, now: number, timeZone?: string): { from: number; to: number; label: string } {
+export function periodRange(period: DashboardRange, now: number, timeZone?: string): { from: number; to: number; label: string } {
+  if (period === 'all') return { from: 0, to: now, label: PERIOD_LABEL[period] }
   if (timeZone) return { from: zonedStart(period, now, timeZone), to: now, label: PERIOD_LABEL[period] }
   if (period === 'day') {
     const start = new Date(now)
@@ -164,13 +168,16 @@ export function lastUsedAt(
   return Math.max(plan.startedAt, plan.heartbeatAt || 0, plan.agentSeenAt ?? 0, plan.lastActiveAt ?? 0)
 }
 
-function overlaps(plan: PlanRecord, from: number, to: number): boolean {
-  if (plan.startedAt > to) return false
-  // A plan nobody closed stays open for weeks. It counts only in the periods it was used in.
-  return lastUsedAt(plan, to) >= from
+/** True for a plan used at or after `from`. A plan nobody closed stays open for weeks, and is only in the periods it was used in. */
+export function usedSince(plan: Parameters<typeof lastUsedAt>[0], from: number, now: number): boolean {
+  return lastUsedAt(plan, now) >= from
 }
 
-export function buildDashboard(records: PlanRecord[], period: DashboardPeriod, now = Date.now(), timeZone?: string): DashboardPayload {
+function overlaps(plan: PlanRecord, from: number, to: number): boolean {
+  return plan.startedAt <= to && usedSince(plan, from, to)
+}
+
+export function buildDashboard(records: PlanRecord[], period: DashboardRange, now = Date.now(), timeZone?: string): DashboardPayload {
   const range = periodRange(period, now, timeZone)
   const newest = [...records].sort((left, right) => right.startedAt - left.startedAt)
   const inRange = newest.filter((plan) => overlaps(plan, range.from, range.to))

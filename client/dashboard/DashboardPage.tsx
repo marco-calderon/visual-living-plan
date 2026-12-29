@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChartNoAxesColumn, ChevronDown, CircleCheck, CircleQuestionMark, Ellipsis, Folder, Layers, List, ListChecks, LoaderCircle, RefreshCcw, Workflow, type LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import type { DashboardPeriod } from "../../src/dashboard.ts";
+import type { DashboardRange } from "../../src/dashboard.ts";
 import { dragPlans, type PlanDragOptions } from "../../src/dashboardDrag.ts";
 import {
   DASHBOARD_TABS,
@@ -19,9 +19,9 @@ import {
   projectNames,
   questionsText,
   readGrouping,
-  readView,
+  readDashboardChoice,
   saveGrouping,
-  saveView,
+  saveDashboardChoice,
   sharedProject,
   summaryFacts,
   type DashboardFilter,
@@ -34,7 +34,7 @@ import { dashboardLoadingCss, ROW_SKELETON_WIDTHS } from "../../src/dashboardLoa
 import { foldSection, reducedMotion, type SectionFold, zoomToView } from "../../src/dashboardMotion.ts";
 import { dashboardRowsCss, GROUP_ROWS_SHOWN, keepDismissOffRows, rowClicks, ROWS_SHOWN, rowsStill } from "../../src/dashboardRows.ts";
 import type { ProgressPlan } from "../../src/planSteps.ts";
-import { dashboardOf, withoutPlan, withPlansMoved, withProjectCreated, withProjectRenamed, type PlanCopy } from "../../src/planSync.ts";
+import { dashboardOf, plansByRange, withoutPlan, withPlansMoved, withProjectCreated, withProjectRenamed, type PlanCopy } from "../../src/planSync.ts";
 import type { PlansRead } from "../offline/warmPlans.ts";
 import { loadDiagrams, ProgressBoard } from "../progress/lazyDiagrams.tsx";
 import { readAgain } from "../queryClient.tsx";
@@ -46,16 +46,11 @@ import { DashboardPopover } from "./DashboardPopover.tsx";
 import { DashboardSearch } from "./DashboardSearch.tsx";
 import { ManageProjects, type ProjectsView } from "./ManageProjects.tsx";
 import { MoveToProject } from "./MoveToProject.tsx";
+import { PeriodMenu } from "./PeriodMenu.tsx";
 import { PlanRow } from "./PlanRow.tsx";
 import "../execution.css";
 import "../progress/progress.css";
 import "./dashboard.css";
-
-const PERIODS: Array<{ id: DashboardPeriod; label: string; aria?: string }> = [
-  { id: "day", label: "Today" },
-  { id: "week", label: "Week", aria: "This week" },
-  { id: "month", label: "Month", aria: "This month" },
-];
 
 /** The same shapes and colors as the status icons in the rows. */
 const TAB_ICONS: Record<DashboardFilter, LucideIcon> = {
@@ -88,9 +83,6 @@ export type DashboardSource = {
 export type DashboardPageProps = {
   /** The same object for as long as the page shows the same account. */
   source: DashboardSource;
-  /** What the activity numbers count. The list does not depend on it. */
-  period: DashboardPeriod;
-  onPeriod: (period: DashboardPeriod) => void;
   /** The page's title bar around these controls. */
   bar: (controls: ReactNode) => ReactNode;
 };
@@ -107,10 +99,16 @@ const MEASURING_MS = 1500;
  * Every plan, by project: a line of steps for each one (General), or all the diagrams on one canvas
  * (Detailed). The hosted app and the local service show this same page.
  */
-export function DashboardPage({ source, period, onPeriod, bar }: DashboardPageProps) {
+export function DashboardPage({ source, bar }: DashboardPageProps) {
   const [view, setView] = useState<DashboardViewName>("general");
-  // The server cannot read this device's choice.
-  useLayoutEffect(() => setView(readView()), []);
+  /** The time filter of both views and of the activity numbers. */
+  const [range, setRange] = useState<DashboardRange>("all");
+  // The server cannot read this device's choices.
+  useLayoutEffect(() => {
+    const saved = readDashboardChoice();
+    setView(saved.view);
+    setRange(saved.range);
+  }, []);
   const [filter, setFilter] = useState<DashboardFilter>("all");
   const [searching, setSearching] = useState(false);
   /** The one open row. */
@@ -248,7 +246,7 @@ export function DashboardPage({ source, period, onPeriod, bar }: DashboardPagePr
   const read = dashboard.data?.copy;
   const copy = useMemo(() => read && drops.reduce((moved, drop) => withPlansMoved(moved, drop.ids, drop.project || null), read), [read, drops]);
   // Every read and every minute count the period again: a new day may have begun.
-  const latest = useMemo(() => (copy ? dashboardOf(copy, period) : null), [copy, period, dashboard.dataUpdatedAt, minute]);
+  const latest = useMemo(() => (copy ? dashboardOf(copy, range) : null), [copy, range, dashboard.dataUpdatedAt, minute]);
   const still = useRef(latest);
   if (!moving) still.current = latest;
   const payload = moving ? still.current : latest;
@@ -260,7 +258,7 @@ export function DashboardPage({ source, period, onPeriod, bar }: DashboardPagePr
     if (!payload || shift === "quiet") return;
     const timer = window.setTimeout(() => setShift("quiet"), 240);
     return () => window.clearTimeout(timer);
-  }, [payload, shift, filter]);
+  }, [payload, shift, filter, range]);
 
   // Refresh fades the rows in the commit that brings them, before paint, rather than whenever the
   // await resumes, which React may render apart from the new rows. A moving row holds them back.
@@ -298,7 +296,7 @@ export function DashboardPage({ source, period, onPeriod, bar }: DashboardPagePr
   function chooseView(next: DashboardViewName) {
     if (next === (wanted.current ?? view)) return;
     wanted.current = next;
-    saveView(next);
+    saveDashboardChoice({ view: next });
     const show = () =>
       flushSync(() => {
         toggled.current = wanted.current !== view;
@@ -309,7 +307,7 @@ export function DashboardPage({ source, period, onPeriod, bar }: DashboardPagePr
         setView(wanted.current ?? next);
       });
     // Without plans both views say the same.
-    if (plans.length === 0) return show();
+    if (allPlans.length === 0) return show();
     zoomToView(next, show, next === "detailed" ? loadDiagrams() : undefined);
   }
 
@@ -319,6 +317,15 @@ export function DashboardPage({ source, period, onPeriod, bar }: DashboardPagePr
     setShowAll(false);
     setFullGroups([]);
     setFilter(next);
+  }
+
+  function chooseRange(next: DashboardRange) {
+    if (next === range) return;
+    setShift("swap");
+    setShowAll(false);
+    setFullGroups([]);
+    setRange(next);
+    saveDashboardChoice({ range: next });
   }
 
   function chooseGrouping(next: GroupingChoice) {
@@ -444,28 +451,31 @@ export function DashboardPage({ source, period, onPeriod, bar }: DashboardPagePr
     return true;
   }
 
-  const plans = useMemo(() => payload?.plans ?? [], [payload]);
-  const projects = projectNames(plans, payload?.projects);
+  const allPlans = useMemo(() => payload?.plans ?? [], [payload]);
+  const inRange = useMemo(() => plansByRange(allPlans), [allPlans]);
+  /** The plans of the chosen period. Both views and the tabs' counts have only these. */
+  const plans = inRange[range];
+  const projects = projectNames(allPlans, payload?.projects);
   /** Selected plans that are still there. */
-  const selected = selection?.filter((id) => plans.some((plan) => plan.id === id)) ?? [];
-  const plansOf = (ids: string[]) => plans.filter((plan) => ids.includes(plan.id));
+  const selected = selection?.filter((id) => allPlans.some((plan) => plan.id === id)) ?? [];
+  const plansOf = (ids: string[]) => allPlans.filter((plan) => ids.includes(plan.id));
   const nameOf = (ids: string[]) => (ids.length === 1 ? plansOf(ids)[0]?.title || "Untitled plan" : plansText(ids.length));
   const now = Date.now();
   const reader = planReader(now);
-  // The canvas always has every plan. It is laid out again only when the plans change.
+  // The canvas has every plan of the period. It is laid out again only when the plans change.
   const board = useMemo(() => {
     const read = planReader(Date.now());
     return groupPlans(listPlans(plans, "all", read), read);
   }, [plans]);
-  const detailed = view === "detailed" && plans.length > 0;
+  const detailed = view === "detailed" && allPlans.length > 0;
   const count = (id: DashboardFilter) => listPlans(plans, id, reader).length;
   const rows = listPlans(plans, filter, reader);
   // Without a project on any plan there is nothing to group.
   /** Projects the person made have a section also without a plan. */
   const made = (payload?.projects ?? []).filter((project) => project.created);
-  const grouped = grouping.on && (made.length > 0 || plans.some((plan) => plan.project));
-  // An empty project has nothing to wait on, work on, or finish, so only All shows it.
-  const groups = grouped ? groupPlans(rows, reader, filter === "all" ? made.map((project) => project.name) : []) : [];
+  const grouped = grouping.on && (made.length > 0 || allPlans.some((plan) => plan.project));
+  // An empty project has nothing to wait on, work on, or finish, and was not used in a period, so only All shows it.
+  const groups = grouped ? groupPlans(rows, reader, filter === "all" && range === "all" ? made.map((project) => project.name) : []) : [];
   const limit = showAll ? rows.length : Math.max(ROWS_SHOWN, listPlans(rows, "waiting", reader).length);
   const shown = rows.slice(0, limit);
   const hidden = rows.length - shown.length;
@@ -607,7 +617,7 @@ export function DashboardPage({ source, period, onPeriod, bar }: DashboardPagePr
     return items;
   };
 
-  const views = (
+  const viewButtons = (
     <div className="progress-views" role="group" aria-label="View">
       <Tooltip>
         <TooltipTrigger render={<button type="button" aria-label="General" aria-pressed={view === "general"} onClick={() => chooseView("general")} />}>
@@ -634,16 +644,33 @@ export function DashboardPage({ source, period, onPeriod, bar }: DashboardPagePr
     </div>
   );
 
+  /** At the same position in both views. */
+  const views = (
+    <div className="dash-lens">
+      <PeriodMenu
+        range={range}
+        counts={payload ? { all: inRange.all.length, day: inRange.day.length, week: inRange.week.length, month: inRange.month.length } : null}
+        onChange={chooseRange}
+      />
+      {viewButtons}
+    </div>
+  );
+
+  const empty = (
+    <div className="dash-empty">
+      <p>{emptyPlansText(detailed ? "all" : filter, allPlans.length > 0 ? range : "all")}</p>
+      {allPlans.length === 0 ? <p>{EMPTY_PLANS_HINT}</p> : null}
+      {allPlans.length > 0 && plans.length === 0 ? (
+        <Button type="button" variant="secondary" onClick={() => chooseRange("all")}>
+          Show all plans
+        </Button>
+      ) : null}
+    </div>
+  );
+
   const controls = (
     <div className="dash-tools">
       <DashboardPopover id="dash-activity" label="Activity numbers" icon={<ChartNoAxesColumn />} fixed>
-        <div className="tabs" role="group" aria-label="Period">
-          {PERIODS.map((item) => (
-            <button key={item.id} type="button" className="dash-tab" aria-pressed={period === item.id} aria-label={item.aria} onClick={() => onPeriod(item.id)}>
-              {item.label}
-            </button>
-          ))}
-        </div>
         <p className="status" aria-live="polite">
           {status}
         </p>
@@ -685,7 +712,8 @@ export function DashboardPage({ source, period, onPeriod, bar }: DashboardPagePr
               {notice}
             </p>
           ) : null}
-          <ProgressBoard groups={board} />
+          {/* Each period opens on its own content, not where the last one was moved to. */}
+          {plans.length > 0 ? <ProgressBoard key={range} groups={board} /> : empty}
         </main>
       </div>
     );
@@ -779,18 +807,15 @@ export function DashboardPage({ source, period, onPeriod, bar }: DashboardPagePr
               </Button>
             </div>
           ) : rows.length === 0 && groups.length === 0 ? (
-            <div className="dash-empty">
-              <p>{emptyPlansText(filter)}</p>
-              {plans.length === 0 ? <p>{EMPTY_PLANS_HINT}</p> : null}
-            </div>
+            empty
           ) : grouped ? (
-            <ul className="dash-rows" data-grouped="" key={filter} ref={listRef}>
+            <ul className="dash-rows" data-grouped="" key={`${filter}:${range}`} ref={listRef}>
               {groups.flatMap(groupItems)}
             </ul>
           ) : (
             <>
-              {/* Keyed by filter so each filter in a quick run fades its own rows in. */}
-              <ul className="dash-rows" key={filter} ref={listRef}>
+              {/* Keyed by filter and period so each filter in a quick run fades its own rows in. */}
+              <ul className="dash-rows" key={`${filter}:${range}`} ref={listRef}>
                 {shown.map(planRow)}
               </ul>
               {hidden > 0 ? (
@@ -800,7 +825,7 @@ export function DashboardPage({ source, period, onPeriod, bar }: DashboardPagePr
               ) : null}
             </>
           )}
-          {plans.length > 0 && (filter === "all" || filter === "finished") ? <p className="dash-footnote">Finished plans stay here for 30 days.</p> : null}
+          {plans.length > 0 && range === "all" && (filter === "all" || filter === "finished") ? <p className="dash-footnote">Finished plans stay here for 30 days.</p> : null}
         </section>
         {selecting && !searching ? (
           <div className="dash-selection" role="group" aria-label="Selected plans">

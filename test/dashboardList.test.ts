@@ -347,14 +347,25 @@ for (const size of WIDTHS) {
         assert.equal(await opener.evaluate((node) => node === document.activeElement), true)
       }
 
+      const listed = await titles(page)
+      const choosePeriod = async (name: string) => {
+        // On a phone the numbers cover the filter.
+        await page.keyboard.press('Escape')
+        await page.getByRole('button', { name: /^Period: / }).click()
+        await page.getByRole('menuitemradio', { name: new RegExp(`^${name}`) }).click()
+        await page.getByRole('button', { name: `Period: ${name}` }).waitFor()
+        await page.getByRole('button', { name: 'Activity numbers' }).click()
+      }
+      // The numbers of all plans come from the list, and those of a period from the service.
       await page.getByRole('button', { name: 'Activity numbers' }).click()
+      assert.match(await page.locator('#dash-activity .dash-facts').innerText(), /Plans used\s+5/)
+      await choosePeriod('Today')
       const numbers = await page.locator('#dash-activity').boundingBox()
       assert.ok(numbers && numbers.x >= 0 && numbers.x + numbers.width <= size.width)
       assert.match(await page.locator('#dash-activity .dash-facts').innerText(), /Plans used\s+3[^]*Agents connected\s+1 of 4/)
-      // The period changes the numbers, and not the list.
-      const listed = await titles(page)
-      await page.getByRole('button', { name: 'This week' }).click()
+      await choosePeriod('This week')
       assert.match(await page.locator('#dash-activity .dash-facts').innerText(), /Plans used\s+9/)
+      await choosePeriod('All')
       assert.deepEqual(await titles(page), listed)
     } finally {
       await page.close()

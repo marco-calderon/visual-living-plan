@@ -624,7 +624,7 @@ ${dashboardDragCss()}
       .titlebar .brand { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .dash-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px 0; margin-bottom: var(--space-xs); }
       .dash-bar .dash-search { display: contents; }
-      .dash-bar .progress-views { order: -1; }
+      .dash-bar .dash-lens { order: -1; }
       .dash-search-open { display: inline-grid; }
       .dash-search .dash-icon-btn { order: 0; }
       .dash-search:not([data-open]) .dash-search-box { display: none; }

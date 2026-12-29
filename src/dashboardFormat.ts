@@ -2,6 +2,7 @@ import {
   lastUsedAt,
   openQuestions,
   planActivity,
+  type DashboardRange,
   type DashboardSummary,
   type PlanActivity,
 } from './dashboard'
@@ -219,12 +220,27 @@ export function saveGrouping(choice: GroupingChoice): void {
   }
 }
 
-/** The empty list's line for one tab. */
-export function emptyPlansText(filter: DashboardFilter): string {
-  if (filter === 'waiting') return 'No plans are waiting on you.'
+/** The time filter's choices, in the order of its menu. */
+export const DASHBOARD_RANGES: Array<{ id: DashboardRange; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'day', label: 'Today' },
+  { id: 'week', label: 'This week' },
+  { id: 'month', label: 'This month' },
+]
+
+/** The empty list's line for one tab in one period. */
+export function emptyPlansText(filter: DashboardFilter, range: DashboardRange = 'all'): string {
+  // An agent works now, so the period does not matter.
   if (filter === 'active') return 'No agent is working on a plan.'
-  if (filter === 'finished') return 'No plans finished in the last 30 days.'
-  return 'No plans yet.'
+  if (range === 'all') {
+    if (filter === 'waiting') return 'No plans are waiting on you.'
+    if (filter === 'finished') return 'No plans finished in the last 30 days.'
+    return 'No plans yet.'
+  }
+  const when = { day: 'today', week: 'this week', month: 'this month' }[range]
+  if (filter === 'waiting') return `No plans used ${when} are waiting on you.`
+  if (filter === 'finished') return `No plans finished ${when}.`
+  return `No plans used ${when}.`
 }
 
 /** The second line when there is no plan at all. */
@@ -233,26 +249,33 @@ export const EMPTY_PLANS_HINT = 'When an agent serves a plan, it shows up here. 
 /** A line of steps for each plan, or all the diagrams on one canvas. */
 export type DashboardViewName = 'general' | 'detailed'
 
-/** The view this device showed last. */
-export function readView(): DashboardViewName {
+/** What this device showed last: the view and the period. The first visit is General with all plans. */
+export type DashboardChoice = { view: DashboardViewName; range: DashboardRange }
+
+export function readDashboardChoice(): DashboardChoice {
+  let saved: Partial<Record<keyof DashboardChoice, unknown>> | null = null
   try {
-    return JSON.parse(window.localStorage.getItem('living-plan-progress') || '{}')?.view === 'detailed' ? 'detailed' : 'general'
+    saved = JSON.parse(window.localStorage.getItem('living-plan-progress') || '{}')
   } catch {
-    return 'general'
+    // Nothing usable is saved.
+  }
+  return {
+    view: saved?.view === 'detailed' ? 'detailed' : 'general',
+    range: DASHBOARD_RANGES.find((item) => item.id === saved?.range)?.id ?? 'all',
   }
 }
 
-/** A browser that refuses storage keeps the choice until the page closes. */
-export function saveView(view: DashboardViewName): void {
+/** Saves one of the two. A browser that refuses storage keeps the choice until the page closes. */
+export function saveDashboardChoice(choice: Partial<DashboardChoice>): void {
   try {
-    window.localStorage.setItem('living-plan-progress', JSON.stringify({ view }))
+    window.localStorage.setItem('living-plan-progress', JSON.stringify({ ...readDashboardChoice(), ...choice }))
   } catch {
     // Nothing to save to.
   }
 }
 
 /**
- * The status line under the period tabs once plans have loaded: the period and its window,
+ * The status line over the activity numbers once plans have loaded: the period and its window,
  * such as "Today · Nov 15, 12:00 AM – 9:24 PM". Loading, errors, and offline replace it.
  */
 export function dashboardStatusLine(summary: Pick<DashboardSummary, 'label' | 'from' | 'to'>): string {

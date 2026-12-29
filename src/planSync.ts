@@ -1,4 +1,4 @@
-import { buildDashboard, FINISHED_PLANS_MS, type DashboardPeriod, type DashboardSummary } from './dashboard'
+import { buildDashboard, FINISHED_PLANS_MS, periodRange, usedSince, type DashboardPeriod, type DashboardRange, type DashboardSummary } from './dashboard'
 import { listProjects, type ProjectSummary } from './planProject'
 import type { ProgressPlan } from './planSteps'
 
@@ -68,20 +68,30 @@ function plansNow(copy: PlanCopy, now: number): ProgressPlan[] {
 
 /**
  * The dashboard: open plans and those that finished lately, whatever the period, and the activity
- * numbers of one period in this device's time zone.
+ * numbers of one period in this device's time zone. The numbers of `all` are those of the listed plans.
  */
-export function dashboardOf(copy: PlanCopy, period: DashboardPeriod, now = Date.now()): DashboardView {
+export function dashboardOf(copy: PlanCopy, range: DashboardRange, now = Date.now()): DashboardView {
   const all = plansNow(copy, now)
+  const plans = all.filter((plan) => plan.endedAt == null || plan.endedAt >= now - FINISHED_PLANS_MS).sort((left, right) => right.startedAt - left.startedAt)
   const listed = () =>
     listProjects(
       copy.plans.map((plan) => ({ id: plan.id, project: plan.project ?? null, usedAt: Math.max(plan.startedAt, plan.lastActiveAt ?? 0) })),
       copy.created,
     ).projects
   return {
-    plans: all.filter((plan) => plan.endedAt == null || plan.endedAt >= now - FINISHED_PLANS_MS).sort((left, right) => right.startedAt - left.startedAt),
-    summary: copy.summaries?.[period] ?? buildDashboard(all, period, now).summary,
+    plans,
+    summary: range === 'all' ? buildDashboard(plans, range, now).summary : (copy.summaries?.[range] ?? buildDashboard(all, range, now).summary),
     projects: copy.projects ?? listed(),
   }
+}
+
+/** The listed plans of each period, by when each was last used in this device's time zone. */
+export function plansByRange(plans: ProgressPlan[], now = Date.now()): Record<DashboardRange, ProgressPlan[]> {
+  const used = (period: DashboardPeriod) => {
+    const { from } = periodRange(period, now)
+    return plans.filter((plan) => usedSince(plan, from, now))
+  }
+  return { all: plans, day: used('day'), week: used('week'), month: used('month') }
 }
 
 const same = (left: string | null | undefined, right: string) => (left ?? '').toLowerCase() === right.toLowerCase()
