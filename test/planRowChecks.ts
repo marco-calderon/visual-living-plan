@@ -42,7 +42,7 @@ export async function rowsStill(page: Page) {
   await page.waitForFunction(
     () =>
       !document.querySelector('.dash-row[data-open="closing"]') &&
-      Array.from(document.querySelectorAll('.dash-row-fold')).every((node) => node.getAnimations().length === 0),
+      Array.from(document.querySelectorAll('.dash-row-fold, .dash-rows > li')).every((node) => node.getAnimations().length === 0),
   )
 }
 

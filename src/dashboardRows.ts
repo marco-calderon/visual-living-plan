@@ -164,7 +164,7 @@ export function rowClicks(): (event: MouseEvent, row: Element, toggle: () => voi
 }
 
 /**
- * Resolves once no row in the list grows or shrinks, and no plan is dragged. A read that answers
+ * Resolves once no row or section in the list moves, and no plan is dragged. A read that answers
  * while one does is shown after it: new or reordered elements would cut the movement short.
  */
 export async function rowsStill(list: Element): Promise<void> {
@@ -174,7 +174,10 @@ export async function rowsStill(list: Element): Promise<void> {
       await new Promise((resolve) => dragged.addEventListener('plandragend', resolve, { once: true }))
       continue
     }
-    const moving = Array.from(list.querySelectorAll('.dash-row-fold')).flatMap((fold) => fold.getAnimations())
+    const moving = Array.from(list.querySelectorAll('.dash-row-fold, .dash-rows > li'))
+      .flatMap((item) => item.getAnimations())
+      // One that holds its last frame until its rows are gone has nothing to wait for.
+      .filter((animation) => animation.playState !== 'finished')
     if (moving.length === 0) return
     await Promise.allSettled(moving.map((animation) => animation.finished))
   }

@@ -208,3 +208,26 @@ On a phone, the bars leave the screen while you scroll down, so more of the page
 ### Notes
 
 No registry restart needed for hosted plans. Local plans need the service to run this version.
+
+## 2.60.2
+
+**PR:** #PRNUM
+
+**Bump:** patch
+
+### Summary
+
+Plans and projects on the dashboard move to their new place, so you can see where they go.
+
+### Bugs fixed
+
+- A plan that you drop on another project glides there from your pointer, and the other plans move with it. Before, it appeared there with no movement, and only after the host answered.
+
+### Improvements
+
+- A project opens and closes with a movement. Click again midway to turn it around.
+- With reduced motion set on your device, the rows do not move.
+
+### Notes
+
+If a move fails, the plan goes back and a message says so. Local plans need the service to run this version.

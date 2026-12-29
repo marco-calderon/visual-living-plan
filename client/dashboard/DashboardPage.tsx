@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChartNoAxesColumn, ChevronDown, Ellipsis, Folder, List, ListChecks, RefreshCcw, Workflow } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import type { DashboardPeriod } from "../../src/dashboard.ts";
 import { dragPlans, type PlanDragOptions } from "../../src/dashboardDrag.ts";
 import {
@@ -30,6 +31,7 @@ import {
   type PlanGroup,
 } from "../../src/dashboardFormat.ts";
 import { dashboardLoadingCss, ROW_SKELETON_WIDTHS } from "../../src/dashboardLoading.ts";
+import { foldSection, reducedMotion, type SectionFold } from "../../src/dashboardMotion.ts";
 import { dashboardRowsCss, GROUP_ROWS_SHOWN, keepDismissOffRows, rowClicks, ROWS_SHOWN, rowsStill } from "../../src/dashboardRows.ts";
 import type { ProgressPlan } from "../../src/planSteps.ts";
 import { dashboardOf, withoutPlan, withPlansMoved, withProjectCreated, withProjectRenamed, type PlanCopy } from "../../src/planSync.ts";
@@ -104,7 +106,7 @@ export function DashboardPage({ source, period, onPeriod, bar }: DashboardPagePr
   const [searching, setSearching] = useState(false);
   /** The one open row. */
   const [openPlan, setOpenPlan] = useState<string | null>(null);
-  /** True while a row grows or shrinks. */
+  /** True while rows move. */
   const [moving, setMoving] = useState(false);
   const listRef = useRef<HTMLUListElement>(null);
   const [rowClick] = useState(rowClicks);
@@ -124,6 +126,8 @@ export function DashboardPage({ source, period, onPeriod, bar }: DashboardPagePr
   const [asked, setAsked] = useState<string[] | null>(null);
   /** The selected plans. Null while no selection is on. */
   const [selection, setSelection] = useState<string[] | null>(null);
+  /** Drops the host has not confirmed yet. The plans already show in their new project. */
+  const [drops, setDrops] = useState<Array<{ ids: string[]; project: string }>>([]);
   const [toast, setToast] = useState("");
   useEffect(() => {
     if (!toast) return;
@@ -232,7 +236,8 @@ export function DashboardPage({ source, period, onPeriod, bar }: DashboardPagePr
   }, [moving]);
 
   // New rows wait until then (see rowsStill).
-  const copy = dashboard.data?.copy;
+  const read = dashboard.data?.copy;
+  const copy = useMemo(() => read && drops.reduce((moved, drop) => withPlansMoved(moved, drop.ids, drop.project || null), read), [read, drops]);
   // Every read and every minute count the period again: a new day may have begun.
   const latest = useMemo(() => (copy ? dashboardOf(copy, period) : null), [copy, period, dashboard.dataUpdatedAt, minute]);
   const still = useRef(latest);
@@ -303,7 +308,35 @@ export function DashboardPage({ source, period, onPeriod, bar }: DashboardPagePr
     saveGrouping(next);
   }
 
+  /** The section that grows or shrinks now, and the one to start with after the next drawing. */
+  const fold = useRef<SectionFold | null>(null);
+  const foldNext = useRef<{ key: string; opening: boolean } | null>(null);
+  /** A closed section that still shows its rows, until it has shrunk. */
+  const [shrinking, setShrinking] = useState<string | null>(null);
+
+  useLayoutEffect(() => {
+    const next = foldNext.current;
+    foldNext.current = null;
+    if (!next || !listArea.current) return;
+    const done = () => {
+      fold.current = null;
+      // The rows must be gone before those below them go back to their own places.
+      flushSync(() => setShrinking(null));
+    };
+    fold.current = foldSection(listArea.current, next.key, next.opening, done);
+    if (!fold.current) setShrinking(null);
+  }, [grouping]);
+
   function toggleGroup(key: string) {
+    const opening = grouping.closed.includes(key);
+    const turning = fold.current?.key === key;
+    if (turning) fold.current?.turn();
+    else {
+      fold.current?.end();
+      if (!reducedMotion()) foldNext.current = { key, opening };
+    }
+    if (!opening && (turning || foldNext.current)) setShrinking(key);
+    setMoving(true);
     const closed = grouping.closed.includes(key) ? grouping.closed.filter((other) => other !== key) : [...grouping.closed, key];
     chooseGrouping({ ...grouping, closed });
   }
@@ -336,8 +369,15 @@ export function DashboardPage({ source, period, onPeriod, bar }: DashboardPagePr
     await show((copy) => withProjectCreated(copy, name));
   }
 
+  /** Show where plans go, also when that section is collapsed or cut short. */
+  function openSection(project: string | null) {
+    const key = (project ?? "").toLowerCase();
+    if (grouping.closed.includes(key)) chooseGrouping({ ...grouping, closed: grouping.closed.filter((other) => other !== key) });
+    setFullGroups((full) => (full.includes(key) ? full : [...full, key]));
+  }
+
   /** Move plans to a project, or to none when it is empty. False when the request failed. */
-  async function moveToProject(ids: string[], name: string): Promise<boolean> {
+  async function moveToProject(ids: string[], name: string, dropped = false): Promise<boolean> {
     const response = await fetch(`${source.api}/projects/plans`, {
       method: "PUT",
       credentials: "include",
@@ -347,10 +387,8 @@ export function DashboardPage({ source, period, onPeriod, bar }: DashboardPagePr
     if (!response?.ok) return false;
     const { project, plans: moved } = (await response.json()) as { project: string | null; plans: string[] };
     if (moved.length === 0) return false;
-    // Show where it went, also when that section was collapsed or cut short.
-    const key = (project ?? "").toLowerCase();
-    chooseGrouping({ ...grouping, closed: grouping.closed.filter((other) => other !== key) });
-    setFullGroups((full) => [...full, key]);
+    // A drop opened its section already.
+    if (!dropped) openSection(project);
     await show((copy) => withPlansMoved(copy, moved, project));
     // The selection is done when its plans moved. A drag of another plan leaves it.
     setSelection((selected) => (selected?.some((id) => ids.includes(id)) ? null : selected));
@@ -442,7 +480,17 @@ export function DashboardPage({ source, period, onPeriod, bar }: DashboardPagePr
     home: (ids) => sharedProject(plansOf(ids)),
     onPress: () => setMoving(true),
     onDrop: (ids, project) => {
-      void moveToProject(ids, project).then((ok) => {
+      const drop = { ids, project };
+      // Drawn now, not after the answer, so the rows glide from where they were let go.
+      flushSync(() => {
+        setMoving(false);
+        openSection(project);
+        setDrops((current) => [...current, drop]);
+      });
+      // Until they are there, other changes wait.
+      setMoving(true);
+      void moveToProject(ids, project, true).catch(() => false).then((ok) => {
+        setDrops((current) => current.filter((other) => other !== drop));
         if (!ok) setToast(ids.length === 1 ? "Could not move the plan. Try again." : "Could not move the plans. Try again.");
       });
     },
@@ -491,7 +539,7 @@ export function DashboardPage({ source, period, onPeriod, bar }: DashboardPagePr
   const groupItems = (group: PlanGroup<ProgressPlan>) => {
     const open = !grouping.closed.includes(group.key);
     const head = <GroupHead key={`group:${group.key}`} group={group} open={open} onToggle={() => toggleGroup(group.key)} offline={offline} onManage={manageProjects} />;
-    if (!open) return [head];
+    if (!open && shrinking !== group.key) return [head];
     if (group.plans.length === 0)
       return [
         head,

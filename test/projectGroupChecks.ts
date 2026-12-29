@@ -164,6 +164,7 @@ export async function checkSections({ page }: ProjectHost) {
   await head(page, 'Recipe box').locator('.dash-ask').waitFor()
   assert.equal(await head(page, 'Recipe box').locator('.dash-ask').innerText(), '2 questions')
   assert.equal(await head(page, 'Recipe box').getAttribute('aria-expanded'), 'false')
+  await rowsStill(page)
   assert.deepEqual(await under(page, 'Recipe box'), [])
   assert.equal(await page.evaluate(() => document.activeElement?.querySelector('.dash-group-name')?.textContent), 'Recipe box')
 
@@ -482,6 +483,7 @@ async function pointer(page: Page) {
     goTo,
     /** Down on the title of a plan, and held there for `hold` ms. */
     async press(id: string, hold = 450) {
+      await rowsStill(page)
       const title = rowPart(page, id, '.dash-row-title')
       await title.evaluate((node) => node.scrollIntoView({ block: 'center', behavior: 'instant' }))
       const box = (await title.boundingBox())!
@@ -607,6 +609,7 @@ export async function checkDrag({ page, server }: ProjectHost) {
   await hand.toSection('Community garden')
   await hand.release()
   await toasted(page, 'Could not move the plan. Try again.')
+  await rowsStill(page)
   assert.deepEqual(await under(page, 'Trail guide'), ['Move the recipe box to the new search index', 'Podcast notes template'])
   server.failing = false
 
@@ -624,6 +627,149 @@ export async function checkDrag({ page, server }: ProjectHost) {
   await hand.goTo(120, 300)
   await noDrag(page)
   await hand.release()
+}
+
+type Item = { name: string; top: number; bottom: number; clip: string }
+
+/**
+ * Stops the movement of the list `share` of the way through it, and measures every item there. The
+ * list must be moving.
+ */
+const stopAt = (page: Page, share: number) =>
+  page.evaluate((share) => {
+    const items = [...document.querySelectorAll<HTMLElement>('.dash-rows > li')]
+    const moves = items.flatMap((item) => item.getAnimations())
+    if (moves.length === 0) throw new Error('nothing moves')
+    for (const move of moves) {
+      move.pause()
+      move.currentTime = Number(move.effect!.getTiming().duration) * share
+    }
+    return items.map((item): Item => {
+      const box = item.getBoundingClientRect()
+      return { name: item.dataset.plan ?? item.dataset.project ?? item.className, top: box.top, bottom: box.bottom, clip: getComputedStyle(item).clipPath }
+    })
+  }, share)
+const goOn = (page: Page) => page.evaluate(() => document.querySelectorAll('.dash-rows > li').forEach((item) => item.getAnimations().forEach((move) => move.play())))
+const places = (page: Page) =>
+  page.locator('.dash-rows > li').evaluateAll((items) => items.map((item) => ({ name: (item as HTMLElement).dataset.plan ?? (item as HTMLElement).dataset.project ?? item.className, top: item.getBoundingClientRect().top })))
+const topOf = (items: Array<{ name: string; top: number }>, name: string) => items.find((item) => item.name === name)!.top
+const near = (one: number, other: number, what: string) => assert.ok(Math.abs(one - other) <= 1.5, `${what}: ${one} and ${other}`)
+
+/** A dropped plan glides from the pointer to its new place, before the host answers, and the other rows glide with it. */
+export async function checkDropMotion({ page, server }: ProjectHost) {
+  await head(page, 'Trail guide').waitFor()
+  await page.evaluate(() => {
+    // Holds the movement at its first frame, however slow the test is.
+    new MutationObserver(() => {
+      if (!document.querySelector('.dash-list[data-landing]')) return
+      for (const item of document.querySelectorAll('.dash-rows > li')) for (const move of item.getAnimations()) move.pause()
+    }).observe(document.querySelector('.dash-list')!, { attributes: true, attributeFilter: ['data-landing'] })
+  })
+  let answer = () => {}
+  const asked = new Promise<void>((resolve) => (answer = resolve))
+  await page.route('**/projects/plans', async (route) => {
+    await asked
+    await route.fallback()
+  })
+  const hand = await pointer(page)
+  await hand.press('recipe')
+  await hand.toSection('Trail guide')
+  await page.locator('.dash-drop').waitFor()
+  const lifted = (await page.locator('.dash-ghost').boundingBox())!
+  const before = await places(page)
+  await hand.release()
+  await page.locator('.dash-row[data-landed]').waitFor()
+
+  const start = await stopAt(page, 0)
+  assert.deepEqual(server.moves, [], 'the host has not answered')
+  near(topOf(start, 'recipe'), lifted.y, 'the plan starts at the pointer')
+  for (const name of ['trail', 'podcast', 'community garden', 'bed-0']) near(topOf(start, name), topOf(before, name), name)
+  assert.equal(await page.locator('.dash-ghost').count(), 0)
+  assert.deepEqual(await under(page, 'Trail guide'), ['Move the recipe box to the new search index', 'Trail map offline mode', 'Podcast notes template'])
+  await goOn(page)
+  await rowsStill(page)
+  assert.equal(await page.locator('[data-landed], [data-landing]').count(), 0)
+  assert.equal(await toast(page).innerText(), '')
+  const after = await places(page)
+  answer()
+  await toasted(page, 'Plan moved to “Trail guide”.')
+  assert.deepEqual(await places(page), after, 'the answer moves nothing')
+
+  // With reduced motion nothing changes its place on the way.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await hand.press('trail')
+  await hand.toSection('Community garden')
+  await hand.release()
+  await page.locator('.dash-row[data-landed]').waitFor()
+  const quiet = await stopAt(page, 0)
+  await goOn(page)
+  await rowsStill(page)
+  for (const { name, top } of await places(page)) near(topOf(quiet, name), top, name)
+  await toasted(page, 'Plan moved to “Community garden”.')
+}
+
+/** A section grows and shrinks: an edge uncovers its rows, and what is below moves with that edge. */
+export async function checkSectionMotion({ page }: ProjectHost) {
+  await head(page, 'Trail guide').waitFor()
+  await rowsStill(page)
+  /** A click, and the movement held `share` of the way before a frame passes. */
+  const click = async (name: string, share: number) => {
+    await page.evaluate(async (name) => {
+      ;[...document.querySelectorAll<HTMLElement>('.dash-group-toggle')].find((one) => one.textContent?.includes(name))!.click()
+      await new Promise((resolve) => setTimeout(resolve))
+      for (const item of document.querySelectorAll('.dash-rows > li')) for (const move of item.getAnimations()) move.pause()
+    }, name)
+    return stopAt(page, share)
+  }
+  /** The lowest edge of the rows of "Trail guide" that show. */
+  const edge = (items: Item[]) =>
+    Math.max(...items.filter((item) => ['trail', 'podcast'].includes(item.name)).map((item) => {
+      const cut = Number(/^inset\(\S+ \S+ (-?[\d.]+)px/.exec(item.clip)?.[1] ?? 0)
+      return cut >= item.bottom - item.top - 0.1 ? 0 : item.bottom - cut
+    }))
+
+  const open = await places(page)
+  const start = await click('Trail guide', 0)
+  assert.equal(await head(page, 'Trail guide').getAttribute('aria-expanded'), 'false')
+  for (const { name, top } of open) near(topOf(start, name), top, name)
+  for (const share of [0.05, 0.15, 0.3]) {
+    const midway = await stopAt(page, share)
+    near(edge(midway), topOf(midway, 'community garden'), `the edge at ${share}`)
+    near(topOf(midway, 'trail'), topOf(open, 'trail'), 'its rows stay where they are')
+  }
+  const last = await stopAt(page, 0.999)
+  await goOn(page)
+  await rowsStill(page)
+  assert.deepEqual(await under(page, 'Trail guide'), [])
+  const shut = await places(page)
+  for (const { name, top } of shut) near(topOf(last, name), top, name)
+
+  // It opens the same way, and a click midway turns it around.
+  const opening = await click('Trail guide', 0)
+  for (const { name, top } of shut) near(topOf(opening, name), top, name)
+  await stopAt(page, 0.1)
+  await goOn(page)
+  await head(page, 'Trail guide').dispatchEvent('click')
+  assert.equal(await head(page, 'Trail guide').getAttribute('aria-expanded'), 'false')
+  await rowsStill(page)
+  assert.deepEqual(await places(page), shut)
+  await head(page, 'Trail guide').click()
+  await rowsStill(page)
+  assert.deepEqual(await places(page), open)
+
+  // At the end of the page the window has less to show, and still nothing jumps.
+  await page.setViewportSize({ width: page.viewportSize()!.width, height: 560 })
+  await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }))
+  await click('Community garden', 0)
+  const low = await stopAt(page, 0.9999)
+  await goOn(page)
+  await rowsStill(page)
+  for (const { name, top } of await places(page)) near(topOf(low, name), top, `${name} at the end of the page`)
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await head(page, 'Community garden').click()
+  assert.equal((await under(page, 'Community garden')).length, 5)
+  assert.equal(await page.evaluate(() => [...document.querySelectorAll('.dash-rows > li')].flatMap((item) => item.getAnimations()).length), 0)
 }
 
 /** A plan held near the edge of the window scrolls the page to the sections that are out of sight. */
@@ -891,6 +1037,7 @@ export async function checkPressDuringRefresh({ page, server }: ProjectHost) {
   assert.equal(server.moves.length, 1)
 
   if (isPhone(page)) return
+  await rowsStill(page)
   const ring = (await rowPart(page, 'recipe', '.dash-ring').boundingBox())!
   await page.mouse.move(ring.x + 10, ring.y + 20)
   await page.mouse.down()

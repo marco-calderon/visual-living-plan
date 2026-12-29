@@ -1,3 +1,5 @@
+import { easeOut, reducedMotion } from './dashboardMotion'
+
 /** Drag a plan row to another project. It draws with DOM calls only, over whatever draws the rows. */
 
 export type PlanDragOptions = {
@@ -8,7 +10,7 @@ export type PlanDragOptions = {
   home: (ids: string[]) => string | null
   /** A press on a row, which can become a drag. New rows wait from here on. */
   onPress?: () => void
-  /** Dropped on the section of a project, or of "No project" (empty). */
+  /** Dropped on the section of a project, or of "No project" (empty). It draws the plans there before it returns, so they can glide to it. */
   onDrop: (ids: string[], project: string) => void
 }
 
@@ -21,6 +23,7 @@ export type PlanDragOptions = {
  */
 export function dragPlans(area: HTMLElement, options: PlanDragOptions): () => void {
   const HOLD_MS = 350
+  const LAND_MS = 250
   let press: { id: string; row: HTMLElement; x: number; y: number; touch: boolean; pointer: number; timer: number } | null = null
   let drag: {
     ids: string[]
@@ -38,6 +41,10 @@ export function dragPlans(area: HTMLElement, options: PlanDragOptions): () => vo
     at: number
     loop: number
   } | null = null
+  /** Set by a drop: draws the plans in their new section. stop() then leaves the lifted row for it. */
+  let drop: (() => void) | null = null
+  /** Ends the glide of the last drop early. */
+  let settle: (() => void) | null = null
   /** The finger that is still down has held a row, so its release is no tap. */
   let held = false
 
@@ -71,6 +78,7 @@ export function dragPlans(area: HTMLElement, options: PlanDragOptions): () => vo
   function lift() {
     if (!press) return
     window.clearTimeout(press.timer)
+    settle?.()
     const { row, y } = press
     const ids = options.plansWith(press.id)
     const box = row.getBoundingClientRect()
@@ -179,9 +187,61 @@ export function dragPlans(area: HTMLElement, options: PlanDragOptions): () => vo
 
   function onUp(event: PointerEvent) {
     if (!press || event.pointerId !== press.pointer) return
-    const done = drag
+    if (drag?.target !== undefined) {
+      const { ids, target, ghost } = drag
+      const { id } = press
+      drop = () => land(id, ids, target, ghost)
+    }
     stop()
-    if (done?.target !== undefined) options.onDrop(done.ids, done.target)
+  }
+
+  /**
+   * Draws the dropped plans in their new section, and moves every row there from where it was on the
+   * screen. The dropped rows start at the lifted row, which they replace. With reduced motion they
+   * only fade in.
+   */
+  function land(id: string, ids: string[], target: string, ghost: HTMLElement) {
+    const items = () => Array.from(area.querySelectorAll<HTMLElement>('.dash-rows > li, .dash-rows ~ *'))
+    const before = new Map(items().map((item) => [item, item.getBoundingClientRect().top]))
+    const lifted = ghost.getBoundingClientRect().top
+    const { boxShadow } = getComputedStyle(ghost)
+    // Its styles keep the browser from scrolling to make up for the rows that change.
+    area.dataset.landing = ''
+    options.onDrop(ids, target)
+    ghost.remove()
+    undim()
+
+    const still = reducedMotion()
+    const timing = { duration: LAND_MS, easing: easeOut(area) }
+    const drawn = items().map((item) => ({ item, plan: item.dataset.plan, box: item.getBoundingClientRect() }))
+    const landed: HTMLElement[] = []
+    const glides: Animation[] = []
+    for (const { item, plan, box } of drawn) {
+      if (plan && ids.includes(plan)) {
+        landed.push(item)
+        item.dataset.landed = plan === id ? 'first' : ''
+        glides.push(item.animate(still ? { opacity: [0.35, 1] } : { transform: [`translateY(${lifted - box.top}px)`, 'none'], boxShadow: [boxShadow, 'none'] }, timing))
+        continue
+      }
+      if (still) continue
+      const from = before.get(item)
+      if (from === undefined) glides.push(item.animate({ opacity: [0, 1] }, timing))
+      else if (Math.abs(from - box.top) >= 1) glides.push(item.animate({ transform: [`translateY(${from - box.top}px)`, 'none'] }, timing))
+    }
+    const end = () => {
+      if (settle !== end) return
+      settle = null
+      for (const glide of glides) glide.cancel()
+      for (const item of landed) delete item.dataset.landed
+      delete area.dataset.landing
+    }
+    settle = end
+    void Promise.allSettled(glides.map((glide) => glide.finished)).then(end)
+  }
+
+  /** The places of the dragged rows show in full again. */
+  function undim() {
+    for (const row of area.querySelectorAll<HTMLElement>('[data-dragged]')) delete row.dataset.dragged
   }
 
   /** The click that follows the release of a dragging mouse is part of the drag, also when Escape ended it. */
@@ -219,14 +279,17 @@ export function dragPlans(area: HTMLElement, options: PlanDragOptions): () => vo
     listen(false)
     if (drag) {
       cancelAnimationFrame(drag.loop)
-      drag.ghost.remove()
+      if (!drop) drag.ghost.remove()
       drag.frame.remove()
       drag = null
     }
     delete document.documentElement.dataset.planDrag
-    for (const row of area.querySelectorAll<HTMLElement>('[data-dragged]')) delete row.dataset.dragged
+    const dropped = drop
+    drop = null
+    if (!dropped) undim()
     // rowsStill() waits for this before it draws new rows. The click of this press comes first.
     window.setTimeout(() => {
+      dropped?.()
       if (press) return
       delete area.dataset.dragging
       area.dispatchEvent(new Event('plandragend'))
@@ -251,6 +314,7 @@ export function dragPlans(area: HTMLElement, options: PlanDragOptions): () => vo
   area.addEventListener('dragstart', keepPress)
   return () => {
     stop()
+    settle?.()
     area.removeEventListener('pointerdown', onDown)
     area.removeEventListener('touchmove', onTouch)
     area.removeEventListener('touchend', onTouch)
@@ -279,6 +343,10 @@ export function dashboardDragCss(): string {
       pointer-events: none;
     }
     .dash-ghost .dash-row { border-bottom: 0; }
+    /* A dropped row on its way to its place looks like the lifted one, over the other rows and under the title bar. */
+    .dash-list[data-landing] { overflow-anchor: none; }
+    .dash-row[data-landed] { position: relative; z-index: 3; margin: 0 -10px; padding: 0 10px; border-bottom-color: transparent; border-radius: 12px; background: var(--canvas); }
+    .dash-row[data-landed="first"] { z-index: 4; }
     .dash-ghost-count { position: absolute; top: -10px; left: -4px; display: grid; place-items: center; box-sizing: border-box; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 999px; background: var(--primary); color: var(--on-primary); font-size: 13px; font-weight: 700; }
     /* The section a plan would go to. Under the title bar, over the rows. */
     .dash-drop {
