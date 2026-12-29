@@ -665,7 +665,8 @@ export async function openBrowserStore(signal: AbortSignal, returning = false): 
   const older = ['day', 'week', 'month', 'progress'].filter((id) => dashboards.has(id))
   if (older.length > 0) writers.dashboards?.({ put: [], drop: older })
   handle.hydrated = true
-  seedFromDocument()
+  // A page that came back can be from before a log out. The host answers whether the plan is still theirs.
+  if (!returning) seedFromDocument()
   void refreshPlan()
   void loadCatalog()
   void flushSettings().then(() => loadSettings())

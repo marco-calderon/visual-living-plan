@@ -304,7 +304,8 @@ No registry restart needed. Hosted plans only.
 
 ### Bugs fixed
 
-- After *Log out* with one tab open, the plan titles and the account stayed in the browser's storage. The page now waits until they are removed, for 3 seconds at most, and then opens the login page.
+- After *Log out* with one tab open, the plan titles and the account stayed in the browser's storage. The page now waits for up to 3 seconds until they are removed, and then opens the login page.
+- *Back* after *Log out* showed the last plan again and saved it in the browser again. It now opens the login page.
 
 ### Notes
 
