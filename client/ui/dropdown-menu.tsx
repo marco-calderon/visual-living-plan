@@ -111,3 +111,14 @@ export function DropdownMenuRadioItem({ className, ...props }: MenuPrimitive.Rad
     />
   )
 }
+
+/** Stays open when it is pressed, so more than one can be chosen. */
+export function DropdownMenuCheckboxItem({ className, ...props }: MenuPrimitive.CheckboxItem.Props) {
+  return (
+    <MenuPrimitive.CheckboxItem
+      data-slot="dropdown-menu-checkbox-item"
+      className={className ? `plan-menu-item ${className}` : 'plan-menu-item'}
+      {...props}
+    />
+  )
+}

@@ -39,3 +39,21 @@ You can filter the dashboard by day, week, and month, in General and in Detailed
 ### Notes
 
 A plan is in a period when you or an agent last used it then. A plan that waits for your answer is hidden too when it was last used earlier: choose All to see it. Search finds plans of every period. Local plans need the service to run this version.
+
+## 2.63.0
+
+**PR:** [#259](https://github.com/marco-calderon/visual-living-plan/pull/259)
+
+**Bump:** minor
+
+### Summary
+
+The dashboard's filter menu also has your projects.
+
+### New features
+
+- Choose one or more projects in the filter menu, together with a period. General, Detailed, and the activity numbers show only those plans, and your device keeps the choice. The filter button names the project, or shows how many are chosen.
+
+### Notes
+
+Search still finds plans of every project. Local plans need the service to run this version.

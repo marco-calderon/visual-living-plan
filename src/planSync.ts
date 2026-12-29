@@ -1,5 +1,5 @@
 import { buildDashboard, listedFrom, periodRange, usedSince, type DashboardPeriod, type DashboardRange, type DashboardSummary } from './dashboard'
-import { listProjects, type ProjectSummary } from './planProject'
+import { inProjects, listProjects, type ProjectSummary } from './planProject'
 import type { ProgressPlan } from './planSteps'
 
 /** What `GET /api/account/changes` answers. */
@@ -67,9 +67,10 @@ function plansNow(copy: PlanCopy, now: number): ProgressPlan[] {
 
 /**
  * The dashboard: open plans and those that finished lately, whatever the period, and the activity
- * numbers of one period in this device's time zone. The numbers count the listed plans, each once, as the time filter does.
+ * numbers of one period in this device's time zone. The numbers count the listed plans, each once, as the filter
+ * does. `chosen` has the keys of the chosen projects, and is empty for all of them.
  */
-export function dashboardOf(copy: PlanCopy, range: DashboardRange, now = Date.now()): DashboardView {
+export function dashboardOf(copy: PlanCopy, range: DashboardRange, now = Date.now(), chosen: string[] = []): DashboardView {
   const from = listedFrom(now)
   const plans = plansNow(copy, now)
     .filter((plan) => plan.endedAt == null || plan.endedAt >= from)
@@ -81,7 +82,7 @@ export function dashboardOf(copy: PlanCopy, range: DashboardRange, now = Date.no
     ).projects
   return {
     plans,
-    summary: buildDashboard(plans, range, now).summary,
+    summary: buildDashboard(inProjects(plans, chosen), range, now).summary,
     projects: copy.projects ?? listed(),
   }
 }

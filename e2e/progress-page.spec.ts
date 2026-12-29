@@ -13,9 +13,9 @@ let server: HostedServer
 
 /** Choose a period in the time filter. */
 async function choosePeriod(page: Page, name: string): Promise<void> {
-  await page.getByRole('button', { name: /^Period: / }).click()
+  await page.getByRole('button', { name: /^Filter: / }).click()
   await page.getByRole('menuitemradio', { name: new RegExp(`^${name}`) }).click()
-  await expect(page.getByRole('button', { name: `Period: ${name}` })).toBeVisible()
+  await expect(page.getByRole('button', { name: `Filter: ${name}` })).toBeVisible()
 }
 
 test.beforeAll(async () => {
@@ -139,7 +139,7 @@ for (const size of SIZES) {
     await open(page, size)
     await choosePeriod(page, 'This month')
     const views = page.getByRole('group', { name: 'View', exact: true })
-    const period = page.getByRole('button', { name: 'Period: This month' })
+    const period = page.getByRole('button', { name: 'Filter: This month' })
     const general = await views.boundingBox()
     const filter = (await period.boundingBox())!
     // Nothing on the line overlaps, also with the longest name in the filter.
@@ -461,7 +461,7 @@ test('on the narrowest phone the title bar keeps one line, and the view buttons 
   expect((await page.locator('.titlebar').boundingBox())!.height).toBeLessThan(64)
   const views = page.getByRole('group', { name: 'View', exact: true })
   const general = await views.boundingBox()
-  const filter = (await page.getByRole('button', { name: 'Period: All' }).boundingBox())!
+  const filter = (await page.getByRole('button', { name: 'Filter: All' }).boundingBox())!
   expect(filter.x + filter.width).toBeLessThanOrEqual((await page.getByRole('button', { name: 'Search plans' }).boundingBox())!.x)
   await openCanvas(page)
   expect(await views.boundingBox()).toEqual(general)
@@ -496,7 +496,7 @@ test('the time filter is the same in both views, the tabs, and the numbers, and 
   await expect(rows).toHaveCount(4)
   await expect(tab('Waiting 1')).toBeVisible()
 
-  await page.getByRole('button', { name: 'Period: All' }).click()
+  await page.getByRole('button', { name: 'Filter: All' }).click()
   await expect(page.getByRole('menuitemradio')).toHaveText([/^All4/, /^Today1/, /^This week2/, /^This month3/])
   await page.keyboard.press('Escape')
 
@@ -515,7 +515,7 @@ test('the time filter is the same in both views, the tabs, and the numbers, and 
   await choosePeriod(page, 'This month')
   await expect(page.locator('.progress-board-plan')).toHaveCount(3)
   await page.reload()
-  await expect(page.getByRole('button', { name: 'Period: This month' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Filter: This month' })).toBeVisible()
   await expect(page.locator('.progress-board-plan')).toHaveCount(3)
 
   // Without a plan in the period, Detailed stays and says so.
@@ -525,5 +525,83 @@ test('the time filter is the same in both views, the tabs, and the numbers, and 
   await expect(page.getByRole('button', { name: 'Detailed' })).toHaveAttribute('aria-pressed', 'true')
   await page.getByRole('button', { name: 'Show all plans' }).last().click()
   await expect(page.locator('.progress-board-plan')).toHaveCount(4)
-  await expect(page.getByRole('button', { name: 'Period: All' })).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Filter: All' })).toBeFocused()
 })
+
+for (const size of [...SIZES, { name: 'narrow phone', width: 320, height: 640 }, { name: 'small phone', width: 360, height: 640 }, { name: 'tablet', width: 768, height: 900 }]) {
+  test(`${size.name}: the filter shows the chosen projects in both views, the tabs, and the numbers`, async ({ page }) => {
+    const now = new Date(2026, 5, 17, 12)
+    await page.clock.setFixedTime(now)
+    await page.setViewportSize(size)
+    await signUp(page)
+    const steps: Parameters<typeof progressPlan>[4] = [['Draft', 'Phase', 'done'], ['Publish', 'Phase', 'pending']]
+    const used = (id: string, title: string, project: string | null, date: Date, extra: Parameters<typeof progressPlan>[5] = {}) => {
+      const at = date.getTime()
+      return progressPlan(id, title, project, 0, steps, { startedAt: at - 3_600_000, heartbeatAt: at, agentSeenAt: at, lastActiveAt: at, ...extra })
+    }
+    const today = new Date(2026, 5, 17, 9)
+    const plans = [
+      used('trail', 'Trail map', 'Trail guide', today),
+      used('trail-old', 'Podcast notes', 'Trail guide', new Date(2026, 5, 3)),
+      used('pantry', 'Pantry list', 'Recipe box', today, { pendingCount: 1 }),
+      used('loose', 'Compost bay', null, today),
+    ]
+    await page.route(CHANGES, (route) => route.fulfill({ json: changes({ measuring: 0, plans }) }))
+    await page.goto(`${server.url}/dashboard`)
+    const rows = page.locator('.dash-row')
+    const filter = page.getByRole('button', { name: /^Filter: / })
+    const choice = (name: string) => page.getByRole('menuitemcheckbox', { name: new RegExp(`^${name}`) })
+    await expect(rows).toHaveCount(4)
+
+    await filter.click()
+    await expect(page.getByRole('menuitemcheckbox')).toHaveText([/^All projects$/, /^Recipe box1/, /^Trail guide2/, /^No project1/])
+    await expect(choice('All projects')).toBeChecked()
+    // The menu stays open and in place while more than one is chosen.
+    await choice('Trail guide').click()
+    await expect(choice('Trail guide')).toBeChecked()
+    await expect(choice('All projects')).not.toBeChecked()
+    await expect(rows).toHaveCount(2)
+    await choice('No project').click()
+    await expect(rows).toHaveCount(3)
+    await expect(page.getByRole('menuitemradio')).toHaveText([/^All3/, /^Today2/, /^This week2/, /^This month3/])
+    const menu = (await page.getByRole('menu').boundingBox())!
+    expect(menu.x).toBeGreaterThanOrEqual(0)
+    expect(menu.x + menu.width).toBeLessThanOrEqual(size.width)
+    await choice('No project').click()
+    await page.keyboard.press('Escape')
+    await expect(filter).toHaveAccessibleName('Filter: All, Trail guide')
+    await expect(page.getByRole('button', { name: 'All 2', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Waiting 0', exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Activity numbers' }).click()
+    await expect(page.locator('#dash-activity .status')).toContainText('Trail guide')
+    await expect(page.locator('#dash-activity .dash-facts')).toContainText('Plans used2')
+    await page.keyboard.press('Escape')
+
+    // With the longest period, nothing on the line overlaps, and the button is at the same place in both views.
+    await filter.click()
+    await page.getByRole('menuitemradio', { name: /^This month/ }).click()
+    const general = (await filter.boundingBox())!
+    if (size.name.endsWith('phone')) expect(general.x + general.width).toBeLessThanOrEqual((await page.getByRole('button', { name: 'Search plans' }).boundingBox())!.x)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(size.width)
+    const views = page.getByRole('group', { name: 'View', exact: true })
+    const toggle = (await views.boundingBox())!
+    // The name of a project does not push the buttons to another line.
+    expect(Math.abs(general.y - toggle.y)).toBeLessThan(2)
+    await openCanvas(page)
+    expect(await filter.boundingBox()).toEqual(general)
+    expect(await views.boundingBox()).toEqual(toggle)
+    await expect(page.locator('.progress-board-plan')).toHaveCount(2)
+
+    // The device keeps it. Period and projects both apply, and one button clears them.
+    await page.reload()
+    await expect(filter).toHaveAccessibleName('Filter: This month, Trail guide')
+    await expect(page.locator('.progress-board-plan')).toHaveCount(2)
+    await page.clock.setFixedTime(new Date(2026, 5, 18, 12))
+    await filter.click()
+    await page.getByRole('menuitemradio', { name: /^Today/ }).click()
+    await expect(page.getByText('No plans used today in “Trail guide”.')).toBeVisible()
+    await page.getByRole('button', { name: 'Show all plans' }).last().click()
+    await expect(page.locator('.progress-board-plan')).toHaveCount(4)
+    await expect(filter).toHaveAccessibleName('Filter: All')
+  })
+}

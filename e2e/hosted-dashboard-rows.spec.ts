@@ -69,9 +69,9 @@ let server: HostedServer
 
 /** Choose a period in the time filter. */
 async function choosePeriod(page: Page, name: string): Promise<void> {
-  await page.getByRole('button', { name: /^Period: / }).click()
+  await page.getByRole('button', { name: /^Filter: / }).click()
   await page.getByRole('menuitemradio', { name: new RegExp(`^${name}`) }).click()
-  await expect(page.getByRole('button', { name: `Period: ${name}` })).toBeVisible()
+  await expect(page.getByRole('button', { name: `Filter: ${name}` })).toBeVisible()
 }
 
 test.beforeAll(async () => {

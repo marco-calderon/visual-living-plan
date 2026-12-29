@@ -3,7 +3,11 @@ import { test } from 'node:test'
 import {
   dashboardStatusLine,
   durationPhrase,
+  chosenProjects,
   emptyPlansText,
+  projectChoices,
+  projectsText,
+  withProjectKey,
   formatDuration,
   listPlans,
   outcomeLabel,
@@ -109,6 +113,8 @@ test('an empty list names the filter', () => {
   assert.equal(emptyPlansText('all', 'week'), 'No plans used this week.')
   assert.equal(emptyPlansText('waiting', 'day'), 'No plans used today are waiting on you.')
   assert.equal(emptyPlansText('finished', 'month'), 'No plans finished this month.')
+  assert.equal(emptyPlansText('all', 'week', ['Garden']), 'No plans used this week in “Garden”.')
+  assert.equal(emptyPlansText('waiting', 'all', ['Garden', 'Maps']), 'No plans are waiting on you in these projects.')
 })
 
 test('the ring fills with the finished phases and changes shape when a run is over', () => {
@@ -148,4 +154,22 @@ test('the activity numbers leave out files and folders on the hosted app', () =>
   assert.deepEqual([hosted['Plans used'], hosted['Work time'], hosted['Phases done'], hosted['Agents connected']], ['5', '4h 5m', '9 of 24', '1 of 12'])
   assert.equal(hosted['Files modified'], undefined)
   assert.equal(Object.fromEntries(summaryFacts(summary, '4h 5m', true))['Files modified'], '7')
+})
+
+test('the filter offers the projects with a listed plan and those the person made', () => {
+  const plans = [{ project: 'trail guide' }, { project: 'Garden' }, { project: null }]
+  const projects = [{ name: 'Trail guide', created: false }, { name: 'Empty', created: true }, { name: 'Long ago', created: false }]
+  const choices = projectChoices(plans, projects)
+  assert.deepEqual(choices.map((choice) => choice.name), ['Empty', 'Garden', 'Trail guide', 'No project'])
+  assert.deepEqual(chosenProjects(['trail guide', 'gone', ''], choices), ['trail guide', ''])
+  // With one project there is nothing to choose, so an old choice cannot hide a plan.
+  assert.deepEqual(projectChoices([{ project: 'Garden' }]), [])
+  assert.deepEqual(chosenProjects(['garden'], []), [])
+  assert.deepEqual([projectsText(['Garden']), projectsText(['Garden', 'Maps'])], ['Garden', '2 projects'])
+})
+
+test('a renamed project stays chosen, and a removed one leaves its plans in sight', () => {
+  assert.deepEqual(withProjectKey(['garden', 'maps'], 'Garden', 'Yard'), ['yard', 'maps'])
+  assert.deepEqual(withProjectKey(['garden', 'maps'], 'Garden', 'Maps'), ['maps'])
+  assert.deepEqual(withProjectKey(['garden'], 'Garden', null), [''])
 })

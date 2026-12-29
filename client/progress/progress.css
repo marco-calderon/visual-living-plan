@@ -61,7 +61,7 @@
   inset: -4px 0;
 }
 
-/* The time filter and the toggle, side by side in both views. */
+/* The filter and the toggle, side by side in both views. */
 .dash-lens {
   display: flex;
   flex: none;
@@ -110,7 +110,11 @@
 }
 
 .dash-period-menu {
-  min-width: 200px;
+  overflow-y: auto;
+  min-width: 220px;
+  max-width: min(320px, var(--available-width));
+  max-height: var(--available-height);
+  overscroll-behavior: contain;
 }
 
 .plan-menu-popup.dash-period-menu .plan-menu-item[data-checked] {
@@ -119,6 +123,48 @@
 
 .dash-period-menu [data-checked]:not([data-highlighted]) {
   background: var(--surface);
+}
+
+/* A wide window names the chosen projects. Others have room for their number. */
+.dash-period-projects {
+  overflow: hidden;
+  max-width: 160px;
+  color: var(--muted);
+  text-overflow: ellipsis;
+}
+
+.dash-period-badge {
+  display: none;
+  box-sizing: border-box;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  text-align: center;
+}
+
+.dash-period-check {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.dash-period-check svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.dash-period-project {
+  overflow: hidden;
+  flex: 1;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .dash-period-count {
@@ -804,6 +850,15 @@ html:has(main.dashboard .progress-views) {
   text-align: center;
 }
 
+/* Names would push the view buttons to another line. */
+@media (max-width: 980px) {
+  .dash-period-projects { display: none; }
+  .dash-period-badge { display: block; }
+
+  /* The number says that a filter is on, so the icon gives it its room. */
+  .dash-period[data-projects] svg:first-child { display: none; }
+}
+
 @media (max-width: 720px) {
   .progress-page {
     --bar-gap: var(--space-md);
@@ -878,12 +933,13 @@ html:has(main.dashboard .progress-views) {
   }
 }
 
-/* The narrowest phones: first the calendar goes, then the words, which stay in the button's name. */
+/* The narrowest phones: first the icon goes, then the words, which stay in the button's name. */
 @media (max-width: 374px) {
-  .dash-period svg:first-child { display: none; }
+  .dash-period svg:first-child,
+  .dash-period[data-projects] .dash-period-name { display: none; }
 }
 
 @media (max-width: 354px) {
-  .dash-period svg:first-child { display: block; }
-  .dash-period > span { display: none; }
+  .dash-period:not([data-projects]) svg:first-child { display: block; }
+  .dash-period-name { display: none; }
 }
