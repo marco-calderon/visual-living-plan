@@ -191,7 +191,7 @@ The choices *Active*, *Idle*, *Executed*, and *Interrupted* are gone from the op
 
 ## 2.59.0
 
-**PR:** #PRNUM
+**PR:** [#249](https://github.com/marco-calderon/visual-living-plan/pull/249)
 
 **Bump:** minor
 
