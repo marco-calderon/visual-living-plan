@@ -211,7 +211,7 @@ No registry restart needed for hosted plans. Local plans need the service to run
 
 ## 2.60.1
 
-**PR:** #PRNUM
+**PR:** [#{"message":"Validation Failed","errors":[{"resource":"PullRequest","field":"head","code":"invalid"}],"documentation_url":"https://docs.github.com/rest/pulls/pulls#create-a-pull-request","status":"422"}](https://github.com/marco-calderon/visual-living-plan/pull/{"message":"Validation Failed","errors":[{"resource":"PullRequest","field":"head","code":"invalid"}],"documentation_url":"https://docs.github.com/rest/pulls/pulls#create-a-pull-request","status":"422"})
 
 **Bump:** patch
 
