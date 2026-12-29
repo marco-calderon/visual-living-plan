@@ -208,3 +208,22 @@ On a phone, the bars leave the screen while you scroll down, so more of the page
 ### Notes
 
 No registry restart needed for hosted plans. Local plans need the service to run this version.
+
+## 2.60.1
+
+**PR:** #PRNUM
+
+**Bump:** patch
+
+### Summary
+
+On a phone, the buttons at the bottom of a plan come back when you close *Messages*.
+
+### Bugs fixed
+
+- When you scrolled the plan behind the *Messages* sheet and then dragged the sheet closed, the buttons at the bottom stayed hidden until you scrolled up.
+- The same buttons stayed hidden when the plan got shorter while you were near its end.
+
+### Notes
+
+No registry restart needed for hosted plans. Local plans need the service to run this version.
