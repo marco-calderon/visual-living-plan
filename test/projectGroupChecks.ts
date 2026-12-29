@@ -169,7 +169,7 @@ export async function checkSections({ page }: ProjectHost) {
   assert.equal(await page.evaluate(() => document.activeElement?.querySelector('.dash-group-name')?.textContent), 'Recipe box')
 
   // A tab keeps only the sections with plans in it.
-  await page.locator('.dash-tabs .dash-tab', { hasText: 'Finished' }).click()
+  await page.locator('.dash-tabs [data-filter="finished"]').click()
   await page.waitForFunction(() => document.querySelectorAll('.dash-group').length === 1)
   assert.deepEqual(await heads(page), ['Trail guide'])
 
@@ -1002,9 +1002,9 @@ export async function checkNewProject({ page, server }: ProjectHost) {
   await head(page, 'Winter market').waitFor()
   await rowsStill(page)
   assert.match(await page.locator('.dash-group-empty').innerText(), /^No plans yet\. /)
-  await page.locator('.dash-tabs .dash-tab', { hasText: 'Finished' }).click()
+  await page.locator('.dash-tabs [data-filter="finished"]').click()
   await page.waitForFunction(() => document.querySelectorAll('.dash-group').length === 1)
-  await page.locator('.dash-tabs .dash-tab', { hasText: 'All' }).click()
+  await page.locator('.dash-tabs [data-filter="all"]').click()
   await head(page, 'Winter market').waitFor()
 
   // Collapsed and open again.

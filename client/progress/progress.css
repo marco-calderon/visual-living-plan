@@ -43,16 +43,13 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-xs);
+  width: 48px;
   height: 38px;
-  padding: 0 var(--space-md);
+  padding: 0;
   border: 0;
   border-radius: 999px;
   background: transparent;
   color: var(--ink);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 600;
   cursor: pointer;
   transition: background-color 150ms ease, color 150ms ease;
 }
@@ -65,8 +62,8 @@
 }
 
 .progress-views svg {
-  width: 16px;
-  height: 16px;
+  width: 20px;
+  height: 20px;
 }
 
 .progress-views [aria-pressed='true'] {
@@ -598,26 +595,56 @@
   --xy-minimap-mask-background-color-props: color-mix(in srgb, var(--ink) 10%, transparent);
 }
 
-/* Over the canvas: the toggle, the projects under it, and the zoom buttons. */
+/*
+ * Over the canvas: the toggle, the projects beside it, and the zoom buttons.
+ * The toggle is at the position it has in General, so it does not move when the view changes: the
+ * same margins as `main.dashboard`, and the same room for a scroll bar as the list has.
+ */
+html:has(main.dashboard .progress-views) {
+  overflow-y: scroll;
+}
+
+.progress-page {
+  --bar-gap: 24px;
+  --bar-inset: max(var(--space-xxl), calc((100vw - 1180px) / 2 + var(--space-xxl)));
+}
+
 .progress-float {
   position: fixed;
   z-index: 6;
-  top: calc(3.75rem + 12px);
+  top: calc(3.75rem + 1px);
   left: 0;
   right: 0;
-  display: flex;
-  justify-content: center;
+  /* Its scroll bar takes the same room as the one of the list, and does not show. */
+  overflow: hidden scroll;
+  visibility: hidden;
   pointer-events: none;
 }
 
-.progress-float > * {
+.progress-float-bar {
+  box-sizing: border-box;
+  display: flex;
+  justify-content: flex-end;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: var(--bar-gap) var(--space-xxl);
+}
+
+.progress-float-bar > * {
+  visibility: visible;
   pointer-events: auto;
 }
 
 .progress-float-notice {
-  position: absolute;
-  top: 100px;
-  margin: 0;
+  position: fixed;
+  z-index: 6;
+  top: calc(3.75rem + 112px);
+  left: 0;
+  right: 0;
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: calc(100% - 2 * var(--space-md));
+  margin: 0 auto;
   padding: 4px 12px;
   border-radius: 999px;
   background: var(--primary);
@@ -628,15 +655,16 @@
 .progress-projects {
   position: absolute;
   z-index: 5;
-  top: 66px;
-  left: 50%;
+  top: calc(var(--bar-gap) + 4px);
+  /* The room at the sides is for the focus ring. */
+  left: calc(var(--bar-inset) - 8px);
+  /* Up to the toggle. */
+  right: calc(var(--bar-inset) + 128px);
   display: flex;
   gap: var(--space-xs);
-  max-width: 100%;
-  padding: 2px 16px;
+  padding: 2px 8px;
   overflow-x: auto;
   scrollbar-width: none;
-  transform: translateX(-50%);
 }
 
 .progress-projects::-webkit-scrollbar {
@@ -706,12 +734,24 @@
 }
 
 @media (max-width: 720px) {
-  .dash-bar .progress-views {
-    margin-right: var(--space-xs);
+  .progress-page {
+    --bar-gap: var(--space-md);
   }
 
-  .dash-bar .progress-views button {
-    flex: 1;
+  .dash-bar .progress-views {
+    justify-self: start;
+  }
+
+  .progress-float-bar {
+    justify-content: flex-start;
+    padding-inline: var(--space-md);
+  }
+
+  .progress-projects {
+    top: 66px;
+    left: 0;
+    right: 0;
+    padding: 2px var(--space-md);
   }
 
   .progress-steps,
@@ -748,12 +788,5 @@
   .progress-page *::before,
   .progress-page *::after {
     transition: none !important;
-  }
-}
-
-/* A narrow phone has room for the words only. */
-@media (max-width: 359px) {
-  .dash-bar .progress-views svg {
-    display: none;
   }
 }

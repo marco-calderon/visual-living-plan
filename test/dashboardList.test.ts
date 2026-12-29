@@ -312,7 +312,7 @@ for (const size of WIDTHS) {
     const { page } = await open(size)
     try {
       assert.deepEqual(
-        (await page.locator('.dash-tabs .dash-tab').allInnerTexts()).map((text) => text.replace(/\s+/g, ' ')),
+        await page.locator('.dash-tabs .dash-tab').evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute('aria-label'))),
         ['All 5', 'Waiting 2', 'Working 1', 'Finished 1'],
       )
       await page.getByRole('button', { name: 'Waiting 2' }).click()

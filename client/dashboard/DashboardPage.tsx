@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChartNoAxesColumn, ChevronDown, Ellipsis, Folder, List, ListChecks, RefreshCcw, Workflow } from "lucide-react";
+import { ChartNoAxesColumn, ChevronDown, CircleCheck, CircleQuestionMark, Ellipsis, Folder, Layers, List, ListChecks, LoaderCircle, RefreshCcw, Workflow, type LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import type { DashboardPeriod } from "../../src/dashboard.ts";
@@ -40,6 +40,7 @@ import { loadDiagrams, ProgressBoard } from "../progress/lazyDiagrams.tsx";
 import { readAgain } from "../queryClient.tsx";
 import { Button } from "../ui/button.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip.tsx";
 import { useMinute } from "../useMinute.ts";
 import { DashboardPopover } from "./DashboardPopover.tsx";
 import { DashboardSearch } from "./DashboardSearch.tsx";
@@ -55,6 +56,14 @@ const PERIODS: Array<{ id: DashboardPeriod; label: string; aria?: string }> = [
   { id: "week", label: "Week", aria: "This week" },
   { id: "month", label: "Month", aria: "This month" },
 ];
+
+/** The same shapes and colors as the status icons in the rows. */
+const TAB_ICONS: Record<DashboardFilter, LucideIcon> = {
+  all: Layers,
+  waiting: CircleQuestionMark,
+  active: LoaderCircle,
+  finished: CircleCheck,
+};
 
 /** Where the plans come from: the host of this account, or the service on this computer. */
 export type DashboardSource = {
@@ -277,7 +286,7 @@ export function DashboardPage({ source, period, onPeriod, bar }: DashboardPagePr
     }
   }
 
-  /** The toggle is drawn in another place in each view, so the keyboard goes on at the new one. */
+  /** Each view draws its own toggle, at the same position, so the keyboard goes on at the new one. */
   const toggled = useRef(false);
   useLayoutEffect(() => {
     if (toggled.current) document.querySelector<HTMLElement>('.progress-views [aria-pressed="true"]')?.focus({ preventScroll: true });
@@ -591,14 +600,28 @@ export function DashboardPage({ source, period, onPeriod, bar }: DashboardPagePr
 
   const views = (
     <div className="progress-views" role="group" aria-label="View">
-      <button type="button" aria-pressed={view === "general"} onClick={() => chooseView("general")}>
-        <List aria-hidden="true" />
-        General
-      </button>
-      <button type="button" aria-pressed={view === "detailed"} onPointerEnter={() => void loadDiagrams().catch(() => undefined)} onClick={() => chooseView("detailed")}>
-        <Workflow aria-hidden="true" />
-        Detailed
-      </button>
+      <Tooltip>
+        <TooltipTrigger render={<button type="button" aria-label="General" aria-pressed={view === "general"} onClick={() => chooseView("general")} />}>
+          <List aria-hidden="true" />
+        </TooltipTrigger>
+        <TooltipContent side="bottom">General</TooltipContent>
+      </Tooltip>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <button
+              type="button"
+              aria-label="Detailed"
+              aria-pressed={view === "detailed"}
+              onPointerEnter={() => void loadDiagrams().catch(() => undefined)}
+              onClick={() => chooseView("detailed")}
+            />
+          }
+        >
+          <Workflow aria-hidden="true" />
+        </TooltipTrigger>
+        <TooltipContent side="bottom">Detailed</TooltipContent>
+      </Tooltip>
     </div>
   );
 
@@ -646,13 +669,13 @@ export function DashboardPage({ source, period, onPeriod, bar }: DashboardPagePr
         <main className="progress-detailed">
           <h2 className="dash-sr">Diagrams of all plans</h2>
           <div className="progress-float">
-            {views}
-            {notice ? (
-              <p className="progress-float-notice" role="status">
-                {notice}
-              </p>
-            ) : null}
+            <div className="progress-float-bar">{views}</div>
           </div>
+          {notice ? (
+            <p className="progress-float-notice" role="status">
+              {notice}
+            </p>
+          ) : null}
           <ProgressBoard groups={board} />
         </main>
       </div>
@@ -670,17 +693,30 @@ export function DashboardPage({ source, period, onPeriod, bar }: DashboardPagePr
           views={views}
           tabs={
             <div className="dash-tabs" role="group" aria-label="Show plans">
-              {DASHBOARD_TABS.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className="dash-tab"
-                  aria-pressed={filter === item.id}
-                  onClick={() => chooseFilter(item.id)}
-                >
-                  {item.label} {payload ? <span>{count(item.id)}</span> : null}
-                </button>
-              ))}
+              {DASHBOARD_TABS.map((item) => {
+                const Icon = TAB_ICONS[item.id];
+                const plansIn = payload ? count(item.id) : null;
+                return (
+                  <Tooltip key={item.id}>
+                    <TooltipTrigger
+                      render={
+                        <button
+                          type="button"
+                          className="dash-tab"
+                          data-filter={item.id}
+                          aria-label={plansIn === null ? item.label : `${item.label} ${plansIn}`}
+                          aria-pressed={filter === item.id}
+                          onClick={() => chooseFilter(item.id)}
+                        />
+                      }
+                    >
+                      <Icon aria-hidden="true" />
+                      {plansIn === null ? null : <span>{plansIn}</span>}
+                    </TooltipTrigger>
+                    <TooltipContent side="bottom">{item.label}</TooltipContent>
+                  </Tooltip>
+                );
+              })}
             </div>
           }
           viewOptions={

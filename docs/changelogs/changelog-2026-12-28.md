@@ -250,6 +250,30 @@ The *Messages* button on a plan page is now a round button with a chat icon, at 
 
 The number of messages is no longer on the button. A screen reader still says it. No registry restart needed for hosted plans. Local plans need the service to run this version.
 
+## 2.60.3
+
+**PR:** [#253](https://github.com/marco-calderon/visual-living-plan/pull/253)
+
+**Bump:** patch
+
+### Summary
+
+On the dashboard, the *General* and *Detailed* buttons stay at the same position when you change the view, and the buttons over the list are icons.
+
+### Bugs fixed
+
+- *General* and *Detailed* no longer jump to another place when you change the view, on a computer and on a phone.
+
+### Improvements
+
+- *General* and *Detailed* are icons. Point at one to see its name.
+- *All*, *Waiting*, *Working*, and *Finished* are icons with their counts, in the shapes and colors of the status icons in the rows.
+- In *Detailed* on a computer, the buttons for the projects are in one line with the view buttons, at the left.
+
+### Notes
+
+No registry restart needed for hosted plans. Local plans need the service to run this version.
+
 ## 2.60.5
 
 **PR:** [#254](https://github.com/marco-calderon/visual-living-plan/pull/254)
