@@ -30,6 +30,7 @@ import { LoopEdge } from './LoopEdge.tsx'
 import { RoutedEdge } from './RoutedEdge.tsx'
 import { downSide, sideRoom } from './downEdges.ts'
 import { stackedView, stepToShow, type StepBox } from './stackedView.ts'
+import { glideAfterSwipe } from './touchGlide.ts'
 
 const nodeTypes = {
   executionStep: ExecutionStepNode,
@@ -223,6 +224,16 @@ function stepNearest(nodes: ExecutionStepNodeType[], x: number, y: number): stri
   return nearest?.id
 }
 
+/**
+ * This canvas has no edges, so a hard swipe could throw the diagram out of sight. A glide stops, on each
+ * axis, where the middle of the window would leave the steps. A finger can still take it further.
+ */
+function holdMiddle(to: number, from: number, middle: number, start: number, size: number): number {
+  const least = Math.min(from, middle - start - size)
+  const most = Math.max(from, middle - start)
+  return Math.min(most, Math.max(least, to))
+}
+
 /** The steps and their links. A status or label change keeps the shape, and keeps the view. */
 function shapeKey(model: ExecutionCanvasProps['model']): string {
   return `${model.nodes.map((node) => node.id).join(',')}|${model.edges.map((edge) => `${edge.source}>${edge.target}`).join(',')}`
@@ -281,6 +292,27 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
   const modelRef = useRef(model)
   modelRef.current = model
 
+  const gliding = useRef<ReturnType<typeof glideAfterSwipe> | null>(null)
+  useEffect(() => {
+    const host = hostRef.current
+    if (!host) return
+    const glide = glideAfterSwipe(host, {
+      read: getViewport,
+      move(to) {
+        const from = getViewport()
+        const bounds = getNodesBounds(nodesRef.current)
+        const next = {
+          x: holdMiddle(to.x, from.x, host.clientWidth / 2, bounds.x * from.zoom, bounds.width * from.zoom),
+          y: holdMiddle(to.y, from.y, host.clientHeight / 2, bounds.y * from.zoom, bounds.height * from.zoom),
+        }
+        void setViewport({ ...next, zoom: from.zoom })
+        return next
+      },
+    })
+    gliding.current = glide
+    return () => glide.remove()
+  }, [getNodesBounds, getViewport, setViewport])
+
   const focusStep = useCallback(
     (ref: string): boolean => {
       const host = hostRef.current
@@ -321,6 +353,7 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
         })
       ) {
         const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        gliding.current?.stop()
         void fitView({
           nodes: [{ id: node.id }],
           padding: 0.42,
@@ -377,6 +410,7 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
     const host = hostRef.current
     const box = stepBoxes(nodesRef.current).find((item) => item.id === keptStep.current)
     if (!host || !chosenView) return
+    gliding.current?.stop()
     if (!box) {
       // The plan no longer has that step, so there is no place to keep.
       keptStep.current = undefined
@@ -447,6 +481,7 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
       topLeft.y >= bounds.top + marginY &&
       bottomRight.y <= bounds.bottom - marginY
     if (inView) return
+    gliding.current?.stop()
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     void setCenter(node.position.x + width / 2, node.position.y + height / 2, {
       zoom: getViewport().zoom,
