@@ -80,7 +80,10 @@ export function createAuth(env: AuthEnv, baseURL: string) {
     trustedOrigins: [baseURL],
     // Bun test sets NODE_ENV=test, and Better Auth then skips the origin check.
     // Production already runs it. Keep the same check here.
-    advanced: { disableOriginCheck: false },
+    //
+    // Each request makes its own instance, and an instance checks the schema on its first call: about
+    // 150 D1 rows for each request. test/authSchema.test.ts checks the migrations instead.
+    advanced: { disableOriginCheck: false, database: { validateSchema: false } },
     logger: { log: authLog },
     onAPIError: { onError: (error) => reportError('Better Auth request failed', error) },
     emailAndPassword: { enabled: true },
