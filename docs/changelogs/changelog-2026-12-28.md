@@ -208,3 +208,21 @@ On a phone, the bars leave the screen while you scroll down, so more of the page
 ### Notes
 
 No registry restart needed for hosted plans. Local plans need the service to run this version.
+
+## 2.60.1
+
+**PR:** #PRNUM
+
+**Bump:** patch
+
+### Summary
+
+The dashboard asks only for changed plans, also when the browser stops keeping its saved copy.
+
+### Bugs fixed
+
+- After the app came back from the background on a phone, the dashboard could load the full plan list on every read. The open page now keeps its own copy too, so it continues to ask only for changes.
+
+### Notes
+
+No registry restart needed. Hosted plans only.
