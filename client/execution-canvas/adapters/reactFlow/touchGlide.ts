@@ -23,6 +23,8 @@ const RESTED = 60
 /** In pixels per millisecond: below the first a swipe only places the canvas, and below the second it stands still. */
 const LEAST_START = 0.15
 const LEAST = 0.02
+/** A tap can slip this far, in pixels. */
+const SLIP = 10
 const MOST = 5
 
 /** The speed of the finger as it leaves, in pixels per millisecond. */
@@ -30,6 +32,7 @@ export function swipeSpeed(samples: Sample[], end: number): Place {
   const still = { x: 0, y: 0 }
   const last = samples.at(-1)
   if (!last || end - last.time > RESTED) return still
+  if (samples.every((sample) => Math.hypot(last.x - sample.x, last.y - sample.y) <= SLIP)) return still
   const first = samples.find((sample) => last.time - sample.time <= RECENT)!
   const time = last.time - first.time
   if (time <= 0) return still
@@ -45,6 +48,11 @@ export function glide(speed: Place, time: number): { by: Place; speed: Place } {
   const kept = KEPT ** time
   const reach = (1 - kept) / -Math.log(KEPT)
   return { by: { x: speed.x * reach, y: speed.y * reach }, speed: { x: speed.x * kept, y: speed.y * kept } }
+}
+
+/** React Flow moves only for a press here. The buttons and the map are outside its renderer, and links carry `nopan`. */
+function onCanvas({ target }: Event): boolean {
+  return target instanceof Element && target.closest('.react-flow__renderer') !== null && target.closest('.nopan') === null
 }
 
 /**
@@ -92,8 +100,8 @@ export function glideAfterSwipe(host: HTMLElement, canvas: Canvas): { stop(): vo
   const listen = { capture: true, passive: true, signal: off.signal }
   host.addEventListener(
     'pointerdown',
-    () => {
-      caught = frame !== 0
+    (event) => {
+      caught = frame !== 0 && event.target instanceof Element && event.target.closest('.react-flow__renderer') !== null
       stop()
     },
     listen,
@@ -104,8 +112,8 @@ export function glideAfterSwipe(host: HTMLElement, canvas: Canvas): { stop(): vo
     (event) => {
       stop()
       samples = []
-      // A second finger makes it a pinch until all of them have left. The buttons and the map are outside the renderer.
-      swiping = event.touches.length === 1 && event.target instanceof Element && event.target.closest('.react-flow__renderer') !== null
+      // A second finger makes it a pinch until all of them have left.
+      swiping = event.touches.length === 1 && onCanvas(event)
       if (swiping) sample(event)
     },
     listen,

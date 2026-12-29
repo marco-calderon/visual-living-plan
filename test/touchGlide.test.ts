@@ -25,6 +25,11 @@ test('a slow finger, a finger that rested, and a tap do not throw the canvas', (
   assert.deepEqual(swipeSpeed([], 1000), still)
 })
 
+test('a tap that slips a little does not throw the canvas', () => {
+  const slip = swipe(2, 0, 5)
+  assert.deepEqual(swipeSpeed(slip, lastTime(slip)), { x: 0, y: 0 })
+})
+
 test('a very fast swipe keeps its direction at the highest speed', () => {
   const samples = swipe(300, 400)
   const speed = swipeSpeed(samples, lastTime(samples))

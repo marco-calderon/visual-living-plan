@@ -141,4 +141,50 @@ test.describe('the Workflow tab', () => {
     )
     expect(seen).toBe(true)
   })
+
+  const visibleSteps = (page: Page) =>
+    page.locator('.execution-canvas .react-flow__node').evaluateAll(
+      (nodes) =>
+        nodes.filter((node) => {
+          const box = node.getBoundingClientRect()
+          return box.bottom > 0 && box.top < window.innerHeight && box.right > 0 && box.left < window.innerWidth
+        }).length,
+    )
+
+  async function openWorkflow(page: Page): Promise<Point> {
+    await page.goto('/')
+    await page.getByRole('tab', { name: 'Workflow' }).click()
+    await expect(page.locator('.execution-canvas .react-flow__node').first()).toBeVisible()
+    return settled(page)
+  }
+
+  test('a zoom button works on the first tap while the canvas moves', async ({ page }) => {
+    await openWorkflow(page)
+    const zoom = () => page.locator('.react-flow__viewport').evaluate((node) => new DOMMatrix(getComputedStyle(node).transform).a)
+    const button = (await page.getByRole('button', { name: 'Zoom Out' }).boundingBox())!
+    const before = await zoom()
+    await swipe(page, { x: 20, y: 300 }, { x: 20, y: 400 })
+    await page.waitForTimeout(100)
+    await page.touchscreen.tap(button.x + button.width / 2, button.y + button.height / 2)
+    await expect.poll(zoom).toBeLessThan(before - 0.05)
+  })
+
+  test('a swipe on a link, which does not move the canvas, does not throw it either', async ({ page }) => {
+    const start = await openWorkflow(page)
+    const link = await page.evaluate(() => {
+      for (let y = 180; y < window.innerHeight - 220; y += 2) if (document.elementFromPoint(195, y)?.closest('.react-flow__edge')) return y
+      return null
+    })
+    expect(link).not.toBeNull()
+    await swipe(page, { x: 195, y: link! }, { x: 195, y: link! + 100 })
+    expect(await settled(page)).toEqual(start)
+  })
+
+  test('a turn of the phone right after a swipe keeps steps in the window', async ({ page }) => {
+    await openWorkflow(page)
+    await swipe(page, { x: 20, y: 250 }, { x: 20, y: 380 })
+    await page.setViewportSize({ width: 844, height: 390 })
+    await settled(page)
+    expect(await visibleSteps(page)).toBeGreaterThan(0)
+  })
 })

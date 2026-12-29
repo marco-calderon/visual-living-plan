@@ -385,6 +385,7 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
       return
     }
     if (userMoved.current) return
+    gliding.current?.stop()
     if (direction === 'down') {
       const boxes = stepBoxes(nodesRef.current)
       if (boxes.length === 0 || boxes.some((box) => box.width <= 0 || box.height <= 0)) return
@@ -508,6 +509,9 @@ function ReactFlowCanvasInner({ model, readonly = true, onSelectPlanRef }: Execu
     if (placedDirection.current !== direction) {
       placedDirection.current = direction
       framing.current = 'whole'
+      gliding.current?.stop()
+      // Turned as the finger left, before its view was saved. There is no place to keep, so all steps show.
+      if (!chosenView) userMoved.current = false
     }
     if (userMoved.current && chosenView && chosenView.direction !== direction) keptStep.current = chosenView.stepId
     const next = placeMeasuredNodes(nodes, edges, direction)
