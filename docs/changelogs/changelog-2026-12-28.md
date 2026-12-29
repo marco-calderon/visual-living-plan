@@ -109,7 +109,7 @@ The first time you open the page, plans that nobody changed since this version a
 
 ## 2.55.1
 
-**PR:** #TBD
+**PR:** [#245](https://github.com/marco-calderon/visual-living-plan/pull/245)
 
 **Bump:** patch
 
