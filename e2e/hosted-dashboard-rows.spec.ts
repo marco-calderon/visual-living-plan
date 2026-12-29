@@ -41,6 +41,7 @@ function row(id: string, title: string, ago: number, extra: Record<string, unkno
     title,
     mode: 'watch',
     status: 'running',
+    directory: `/plans/${id}/`,
     url: `${server.url}/plans/${id}`,
     historyUrl: `${server.url}/plans/${id}/versions`,
     startedAt: now - ago - DAY,
@@ -83,7 +84,9 @@ async function open(page: Page, size: { name: string; width: number; height: num
   expect(response.ok(), await response.text()).toBe(true)
   await page.route(/\/api\/account\/changes/, (route) => {
     reads += 1
-    return route.fulfill({ json: { account: 'olive', seq: reads, full: true, plans: rows, removed: [], created: projects.created, measuring: 0 } })
+    // The page itself decides what belongs to Today, so a finished plan ends now.
+    const plans = rows.map((entry) => (entry.endedAt ? { ...entry, endedAt: Date.now() } : entry))
+    return route.fulfill({ json: { account: 'olive', seq: reads, full: true, plans, removed: [], created: projects.created, measuring: 0 } })
   })
   await page.route(/\/api\/account\/projects(\/plans)?$/, (route) => {
     return route.fulfill(projects.answer(route.request().method(), new URL(route.request().url()).pathname, route.request().postDataJSON()))
