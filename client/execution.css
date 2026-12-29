@@ -279,6 +279,11 @@ body:has(.plan-agent-dock) .execution-canvas .react-flow__panel.bottom.react-flo
   body:has(.plan-agent-dock) .execution-canvas .react-flow__panel.bottom.react-flow__minimap {
     margin: 0 76px 56px 0;
   }
+
+  /* New reply is wider than the round button. */
+  body:has(.plan-agent-toggle.has-reply) .execution-canvas .react-flow__panel.bottom.react-flow__minimap {
+    margin-right: 160px;
+  }
 }
 
 /* Too short for the map: it would cover the last steps. */

@@ -181,6 +181,10 @@ button.plan-agent-toggle.has-reply {
   color: #fff;
 }
 
+/* Darker under the pointer, or the hover of a plain button puts white words on light gray. */
+button.plan-agent-toggle.has-reply:hover:not(:disabled) { border-color: #095ea8; background: #095ea8; color: #fff; }
+button.plan-agent-toggle.has-reply:active:not(:disabled) { border-color: #084f8d; background: #084f8d; color: #fff; }
+
 .plan-agent-toggle.is-working:not(.has-reply)::after {
   content: '';
   position: absolute;
