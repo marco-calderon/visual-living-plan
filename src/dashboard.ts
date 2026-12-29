@@ -2,6 +2,9 @@ import type { PlanRecord } from './processRecord'
 
 export type DashboardPeriod = 'day' | 'week' | 'month'
 
+/** Finished plans stay on the Progress page this long. */
+export const FINISHED_PLANS_MS = 30 * 24 * 60 * 60_000
+
 export type DashboardSummary = {
   period: DashboardPeriod
   label: string

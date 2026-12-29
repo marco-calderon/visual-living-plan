@@ -16,7 +16,7 @@ const REDIRECT = 'https://claude.ai/api/mcp/auth_callback'
 /** D1 over bun:sqlite with the Worker's migrations applied. */
 function d1(): D1Database {
   const sqlite = new Database(':memory:')
-  for (const name of ['0001_auth.sql', '0002_user_settings.sql', '0003_plan_versions.sql', '0004_one_schema.sql']) {
+  for (const name of ['0001_auth.sql', '0002_user_settings.sql', '0003_plan_versions.sql', '0004_one_schema.sql', '0005_plan_changes.sql']) {
     sqlite.exec(readFileSync(new URL(`../src/migrations/${name}`, import.meta.url), 'utf8'))
   }
   const statementFor = (sql: string, values: unknown[] = []) => {
@@ -298,9 +298,15 @@ test('hosted tools refuse a broken plan and a plan on another account', async ()
 
 test('serve_plan saves the project, and asks for one when the plan names none', async () => {
   const db = d1()
+  let mode = 'watch'
   const plans: HostEnv['PLANS'] = {
     idFromName: () => 'id',
-    get: () => ({ fetch: async () => Response.json({ revision: 1, pending: [], mode: 'watch' }) }),
+    get: () => ({
+      fetch: async (request: Request) => {
+        if (new URL(request.url).pathname === '/api/mode') mode = ((await request.json()) as { mode: string }).mode
+        return Response.json({ revision: 1, pending: [], mode })
+      },
+    }),
   }
   const env = hostEnv(db, plans)
   const alice = addAccount(db, 'alice')
@@ -342,6 +348,9 @@ test('serve_plan saves the project, and asks for one when the plan names none', 
     assert.deepEqual(unnamed.projects, ['Community garden', 'Trail guide'])
     // The person already chose where this one goes.
     assert.equal((await serve({ plan: 'trail-plan-01', source: source() })).project_hint, undefined)
+    // The list shows a review the agent asked for.
+    await client.callTool({ name: 'set_mode', arguments: { plan: named.id, mode: 'review' } })
+    assert.equal((await db.prepare('SELECT mode FROM plans WHERE id = ?').bind(named.id).first<{ mode: string }>())?.mode, 'review')
     const row = await db.prepare('SELECT meta FROM plans WHERE id = ?').bind(named.id).first<{ meta: string }>()
     assert.equal((JSON.parse(row?.meta ?? '{}') as { project?: string }).project, 'Community garden')
   } finally {

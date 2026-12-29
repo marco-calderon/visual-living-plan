@@ -15,7 +15,6 @@ export type AccountPayload = {
     updatedAt?: number
   }
   accounts: Array<{ providerId: string }>
-  plans: Array<{ id: string; title: string; mode: string }>
 }
 
 export type HistoryPayload = {
@@ -44,7 +43,7 @@ export const loadAccount = createServerFn({ method: 'GET' }).handler(async () =>
   const request = getRequest()
   const [{ handleHostRequest }, { env }] = await workerAndEnv()
   const response = await handleHostRequest(
-    new Request(new URL('/api/account', request.url), {
+    new Request(new URL('/api/account?plans=none', request.url), {
       headers: { cookie: request.headers.get('cookie') ?? '' },
     }),
     env,

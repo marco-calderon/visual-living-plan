@@ -129,7 +129,7 @@ test('expected host answers are not logged', async () => {
 
 test('a failed session read is logged once, with its cause', async () => {
   const sqlite = new Database(':memory:')
-  for (const name of ['0001_auth.sql', '0002_user_settings.sql', '0003_plan_versions.sql', '0004_one_schema.sql']) {
+  for (const name of ['0001_auth.sql', '0002_user_settings.sql', '0003_plan_versions.sql', '0004_one_schema.sql', '0005_plan_changes.sql']) {
     sqlite.exec(readFileSync(new URL(`../src/migrations/${name}`, import.meta.url), 'utf8'))
   }
   const message = 'D1_ERROR: storage is unavailable: SQLITE_IOERR'
@@ -166,7 +166,7 @@ test('a plan page that cannot load logs the cause and still throws', async () =>
 /** Two accounts, a plan with one saved version on the first, and the session of either as a bearer. */
 function twoAccounts(fail?: (sql: string) => Error | undefined) {
   const sqlite = new Database(':memory:')
-  for (const name of ['0001_auth.sql', '0002_user_settings.sql', '0003_plan_versions.sql', '0004_one_schema.sql']) {
+  for (const name of ['0001_auth.sql', '0002_user_settings.sql', '0003_plan_versions.sql', '0004_one_schema.sql', '0005_plan_changes.sql']) {
     sqlite.exec(readFileSync(new URL(`../src/migrations/${name}`, import.meta.url), 'utf8'))
   }
   for (const id of ['owner', 'visitor']) {

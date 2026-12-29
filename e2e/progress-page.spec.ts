@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
+import type { ProgressPayload } from '../src/planSteps'
 import { startHostedServer, type HostedServer } from './fixtures/hostedServer'
 import { progressPayload, progressPlan } from './fixtures/progressPlans'
 
@@ -21,6 +22,11 @@ test.afterAll(async () => {
 
 test.use({ serviceWorkers: 'block' })
 
+const CHANGES = /\/api\/account\/changes/
+
+/** Every plan of the account, as the host answers a device without a copy. */
+const changes = (payload: ProgressPayload) => ({ account: 'olive', seq: 1, full: true, agents: [], removed: [], created: [], ...payload })
+
 const headers = () => ({ origin: server.url })
 
 async function signUp(page: Page): Promise<void> {
@@ -37,7 +43,7 @@ async function open(page: Page, size: { width: number; height: number }): Promis
   await signUp(page)
   const payload = progressPayload()
   for (const plan of payload.plans) plan.url = `${server.url}/plans/${plan.id}/`
-  await page.route('**/api/account/progress', (route) => route.fulfill({ json: payload }))
+  await page.route(CHANGES, (route) => route.fulfill({ json: changes(payload) }))
   await page.goto(`${server.url}/progress`)
   await expect(page.getByRole('link', { name: 'Trail map offline mode' })).toBeVisible()
 }
@@ -191,7 +197,7 @@ test('steps side by side keep the line between columns off their icons, and many
   const plan = progressPlan('wide', 'Six parts at once', null, 0, [['Start', 'Phase', 'done'], ...names, ['End', 'Phase', 'pending']], {
     links: names.flatMap((_, index): Array<[number, number]> => [[0, index + 1], [index + 1, 7]]),
   })
-  await page.route('**/api/account/progress', (route) => route.fulfill({ json: { measuring: 0, plans: [plan] } }))
+  await page.route(CHANGES, (route) => route.fulfill({ json: changes({ measuring: 0, plans: [plan] }) }))
   for (const size of SIZES) {
     await page.setViewportSize(size)
     await page.goto(`${server.url}/progress`)
@@ -217,9 +223,9 @@ test('steps side by side keep the line between columns off their icons, and many
 test('while plans are measured the page reads soon again, and a failed read ends that', async ({ page }) => {
   await signUp(page)
   let reads = 0
-  await page.route('**/api/account/progress', (route) => {
+  await page.route(CHANGES, (route) => {
     reads += 1
-    return reads <= 2 ? route.fulfill({ json: { ...progressPayload(), measuring: 30 - reads * 10 } }) : route.fulfill({ status: 500, body: 'no' })
+    return reads <= 2 ? route.fulfill({ json: changes({ ...progressPayload(), measuring: 30 - reads * 10 }) }) : route.fulfill({ status: 500, body: 'no' })
   })
   await page.goto(`${server.url}/progress`)
   await page.mouse.move(200, 200)
@@ -248,8 +254,15 @@ test('a real hosted plan shows its steps, an answer changes them, and a step ope
   const markdown = await readFile('examples/rate-limit.plan.md', 'utf8')
   const created = await page.context().request.post(`${server.url}/api/plans`, { headers: headers(), data: { title: 'Rate limiting rollout', markdown } })
   expect(created.ok(), await created.text()).toBe(true)
-  const { id } = ((await created.json()) as { plan: { id: string } }).plan
+  const { id, token } = ((await created.json()) as { plan: { id: string; token: string } }).plan
 
+  type Row = { id: string; mode: string; outcome: string | null }
+  const reads: Array<{ url: string; plans: number; row?: Row }> = []
+  page.on('response', async (response) => {
+    if (!CHANGES.test(response.url())) return
+    const { plans } = (await response.json()) as { plans: Row[] }
+    reads.push({ url: response.url(), plans: plans.length, row: plans[0] })
+  })
   await page.goto(`${server.url}/progress`)
   const row = page.locator('.progress-plan')
   await expect(row).toHaveCount(1)
@@ -265,10 +278,42 @@ test('a real hosted plan shows its steps, an answer changes them, and a step ope
   await expect(row).toContainText('2 of 9')
   await expect(row.locator('[data-status="asks"]')).toHaveCount(3)
 
+  // The device asked only for what changed. A read with nothing new brings no plan, and the row stays.
+  await expect.poll(() => reads.at(-1)?.plans).toBe(1)
+  expect(reads.at(-1)?.url).toMatch(/after=\d+/)
+  const before = reads.length
+  await page.getByRole('button', { name: 'Refresh' }).click()
+  await expect.poll(() => reads.length).toBeGreaterThan(before)
+  expect(reads.at(-1)?.plans).toBe(0)
+  await expect(row).toContainText('2 of 9')
+
+  // The dashboard opens from the same copy, and a period needs no read of its own.
+  const refreshed = reads.length
+  await page.goto(`${server.url}/dashboard`)
+  await expect(page.getByRole('link', { name: 'Rate limiting rollout' })).toBeVisible()
+  await expect.poll(() => reads.length).toBeGreaterThan(refreshed)
+  const opened = reads.length
+  await page.getByRole('button', { name: 'Activity numbers' }).click()
+  await page.getByRole('button', { name: 'This month' }).click()
+  await expect(page.locator('#dash-activity .status')).toContainText('This month')
+  expect(reads.length).toBe(opened)
+
+  // The agent asks for a review, and the person approves. Both reach the list.
+  const post = async (path: string, data: unknown, extra: Record<string, string> = {}) => {
+    const response = await page.context().request.post(`${server.url}/plans/${id}${path}`, { headers: { ...headers(), ...extra }, data })
+    expect(response.ok(), await response.text()).toBe(true)
+    await page.getByRole('button', { name: 'Refresh' }).first().dispatchEvent('click')
+  }
+  await post('/api/mode', { mode: 'review' }, { authorization: `Bearer ${token}` })
+  await expect.poll(() => reads.at(-1)?.row).toMatchObject({ id, mode: 'review', outcome: null })
+  await post('/api/review', { decision: 'approve' })
+  await expect.poll(() => reads.at(-1)?.row).toMatchObject({ id, mode: 'watch', outcome: 'approve' })
+
   // A plan saved before steps were is measured when the page is read.
   await server.sql(`UPDATE plans SET meta = json_remove(meta, '$.steps') WHERE id = '${id}'`)
-  await page.reload()
+  await page.goto(`${server.url}/progress`)
   await expect(row).toContainText('2 of 9')
+  await expect(row.locator('[data-status="asks"]')).toHaveCount(3)
 
   await row.getByRole('button', { name: /^Diagram of/ }).click()
   await row.locator('.rf-step', { hasText: 'Ship dashboards and alerts' }).click()

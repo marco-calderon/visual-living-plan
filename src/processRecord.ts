@@ -86,6 +86,10 @@ export type CompletionState = 'idle' | 'in_progress' | 'partial' | 'complete'
 
 export type ReviewOutcome = 'approve' | 'deny' | 'iterate'
 
+export function readOutcome(value: unknown): ReviewOutcome | null {
+  return value === 'approve' || value === 'deny' || value === 'iterate' ? value : null
+}
+
 export type PlanRecord = ProcessRecord & {
   status: PlanStatus
   storedPath: string | null

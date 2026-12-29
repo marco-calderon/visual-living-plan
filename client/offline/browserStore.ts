@@ -377,17 +377,7 @@ export async function openBrowserStore(signal: AbortSignal, returning = false): 
   }
 
   async function loadCatalog(): Promise<void> {
-    const { refreshDeviceDashboards, syncOwnedPlans } = await import('./warmPlans.ts')
-    if (location.pathname === '/dashboard' || location.pathname.startsWith('/dashboard/')) {
-      const period = new URLSearchParams(location.search).get('period')
-      const selected = period === 'week' || period === 'month' ? period : 'day'
-      const result = await refreshDeviceDashboards(handle, { period: selected })
-      if ('offline' in result && result.offline) {
-        reachable = false
-        notify()
-      }
-      return
-    }
+    const { syncOwnedPlans } = await import('./warmPlans.ts')
     await syncOwnedPlans(handle)
   }
 
@@ -415,7 +405,7 @@ export async function openBrowserStore(signal: AbortSignal, returning = false): 
         const row = settingsRowFrom(`local:${context.id}`, theme)
         writers.settings?.({ put: [settingsWinner(settings.get(row.id) ?? row, row)] })
       } else if (!onPlan && (location.pathname.startsWith('/settings') || location.pathname.startsWith('/account'))) {
-        const response = await fetch('/api/account', { cache: 'no-store' })
+        const response = await fetch('/api/account?plans=none', { cache: 'no-store' })
         if (!response.ok) return
         const payload = (await response.json()) as { settings?: Partial<SettingsRow> }
         const local = settings.get('account')
@@ -667,6 +657,9 @@ export async function openBrowserStore(signal: AbortSignal, returning = false): 
 
   await Promise.all([plans.preload(), comments.preload(), catalog.preload(), settings.preload(), account.preload(), dashboards.preload(), versions.preload()].map((job) => job.catch(() => undefined)))
   signal.throwIfAborted()
+  // Before 2.56 each period and the Progress page had a copy of their own.
+  const older = ['day', 'week', 'month', 'progress'].filter((id) => dashboards.has(id))
+  if (older.length > 0) writers.dashboards?.({ put: [], drop: older })
   handle.hydrated = true
   seedFromDocument()
   void refreshPlan()

@@ -7,18 +7,15 @@ import {
   type PlanSnapshot,
   type WarmPlan,
 } from '../../src/offlineSync.ts'
+import { applyChanges, changesPath, readPlanCopy, type PlanChanges, type PlanCopy } from '../../src/planSync.ts'
 import { SHELL_CACHE_NAME } from '../../src/shellCache.ts'
 import type { OfflineHandle } from './engine.ts'
 
-const PERIODS = ['day', 'week', 'month'] as const
+/** The account's plans on this device, in the store's `dashboards` rows. */
+const PLANS_KEY = 'plans'
 
-type RefreshResult =
-  | { body: unknown; savedAt: number; offline: boolean }
-  | { missing: true }
-
-type AccountPlans = { plans?: Array<{ id?: unknown; title?: unknown; mode?: unknown }> }
-
-type DashboardPlans = { plans?: Array<Record<string, unknown>> }
+/** `savedAt` is when the server last answered. */
+export type PlansRead = { copy: PlanCopy; savedAt: number; offline: boolean }
 
 let warming = false
 let warmAgain = false
@@ -31,47 +28,68 @@ export function warmingAllowed(): boolean {
   return true
 }
 
-/** The Worker runs in UTC, so the page says which time zone its days are in. */
-function dashboardUrl(period: string): string {
-  const { timeZone } = new Intl.DateTimeFormat().resolvedOptions()
-  return `/api/account/dashboard?${new URLSearchParams({ period, ...(timeZone ? { tz: timeZone } : {}) })}`
+/** This device's copy, or null when it has none. With `account`, also null when it is the copy of someone else. */
+export function savedPlans(engine: OfflineHandle | null, account?: string): PlansRead | null {
+  const saved = engine?.dashboard(PLANS_KEY)
+  const copy = readPlanCopy(saved?.payload)
+  return saved && copy && (account === undefined || copy.account === account) ? { copy, savedAt: saved.savedAt, offline: !navigator.onLine } : null
 }
 
-export async function refreshDeviceDashboards(
-  engine: OfflineHandle | null,
-  options: { period: string; force?: boolean },
-): Promise<RefreshResult> {
-  if (!engine?.available) return fetchWithoutDevice(options.period)
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    engine.noteNetwork(false)
-    return storedPeriod(engine, options.period)
-  }
+/** A browser without a device store keeps the copy until the page closes. */
+let unsaved: PlansRead | null = null
+let reading: Promise<unknown> = Promise.resolve()
+
+/**
+ * Asks the server for the plans that changed since this device's copy, and keeps them in it. Without
+ * a network the answer is the copy. Reads run one after another, so one asked for after a change
+ * always sees that change. Throws when the server refuses, or when there is no copy to fall back on.
+ */
+export function syncPlans(engine: OfflineHandle | null, account?: string): Promise<PlansRead> {
+  const read = reading.then(() => readChanges(engine, account))
+  reading = read.catch(() => undefined)
+  return read
+}
+
+async function readChanges(engine: OfflineHandle | null, account?: string): Promise<PlansRead> {
+  const store = engine?.available ? engine : null
+  const saved = store ? savedPlans(store, account) : unsaved?.copy.account === (account ?? unsaved?.copy.account) ? unsaved : null
   try {
-    await refreshAccount(engine, false)
+    const response = await fetch(changesPath(saved?.copy ?? null, Date.now()), { cache: 'no-store', credentials: 'include' })
+    if (!response.ok) throw new Error('Could not read your plans.')
+    const changes = (await response.json()) as PlanChanges
     const savedAt = Date.now()
-    const body = await fetchPeriod(engine, options.period, options.force === true)
-    syncOwnedCatalog(engine)
-    void warmOwnedPlans(engine)
-    void refreshOtherPeriods(engine, options.period)
-    engine.noteNetwork(true)
-    return { body, savedAt, offline: false }
-  } catch {
-    engine.noteNetwork(false)
-    return storedPeriod(engine, options.period)
+    const copy = applyChanges(saved?.copy ?? null, changes, savedAt)
+    if (store) store.rememberDashboard(PLANS_KEY, copy)
+    else unsaved = { copy, savedAt, offline: false }
+    store?.noteNetwork(true)
+    if (store) {
+      syncOwnedCatalog(store, copy)
+      void warmOwnedPlans(store)
+    }
+    return { copy, savedAt, offline: false }
+  } catch (error) {
+    // A server that answers with an error is not offline: the page keeps its rows and says so.
+    if (!(error instanceof TypeError) && navigator.onLine) throw error
+    store?.noteNetwork(false)
+    if (!saved) throw error
+    return { ...saved, offline: true }
   }
 }
 
-/** Pull the account's plans into the device store from any page, not only the dashboard. */
+/** Keep the copy and the saved plan pages current from any page, not only from the lists. */
 export async function syncOwnedPlans(engine: OfflineHandle | null): Promise<void> {
   if (!engine?.available || !warmingAllowed()) return
+  // A list that is opening reads now. Wait for it, so both do not ask.
+  await reading
   try {
-    await refreshAccount(engine, false)
-    if (!engine.account()) return
-    syncOwnedCatalog(engine)
-    engine.noteNetwork(true)
-    await warmOwnedPlans(engine)
+    const saved = savedPlans(engine)
+    if (saved && !dashboardFetchDue(saved.savedAt, Date.now())) {
+      syncOwnedCatalog(engine, saved.copy)
+      await warmOwnedPlans(engine)
+    } else await syncPlans(engine)
+    await rememberFirstAccount(engine)
   } catch {
-    engine.noteNetwork(false)
+    // The next run tries again.
   }
 }
 
@@ -110,69 +128,15 @@ export async function warmOwnedPlans(engine: OfflineHandle): Promise<void> {
   }
 }
 
-async function refreshAccount(engine: OfflineHandle, force: boolean): Promise<void> {
-  const current = engine.account()
-  if (!force && current && !dashboardFetchDue(current.savedAt, Date.now())) return
-  const response = await fetch('/api/account', { cache: 'no-store', credentials: 'include' })
-  if (response.status === 401) return
-  if (!response.ok) throw new Error('Request failed')
-  engine.rememberAccount(await response.json())
+/** The lists save the account when they load. A device that only opened plans has none yet, and needs it to open a list offline. */
+async function rememberFirstAccount(engine: OfflineHandle): Promise<void> {
+  if (engine.account()) return
+  const response = await fetch('/api/account?plans=none', { cache: 'no-store', credentials: 'include' })
+  if (response.ok) engine.rememberAccount(await response.json())
 }
 
-async function fetchPeriod(engine: OfflineHandle, period: string, force: boolean): Promise<unknown> {
-  const saved = engine.dashboard(period)
-  if (!force && saved && !dashboardFetchDue(saved.savedAt, Date.now())) return saved.payload
-  const response = await fetch(dashboardUrl(period), {
-    cache: 'no-store',
-    credentials: 'include',
-  })
-  if (!response.ok) throw new Error('Request failed')
-  const body: unknown = await response.json()
-  engine.rememberDashboard(period, body)
-  return body
-}
-
-async function refreshOtherPeriods(engine: OfflineHandle, current: string): Promise<void> {
-  for (const period of PERIODS) {
-    if (period === current) continue
-    try {
-      await fetchPeriod(engine, period, false)
-    } catch {
-      // The visible period already rendered. The other tabs keep their last copy.
-    }
-  }
-  syncOwnedCatalog(engine)
-  void warmOwnedPlans(engine)
-}
-
-function syncOwnedCatalog(engine: OfflineHandle): void {
-  const account = engine.account()?.payload as AccountPlans | undefined
-  if (!account || !Array.isArray(account.plans)) return
-  const plans = account.plans
-  const dashboardPlans = PERIODS.flatMap((period) => {
-    const body = engine.dashboard(period)?.payload as DashboardPlans | undefined
-    return Array.isArray(body?.plans) ? body.plans : []
-  })
-  engine.rememberCatalog(catalogFromOwned(plans, dashboardPlans, engine.catalog()))
-}
-
-async function fetchWithoutDevice(period: string): Promise<RefreshResult> {
-  try {
-    const response = await fetch(dashboardUrl(period), {
-      cache: 'no-store',
-      credentials: 'include',
-    })
-    if (!response.ok) return { missing: true }
-    return { body: await response.json(), savedAt: Date.now(), offline: false }
-  } catch {
-    return { missing: true }
-  }
-}
-
-function storedPeriod(engine: OfflineHandle | null, period: string): RefreshResult {
-  const saved = engine?.dashboard(period)
-  if (!saved) return { missing: true }
-  return { body: saved.payload, savedAt: saved.savedAt, offline: true }
+function syncOwnedCatalog(engine: OfflineHandle, { plans }: PlanCopy): void {
+  engine.rememberCatalog(catalogFromOwned(plans.filter((plan) => plan.status === 'running'), plans, engine.catalog()))
 }
 
 function warmPlans(rows: readonly CatalogRow[]): WarmPlan[] {

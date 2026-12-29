@@ -874,7 +874,7 @@ export async function checkPressDuringRefresh({ page, server }: ProjectHost) {
   const hand = await pointer(page)
   const refresh = async (title: string) => {
     Object.assign(server.rows.find((row) => row.id === 'recipe')!, { title })
-    const answered = page.waitForResponse((response) => /\/dashboard\?/.test(response.url()))
+    const answered = page.waitForResponse((response) => /\/dashboard\?|\/account\/changes/.test(response.url()))
     await page.getByRole('button', { name: 'Refresh' }).first().dispatchEvent('click')
     await answered
     await page.waitForTimeout(80)

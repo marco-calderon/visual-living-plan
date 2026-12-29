@@ -39,7 +39,7 @@ function settingsIn(meta: string | null | undefined): ProjectSettings {
 }
 
 /** The account's renames and created projects. They are kept in its settings row. */
-async function readProjectSettings(db: D1Database, userId: string): Promise<ProjectSettings> {
+export async function readProjectSettings(db: D1Database, userId: string): Promise<ProjectSettings> {
   await ensureUserSettings(db)
   const row = await db.prepare('SELECT meta FROM user_settings WHERE user_id = ?').bind(userId).first<{ meta: string }>()
   return settingsIn(row?.meta)

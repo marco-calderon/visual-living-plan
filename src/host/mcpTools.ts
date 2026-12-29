@@ -4,7 +4,7 @@ import { notServed, registerPlanFormatTool } from '../mcp/planFormatTool'
 import { clientTakesTasks, createdTaskResult, registerTaskMethods } from '../mcp/waitTasks'
 import { pendingFromHello, submissionEvent } from '../submissionEvent'
 import type { PlanSubmissionEvent } from '../types'
-import { agentSlotRefusal, planFetch, publishSource, registerPlanFor, type HostEnv } from './app'
+import { agentSlotRefusal, planFetch, publishSource, registerPlanFor, syncPlanProgress, type HostEnv } from './app'
 import { hostedTaskBackend, startHostedWait, type PollPlan } from './mcpWaitTasks'
 import { accountProjects, type AccountProjects } from './projects'
 import { projectInSource } from '../planMdx/frontmatter'
@@ -395,6 +395,7 @@ export function createHostedPlanTools(options: HostedToolOptions): McpServer {
         const owned = openPlan(await ownedPlan(env, user.id, plan))
         const response = await planFetch(env, owned.id, asAgent(owned, 'POST', { mode }), '/api/mode', '')
         if (!response.ok) return text(await refusal(response, 'The mode did not change'), true)
+        await syncPlanProgress(env, owned.id, Date.now())
         return text(await response.json())
       }),
   )

@@ -292,7 +292,12 @@ export class PlanObject extends DurableObject {
         return Response.json({ revision: result.revision })
       })
       // Called by the Worker after a write, to keep the dashboard row current. /internal/ is not reachable from outside.
-      .get('/internal/progress', async () => Response.json((planHosted(sql) ? await planProgress(sql) : null) ?? { progress: null, steps: null }))
+      .get('/internal/progress', async () => {
+        if (!planHosted(sql)) return Response.json({ progress: null, steps: null })
+        const { mode, review } = planView(sql)
+        const measured = (await planProgress(sql)) ?? { progress: null, steps: null }
+        return Response.json({ ...measured, mode, outcome: (review as { decision?: unknown } | null)?.decision ?? null })
+      })
       .delete('/', ({ request }) => {
         if (!actorAllows(actorOf(request), authorizationOf(request), sql, 'close')) return text(401, 'Sign in required')
         closePlan(sql)

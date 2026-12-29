@@ -41,6 +41,7 @@ function row(id: string, title: string, ago: number, extra: Record<string, unkno
     title,
     mode: 'watch',
     status: 'running',
+    directory: `/plans/${id}/`,
     url: `${server.url}/plans/${id}`,
     historyUrl: `${server.url}/plans/${id}/versions`,
     startedAt: now - ago - DAY,
@@ -71,21 +72,25 @@ test.afterAll(async () => {
   await server?.stop()
 })
 
-/** A signed-in dashboard whose plan list is answered here. */
-async function open(page: Page, size: { name: string; width: number; height: number }, rows: Row[] = plans(), ready = 'library'): Promise<ProjectHost & { rows: Row[]; reads: () => number }> {
-  const projects = new ProjectAnswers(rows)
-  let reads = 0
-  await page.setViewportSize(size)
+async function signUp(page: Page): Promise<void> {
   const response = await page.context().request.post(`${server.url}/api/auth/sign-up/email`, {
     headers: { origin: server.url },
     data: { name: 'Olive Owner', email: `olive-${Date.now()}@example.com`, password: 'invented-password-1' },
   })
   expect(response.ok(), await response.text()).toBe(true)
-  await page.route('**/api/account/dashboard?*', (route) => {
+}
+
+/** A signed-in dashboard whose plan list is answered here. */
+async function open(page: Page, size: { name: string; width: number; height: number }, rows: Row[] = plans(), ready = 'library'): Promise<ProjectHost & { rows: Row[]; reads: () => number }> {
+  const projects = new ProjectAnswers(rows)
+  let reads = 0
+  await page.setViewportSize(size)
+  await signUp(page)
+  await page.route(/\/api\/account\/changes/, (route) => {
     reads += 1
-    const now = Date.now()
-    const summary = { period: 'day', label: 'Today', from: now - HOUR, to: now, plans: 4, started: 1, running: 3, active: 1, questions: 2, durationMs: HOUR }
-    return route.fulfill({ json: { summary, plans: rows, projects: projects.list().projects } })
+    // The page itself decides what belongs to Today, so a finished plan ends now.
+    const plans = rows.map((entry) => (entry.endedAt ? { ...entry, endedAt: Date.now() } : entry))
+    return route.fulfill({ json: { account: 'olive', seq: reads, full: true, agents: [], plans, removed: [], created: projects.created, measuring: 0 } })
   })
   await page.route(/\/api\/account\/projects(\/plans)?$/, (route) => {
     return route.fulfill(projects.answer(route.request().method(), new URL(route.request().url()).pathname, route.request().postDataJSON()))
@@ -264,3 +269,34 @@ for (const size of SIZES) {
     })
   }
 }
+
+test('a new day begins on an open dashboard, also when no plan changed', async ({ page }) => {
+  const evening = new Date(2026, 5, 17, 23, 50)
+  await page.clock.install({ time: evening })
+  const finished = row('podcast', 'Podcast notes template', 0, {
+    status: 'executed',
+    startedAt: evening.getTime() - 5 * HOUR,
+    heartbeatAt: evening.getTime() - 5 * HOUR,
+    endedAt: evening.getTime() - HOUR,
+  })
+  await signUp(page)
+  // The device keeps a copy only for the account that is signed in.
+  const { user } = (await (await page.context().request.get(`${server.url}/api/account`)).json()) as { user: { id: string } }
+  const asked: string[] = []
+  await page.route(/\/api\/account\/changes/, (route) => {
+    const first = !route.request().url().includes('after=1')
+    asked.push(route.request().url())
+    const answer = { account: user.id, seq: 1, full: first, plans: first ? [finished] : [], agents: [], removed: [], created: [], measuring: 0 }
+    return route.fulfill({ json: answer })
+  })
+  await page.goto(`${server.url}/dashboard`)
+  await chevron(page, 'podcast').waitFor()
+  await page.clock.setSystemTime(new Date(2026, 5, 18, 8, 50))
+  await page.getByRole('button', { name: 'Refresh' }).first().dispatchEvent('click')
+  await expect(page.locator('#dash-plan-podcast')).toHaveCount(0)
+  expect(asked.at(-1)).toContain('after=1')
+  // The plan is still in the copy. Only its day is over.
+  await page.getByRole('button', { name: 'Activity numbers' }).click()
+  await page.getByRole('button', { name: 'This month' }).click()
+  await expect(page.locator('#dash-plan-podcast')).toHaveCount(1)
+})

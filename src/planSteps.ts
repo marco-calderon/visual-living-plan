@@ -32,8 +32,7 @@ export type ProgressPayload = {
 
 export const NO_STEPS: PlanSteps = { nodes: [], links: [] }
 
-/** Finished plans stay on the page this long. */
-export const FINISHED_PLANS_MS = 30 * 24 * 60 * 60_000
+export { FINISHED_PLANS_MS } from './dashboard'
 
 /** The saved copy stays small whatever the plan holds. */
 export const STEP_LIMIT = 120
