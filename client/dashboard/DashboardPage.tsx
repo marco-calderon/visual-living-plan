@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChartNoAxesColumn, ChevronDown, Ellipsis, Folder, List, ListChecks, RefreshCcw, Workflow } from "lucide-react";
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { DashboardPeriod } from "../../src/dashboard.ts";
 import { dragPlans, type PlanDragOptions } from "../../src/dashboardDrag.ts";
 import {
@@ -476,6 +476,7 @@ export function DashboardPage({ source, period, onPeriod, bar }: DashboardPagePr
       onClick={(event) => clickRow(event, plan.id)}
       offline={offline}
       local={source.local}
+      measuring={(copy?.measuring ?? 0) > 0}
       deleteText={source.deleteText}
       onDelete={() => deletePlan(plan)}
       onMove={() => setAsked([plan.id])}
@@ -586,9 +587,7 @@ export function DashboardPage({ source, period, onPeriod, bar }: DashboardPagePr
               </p>
             ) : null}
           </div>
-          <Suspense fallback={<p className="progress-loading">Loading the diagrams…</p>}>
-            <ProgressBoard groups={board} />
-          </Suspense>
+          <ProgressBoard groups={board} />
         </main>
       </div>
     );

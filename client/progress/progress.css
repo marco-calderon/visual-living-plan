@@ -80,6 +80,10 @@
   outline-offset: 2px;
 }
 
+.progress-loading p {
+  margin: 0 0 var(--space-xs);
+}
+
 .progress-loading {
   margin: 0;
   padding: var(--space-lg) 0;
@@ -744,5 +748,12 @@
   .progress-page *::before,
   .progress-page *::after {
     transition: none !important;
+  }
+}
+
+/* A narrow phone has room for the words only. */
+@media (max-width: 359px) {
+  .dash-bar .progress-views svg {
+    display: none;
   }
 }
