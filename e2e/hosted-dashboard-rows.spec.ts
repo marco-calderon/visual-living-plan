@@ -270,7 +270,7 @@ for (const size of SIZES) {
   }
 }
 
-test('a new day begins on an open dashboard, also when no plan changed', async ({ page }) => {
+test('a new day begins on an open dashboard by itself, when no plan changed', async ({ page }) => {
   const evening = new Date(2026, 5, 17, 23, 50)
   await page.clock.install({ time: evening })
   const finished = row('podcast', 'Podcast notes template', 0, {
@@ -291,8 +291,7 @@ test('a new day begins on an open dashboard, also when no plan changed', async (
   })
   await page.goto(`${server.url}/dashboard`)
   await chevron(page, 'podcast').waitFor()
-  await page.clock.setSystemTime(new Date(2026, 5, 18, 8, 50))
-  await page.getByRole('button', { name: 'Refresh' }).first().dispatchEvent('click')
+  await page.clock.fastForward(9 * HOUR)
   await expect(page.locator('#dash-plan-podcast')).toHaveCount(0)
   expect(asked.at(-1)).toContain('after=1')
   // The plan is still in the copy. Only its day is over.

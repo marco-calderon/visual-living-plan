@@ -68,9 +68,11 @@ Workers Builds installs with the Bun version in the `packageManager` field of `p
 A pull request then gets a Worker Preview and never replaces production. Previews use the `previews` block in `wrangler.jsonc`. Nothing a Preview writes reaches production:
 
 - **D1:** Previews use their own database, `living-plan-preview` (id `8032bdc3-3b3e-4381-9b9c-a93837d244c8`). Accounts, plan rows, settings, and saved versions there are separate from production, so sign up once on a Preview.
-- **Durable Objects:** Cloudflare gives each Preview its own empty plan storage. The `previews` block declares the `PLANS` binding again because Previews do not inherit it. Without it every plan page in a Preview fails with error 1101.
+- **Durable Objects:** Cloudflare gives each Preview its own empty plan storage. The `previews` block declares the `PLANS` and `ACCOUNTS` bindings again because Previews do not inherit them. Without `PLANS` every plan page in a Preview fails with error 1101. Without `ACCOUNTS` open lists do not follow changes.
 
 To check a rendered plan on a Preview, publish one to it: `live-plan account login --url <preview URL>`, then `live-plan serve <file> --cloud`. Previews share `living-plan-preview` and its rows. Each one still starts with empty plan storage, so a plan published to one Preview says "Plan not found on this host." on another.
+
+Durable Object classes come from `migrations` in `wrangler.jsonc`. `wrangler deploy` applies them, and `wrangler versions upload` cannot. After a deploy that adds a class (`v2` in 2.57.0), Cloudflare does not roll the Worker back to a version before it. Go back with a new deploy that keeps the class.
 
 When a change adds a migration, apply it to both databases: `npx wrangler d1 migrations apply living-plan --remote` and `npx wrangler d1 migrations apply living-plan-preview --remote`. If wrangler cannot find `living-plan-preview` by name, run the second command with `-c` pointing at a config whose top-level `d1_databases` names it, with `migrations_dir` set to `src/migrations`.
 

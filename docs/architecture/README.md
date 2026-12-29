@@ -44,7 +44,7 @@ flowchart TB
 
 ## The web application
 
-TanStack Start lives at the repository root. There is no `app/` directory. `vite.config.ts` loads the Cloudflare Vite plugin, the Start plugin, and React. `wrangler.jsonc` sets `main` to `src/entry.ts`. That file exports the `PlanObject` Durable Object and is the Worker entry.
+TanStack Start lives at the repository root. There is no `app/` directory. `vite.config.ts` loads the Cloudflare Vite plugin, the Start plugin, and React. `wrangler.jsonc` sets `main` to `src/entry.ts`. That file exports the `PlanObject` and `AccountObject` Durable Objects and is the Worker entry.
 
 `src/entry.ts` decides who answers:
 
@@ -69,8 +69,8 @@ Page routes, from `src/pageRoutes.ts` and `src/routes/`:
 | `/`, `/review` | `index.tsx`, `review.tsx` | Redirect to `/dashboard` |
 | `/login` | `login.tsx` | Email and password, or GitHub and Google. A `cli` search param finishes `account login`. Links to `/signup` |
 | `/signup` | `signup.tsx` | Email, password, an optional name, or GitHub and Google. The same `next` and `cli` search params carry over. Links to `/login` |
-| `/dashboard` | `dashboard.tsx` | This account's hosted plans, from the copy on the device and `GET /api/account/changes` ([ADR 0053](decisions/0053-changed-plans.md)) |
-| `/progress` | `progress.tsx` | How far each plan is, by project ([ADR 0052](decisions/0052-progress-page.md)). Reads the same copy |
+| `/dashboard` | `dashboard.tsx` | This account's hosted plans, from the copy on the device and `GET /api/account/changes` ([ADR 0053](decisions/0053-changed-plans.md)). Follows changes live ([ADR 0054](decisions/0054-live-plan-list.md)) |
+| `/progress` | `progress.tsx` | How far each plan is, by project ([ADR 0052](decisions/0052-progress-page.md)). Reads the same copy, and follows changes the same way |
 | `/account` | `account.tsx` | Name, email, tier |
 | `/cli-token` | `cli-token.tsx` | Signed in: mints a 30-day terminal token (`POST /api/account/cli-token`) and shows `live-plan account login --url <host> --token <token>` to copy. Signed out: redirects to `/login?next=/cli-token`. `account login --headless` prints this page |
 | `/settings` | `settings.tsx` | Redirects to `/dashboard?settings=general`. Settings are a modal (`src/settings/`) that the root route opens over any page from `?settings=<section>`: General (appearance in D1), Account, Usage (`GET /api/account/usage`), and About |
@@ -127,6 +127,8 @@ Plans with an agent listening and sockets follow `user.tier`. Free is 1 listenin
 ## Durable Objects
 
 Each cloud plan is one SQLite Durable Object, class `PlanObject`, binding `PLANS`. Wrangler migration `v1` creates that class. The id is `cloudId`, not a hash of the file path.
+
+Each account also has one `AccountObject`, binding `ACCOUNTS`, created by migration `v2`. It stores nothing. It holds a hibernating WebSocket to every open dashboard and Progress page (`GET /api/account/live`), and each write that changes a plan row or a project tells it through `src/host/accountLive.ts`. The message has no plan data: the page then asks `GET /api/account/changes` ([ADR 0054](decisions/0054-live-plan-list.md)). `client/liveAccount.ts` is the page's side.
 
 `src/host/planObject.ts` accepts the WebSocket, enforces the socket cap, and runs an alarm that renews the dashboard's presence lease while an agent is connected. Its other routes are Elysia. The SQL is `src/host/planRoom.ts`, on `this.ctx.storage.sql`.
 

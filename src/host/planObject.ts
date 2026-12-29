@@ -1,8 +1,10 @@
 import { DurableObject } from 'cloudflare:workers'
 import { Elysia } from 'elysia'
 import { AGENT_LEASE_REFRESH_MS, agentPresence, type AgentPresence } from '../agentPresence'
+import { announcePlan, type LiveEnv } from './accountLive'
 import { bodyDidNotParse, rehydrateRequest } from './rehydrateRequest'
 import { hostedSearch } from './hostedSearch'
+import { SOCKET_PING, SOCKET_PONG } from '../socketPing'
 import { InvalidBody, reportError } from './reportError'
 import {
   ackEvents,
@@ -58,10 +60,6 @@ import type { ExecutionAction } from '../execution'
 const AGENT_TAG = 'agent'
 const PAGE_TAG = 'read'
 const OPEN = 1
-
-/** A page sends this on its socket to check the line. The object answers without waking. */
-export const SOCKET_PING = 'ping'
-export const SOCKET_PONG = 'pong'
 
 type SqlExec = {
   exec(query: string, ...bindings: unknown[]): { toArray(): Array<Record<string, unknown>> }
@@ -122,20 +120,29 @@ export class PlanObject extends DurableObject {
    * renewed by the alarm while an agent stays connected. Best effort: a failed write leaves the
    * lease to run out.
    */
-  private async savePresence(presence: AgentPresence): Promise<void> {
+  /** Answers whether it changed the row. With `ifConnected`, only a row that says an agent is connected changes. */
+  private async savePresence(presence: AgentPresence, ifConnected = false): Promise<boolean> {
     const id = planIdOf(this.sql())
     const db = (this.env as unknown as { DB?: D1Database }).DB
-    if (!id || !db) return
+    if (!id || !db) return false
     try {
-      await db
+      const saved = await db
         .prepare(
-          `UPDATE plans SET meta = json_set(COALESCE(meta, '{}'), '$.agentConnected', json(?), '$.agentSeenAt', ?, '$.agentCheckedAt', ?) WHERE id = ?`,
+          `UPDATE plans SET meta = json_set(COALESCE(meta, '{}'), '$.agentConnected', json(?), '$.agentSeenAt', ?, '$.agentCheckedAt', ?) WHERE id = ?${ifConnected ? ` AND json_extract(meta, '$.agentConnected') = 1` : ''}`,
         )
         .bind(presence.connected ? 'true' : 'false', presence.seenAt, Date.now(), id)
         .run()
+      return saved.meta.changes > 0
     } catch {
       // The lease runs out on its own.
+      return false
     }
+  }
+
+  /** Open dashboards and Progress pages of the owner read the plan's row again. */
+  private async announce(): Promise<void> {
+    const id = planIdOf(this.sql())
+    if (id) await announcePlan(this.env as unknown as LiveEnv, id)
   }
 
   /** An agent socket opened or closed. Pages hear it at once, and the dashboard row follows. */
@@ -145,6 +152,7 @@ export class PlanObject extends DurableObject {
     this.publishPages([{ event: 'agent', data: presence }])
     await this.savePresence(presence)
     await this.armAlarm(except)
+    await this.announce()
   }
 
   /**
@@ -196,8 +204,13 @@ export class PlanObject extends DurableObject {
 
   async alarm(): Promise<void> {
     migratePlan(this.sql())
-    if (this.agentSockets().length === 0) return
-    await this.savePresence(this.presence())
+    const presence = this.presence()
+    if (!presence.connected) {
+      // The object can restart, such as on a deploy, and never hear the agent's socket close.
+      if (await this.savePresence(presence, true)) await this.announce()
+      return
+    }
+    await this.savePresence(presence)
     await this.armAlarm()
   }
 

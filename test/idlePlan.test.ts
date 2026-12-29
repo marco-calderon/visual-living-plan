@@ -18,7 +18,7 @@ async function planObject() {
   scope.WebSocketRequestResponsePair ??= class {}
   const { PlanObject } = await import('../src/host/planObject.ts')
   const sqlite = new Database(':memory:')
-  const row = { status: 'running' as string | null, deletedAt: null as number | null, reads: 0, leases: 0, fail: false, beforeAnswer: () => {} }
+  const row = { status: 'running' as string | null, deletedAt: null as number | null, reads: 0, leases: 0, connected: [] as unknown[], listed: true, told: 0, fail: false, beforeAnswer: () => {} }
   const alarms: number[] = []
   const sockets: Array<{ readyState: number }> = []
   const ctx = {
@@ -38,8 +38,9 @@ async function planObject() {
   }
   const DB = {
     prepare: (query: string) => ({
-      bind: () => ({
+      bind: (...values: unknown[]) => ({
         first: async () => {
+          if (query.startsWith('SELECT user_id')) return { user_id: 'owner' }
           assert.match(query, /SELECT status, .*deletedAt.* FROM plans/)
           row.reads += 1
           if (row.fail) throw new Error('D1 is away')
@@ -47,13 +48,27 @@ async function planObject() {
           return row.status === null ? null : { status: row.status, deleted_at: row.deletedAt }
         },
         run: async () => {
-          if (query.includes('agentCheckedAt')) row.leases += 1
-          return {}
+          if (query.includes('agentCheckedAt')) {
+            if (query.includes("'$.agentConnected') = 1") && !row.listed) return { meta: { changes: 0 } }
+            row.leases += 1
+            row.connected.push(values[0])
+            row.listed = values[0] === 'true'
+          }
+          return { meta: { changes: 1 } }
         },
       }),
     }),
   }
-  const object = new PlanObject(ctx as never, { DB } as never)
+  const ACCOUNTS = {
+    idFromName: (name: string) => name,
+    get: () => ({
+      fetch: async () => {
+        row.told += 1
+        return new Response(null, { status: 204 })
+      },
+    }),
+  }
+  const object = new PlanObject(ctx as never, { DB, ACCOUNTS } as never)
   const call = (method: string, path: string, body?: unknown) =>
     object.fetch(
       new Request(`https://plan.internal${path}`, {
@@ -85,6 +100,17 @@ test('a plan nobody used for days still takes changes', async () => {
   await plan.object.alarm()
   assert.equal((await plan.comment()).status, 200)
   assert.deepEqual(plan.alarms, [])
+})
+
+test('an agent whose close was never heard leaves the dashboard row at the next alarm', async () => {
+  const plan = await planObject()
+  await plan.object.alarm()
+  assert.deepEqual(plan.row.connected, ['false'])
+  assert.equal(plan.row.told, 1)
+  // The row says it already, as after a close that was heard.
+  await plan.object.alarm()
+  assert.deepEqual(plan.row.connected, ['false'])
+  assert.equal(plan.row.told, 1)
 })
 
 test('the alarm keeps renewing the lease while an agent listens', async () => {

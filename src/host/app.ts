@@ -9,6 +9,7 @@ import { parseTimeZone } from '../dashboard'
 import { STORAGE_CAPS, agentSlotsFull, agentSlotsMessage, allows, normalizeTier, type Tier } from './access'
 import { defaultAccountSettings, readAccountSettings, saveAccountSettings } from './accountSettings'
 import { readAccountUsage } from './accountUsage'
+import { announceAccount, announcePlan, connectAccount, type AccountNamespace } from './accountLive'
 import { accountSearch } from './accountSearch'
 import { createAuth, createCliSession, sessionFromToken, type AuthSession } from './auth'
 import { listLinkedAccounts } from './linkedAccounts'
@@ -36,6 +37,8 @@ type PlanNamespace = {
 export interface HostEnv {
   DB: D1Database
   PLANS: PlanNamespace
+  /** Absent in tests that do not follow live changes. */
+  ACCOUNTS?: AccountNamespace
   ASSETS?: { fetch(request: Request): Promise<Response> }
   BETTER_AUTH_SECRET: string
   PUBLIC_URL?: string
@@ -120,7 +123,7 @@ export function createHostApp(env: HostEnv, options: { auth?: (request: Request)
 
 export async function handleHostRequest(request: Request, env: HostEnv): Promise<Response> {
   if (!env.BETTER_AUTH_SECRET) return text(500, 'BETTER_AUTH_SECRET is not set.')
-  if (request.headers.get('upgrade')?.toLowerCase() === 'websocket') return upgradePlan(request, env)
+  if (request.headers.get('upgrade')?.toLowerCase() === 'websocket') return upgradeSocket(request, env)
   const url = new URL(request.url)
   if (url.pathname.startsWith('/api/auth/') && !url.pathname.startsWith('/api/auth/cli-session')) {
     return createAuthFor(env, request).handler(request)
@@ -204,8 +207,12 @@ async function revokeAccountAgents(
   return Response.json({ ok: true, revoked })
 }
 
-async function upgradePlan(request: Request, env: HostEnv): Promise<Response> {
+async function upgradeSocket(request: Request, env: HostEnv): Promise<Response> {
   const url = new URL(request.url)
+  if (url.pathname === '/api/account/live') {
+    const session = await readSession(createAuthFor(env, request), request, env.DB)
+    return session ? connectAccount(env, session.user.id, request) : text(401, 'Sign in required')
+  }
   const planMatch = /^\/plans\/([A-Za-z0-9_-]{8,80})(\/.*)?$/.exec(url.pathname)
   if (!planMatch?.[1]) return text(404, 'Not found')
   const rest = planMatch[2] && planMatch[2] !== '/' ? planMatch[2] : '/'
@@ -349,6 +356,7 @@ async function deleteAccountPlan(
   await env.DB.prepare(`UPDATE plans SET status = 'executed', ended_at = COALESCE(ended_at, ?) WHERE id = ?`).bind(Date.now(), planId).run()
   await ensurePlanVersions(env.DB)
   await env.DB.prepare('DELETE FROM plan_versions WHERE plan_id = ?').bind(planId).run()
+  await announceAccount(env, session.user.id)
   return Response.json({ ok: true })
 }
 
@@ -368,6 +376,7 @@ async function moveAccountPlan(
   const choice = projectChoice(await request.json().catch(() => null))
   if (choice === undefined) return text(400, 'project must be a name or null')
   if ((await movePlans(env.DB, session.user.id, { ids: [planId], choice })).length === 0) return text(404, 'Plan not found')
+  await announceAccount(env, session.user.id)
   return Response.json({ ok: true, project: choice || null })
 }
 
@@ -380,7 +389,9 @@ async function accountProjectsApi(
   const session = await readSession(auth, request, env.DB)
   if (!session) return text(401, 'Sign in required')
   if (request.method === 'GET') return accountProjectsRead(env.DB, session.user.id)
-  return write(env.DB, session.user.id, await request.json().catch(() => null))
+  const response = await write(env.DB, session.user.id, await request.json().catch(() => null))
+  if (response.ok) await announceAccount(env, session.user.id)
+  return response
 }
 
 async function listHostedPlanRows(env: HostEnv, userId: string, sql = LATEST_PLAN_VERSION_SQL): Promise<HostedPlanRow[]> {
@@ -653,7 +664,11 @@ export async function registerPlanFor(
       body: JSON.stringify({ token, title, mode, tier, source: body.markdown ?? '', iteration: roundOf(body.iteration) }),
     }),
   )
-  if (!init.ok) return text(init.status, await init.text())
+  if (!init.ok) {
+    // The row is written, so the lists show the plan all the same.
+    await announceAccount(env, user.id)
+    return text(init.status, await init.text())
+  }
   const payload = (await init.json()) as { revision?: number }
   await syncPlanProgress(env, cloudId, Date.now(), body.markdown ?? '')
   await publishPlanVersion(env.DB, {
@@ -662,6 +677,7 @@ export async function registerPlanFor(
     title,
     source: body.markdown ?? '',
   }).catch(() => undefined)
+  await announceAccount(env, user.id)
   return Response.json({
     plan: { id: cloudId, url: `${origin}/plans/${cloudId}/`, token, mode },
     revision: payload.revision ?? 0,
@@ -710,6 +726,7 @@ async function forwardPlan(
     const closed = await planFetch(env, planId, request, '/', account ? 'account' : '')
     if (!closed.ok) return closed
     await env.DB.prepare(`UPDATE plans SET status = 'executed', ended_at = ? WHERE id = ?`).bind(Date.now(), planId).run()
+    await announcePlan(env, planId)
     return Response.json({ ok: true })
   }
   if (request.method === 'PUT' && (rest === '/source' || rest === '/source/')) {
@@ -726,7 +743,10 @@ async function forwardPlan(
     if (refused) return refused
   }
   const response = await planFetch(env, planId, request, rest || '/', actor)
-  if (response.ok && changesRow(request.method, rest)) await syncPlanProgress(env, planId, Date.now())
+  if (response.ok && changesRow(request.method, rest)) {
+    await syncPlanProgress(env, planId, Date.now())
+    await announcePlan(env, planId)
+  }
   return response
 }
 
@@ -840,6 +860,7 @@ export async function publishSource(request: Request, env: HostEnv, planId: stri
   if (typeof body.title === 'string' && body.title.trim()) {
     await env.DB.prepare('UPDATE plans SET title = ? WHERE id = ?').bind(title, planId).run()
   }
+  await announceAccount(env, row.user_id)
   return forwarded
 }
 
@@ -875,6 +896,7 @@ async function publishPageEdit(request: Request, env: HostEnv, planId: string, a
   await syncPlanProgress(env, planId, Date.now(), body.source)
   await publishPlanVersion(env.DB, { planId, userId: row.user_id, title, source: body.source }).catch(() => undefined)
   if (title !== row.title) await env.DB.prepare('UPDATE plans SET title = ? WHERE id = ?').bind(title, planId).run()
+  await announceAccount(env, row.user_id)
   return forwarded
 }
 

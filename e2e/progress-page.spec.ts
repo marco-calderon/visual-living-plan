@@ -260,8 +260,9 @@ test('a real hosted plan shows its steps, an answer changes them, and a step ope
   const reads: Array<{ url: string; plans: number; row?: Row }> = []
   page.on('response', async (response) => {
     if (!CHANGES.test(response.url())) return
-    const { plans } = (await response.json()) as { plans: Row[] }
-    reads.push({ url: response.url(), plans: plans.length, row: plans[0] })
+    // A page that is left takes the answer with it.
+    const body = (await response.json().catch(() => null)) as { plans: Row[] } | null
+    if (body) reads.push({ url: response.url(), plans: body.plans.length, row: body.plans[0] })
   })
   await page.goto(`${server.url}/progress`)
   const row = page.locator('.progress-plan')
@@ -274,13 +275,12 @@ test('a real hosted plan shows its steps, an answer changes them, and a step ope
     data: { kind: 'choice', id: 'fail-mode', optionId: 'open', label: 'Fail open' },
   })
   expect(answered.ok(), await answered.text()).toBe(true)
-  await page.getByRole('button', { name: 'Refresh' }).click()
+  // The host tells the page, and the device asks only for what changed.
   await expect(row).toContainText('2 of 9')
   await expect(row.locator('[data-status="asks"]')).toHaveCount(3)
+  expect(reads.filter((read) => /after=\d+/.test(read.url) && read.plans === 1)).toHaveLength(1)
 
-  // The device asked only for what changed. A read with nothing new brings no plan, and the row stays.
-  await expect.poll(() => reads.at(-1)?.plans).toBe(1)
-  expect(reads.at(-1)?.url).toMatch(/after=\d+/)
+  // A read with nothing new brings no plan, and the row stays.
   const before = reads.length
   await page.getByRole('button', { name: 'Refresh' }).click()
   await expect.poll(() => reads.length).toBeGreaterThan(before)
@@ -292,22 +292,28 @@ test('a real hosted plan shows its steps, an answer changes them, and a step ope
   await page.goto(`${server.url}/dashboard`)
   await expect(page.getByRole('link', { name: 'Rate limiting rollout' })).toBeVisible()
   await expect.poll(() => reads.length).toBeGreaterThan(refreshed)
-  const opened = reads.length
+  // The page reads once when it opens and once when its live connection does.
+  let opened = -1
+  await expect(async () => {
+    const before = opened
+    opened = reads.length
+    expect(opened).toBe(before)
+  }).toPass({ intervals: [1200] })
   await page.getByRole('button', { name: 'Activity numbers' }).click()
   await page.getByRole('button', { name: 'This month' }).click()
   await expect(page.locator('#dash-activity .status')).toContainText('This month')
   expect(reads.length).toBe(opened)
 
-  // The agent asks for a review, and the person approves. Both reach the list.
+  // The agent asks for a review, and the person approves. Both reach the open list.
   const post = async (path: string, data: unknown, extra: Record<string, string> = {}) => {
     const response = await page.context().request.post(`${server.url}/plans/${id}${path}`, { headers: { ...headers(), ...extra }, data })
     expect(response.ok(), await response.text()).toBe(true)
-    await page.getByRole('button', { name: 'Refresh' }).first().dispatchEvent('click')
   }
+  const lastChange = () => reads.findLast((read) => read.row)?.row
   await post('/api/mode', { mode: 'review' }, { authorization: `Bearer ${token}` })
-  await expect.poll(() => reads.at(-1)?.row).toMatchObject({ id, mode: 'review', outcome: null })
+  await expect.poll(lastChange).toMatchObject({ id, mode: 'review', outcome: null })
   await post('/api/review', { decision: 'approve' })
-  await expect.poll(() => reads.at(-1)?.row).toMatchObject({ id, mode: 'watch', outcome: 'approve' })
+  await expect.poll(lastChange).toMatchObject({ id, mode: 'watch', outcome: 'approve' })
 
   // A plan saved before steps were is measured when the page is read.
   await server.sql(`UPDATE plans SET meta = json_remove(meta, '$.steps') WHERE id = '${id}'`)

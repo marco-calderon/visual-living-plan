@@ -4,6 +4,7 @@ import { notServed, registerPlanFormatTool } from '../mcp/planFormatTool'
 import { clientTakesTasks, createdTaskResult, registerTaskMethods } from '../mcp/waitTasks'
 import { pendingFromHello, submissionEvent } from '../submissionEvent'
 import type { PlanSubmissionEvent } from '../types'
+import { announceAccount } from './accountLive'
 import { agentSlotRefusal, planFetch, publishSource, registerPlanFor, syncPlanProgress, type HostEnv } from './app'
 import { hostedTaskBackend, startHostedWait, type PollPlan } from './mcpWaitTasks'
 import { accountProjects, type AccountProjects } from './projects'
@@ -396,6 +397,7 @@ export function createHostedPlanTools(options: HostedToolOptions): McpServer {
         const response = await planFetch(env, owned.id, asAgent(owned, 'POST', { mode }), '/api/mode', '')
         if (!response.ok) return text(await refusal(response, 'The mode did not change'), true)
         await syncPlanProgress(env, owned.id, Date.now())
+        await announceAccount(env, user.id)
         return text(await response.json())
       }),
   )
@@ -445,6 +447,7 @@ export function createHostedPlanTools(options: HostedToolOptions): McpServer {
         const response = await planFetch(env, owned.id, asAgent(owned, 'DELETE'), '/', '')
         if (!response.ok) return text(await refusal(response, 'The plan did not close'), true)
         await env.DB.prepare(`UPDATE plans SET status = 'executed', ended_at = ? WHERE id = ?`).bind(Date.now(), owned.id).run()
+        await announceAccount(env, user.id)
         return text({ ok: true, closed: planUrl(owned.id) })
       }),
   )

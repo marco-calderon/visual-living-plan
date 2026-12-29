@@ -23,6 +23,17 @@ function createQueryClient(): QueryClient {
   })
 }
 
+/**
+ * Reads a list of plans now, for `watchAccount`. True when the host answered. The first read of a
+ * page can have asked before the change, and React Query answers with it instead of a new read while
+ * the page has no plans. So that one ends first, and then this asks again.
+ */
+export async function readAgain(client: QueryClient, queryKey: readonly unknown[]): Promise<boolean> {
+  if (client.getQueryData(queryKey) === undefined && client.isFetching({ queryKey }) > 0) await client.refetchQueries({ queryKey })
+  await client.refetchQueries({ queryKey }, { throwOnError: true })
+  return client.getQueryData<{ offline: boolean }>(queryKey)?.offline === false
+}
+
 let browserClient: QueryClient | undefined
 
 /**

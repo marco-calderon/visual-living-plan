@@ -9,6 +9,7 @@ import {
 } from '../../src/offlineSync.ts'
 import { applyChanges, changesPath, readPlanCopy, type PlanChanges, type PlanCopy } from '../../src/planSync.ts'
 import { SHELL_CACHE_NAME } from '../../src/shellCache.ts'
+import { SignedOut } from '../liveAccount.ts'
 import type { OfflineHandle } from './engine.ts'
 
 /** The account's plans on this device, in the store's `dashboards` rows. */
@@ -55,6 +56,7 @@ async function readChanges(engine: OfflineHandle | null, account?: string): Prom
   const saved = store ? savedPlans(store, account) : unsaved?.copy.account === (account ?? unsaved?.copy.account) ? unsaved : null
   try {
     const response = await fetch(changesPath(saved?.copy ?? null, Date.now()), { cache: 'no-store', credentials: 'include' })
+    if (response.status === 401) throw new SignedOut('Sign in to read your plans.')
     if (!response.ok) throw new Error('Could not read your plans.')
     const changes = (await response.json()) as PlanChanges
     const savedAt = Date.now()
