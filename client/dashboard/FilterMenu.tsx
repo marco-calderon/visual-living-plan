@@ -34,13 +34,18 @@ export function FilterMenu({
   onProjects: (keys: string[]) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [align, setAlign] = useState<"start" | "end">("start");
+  function onOpenChange(next: boolean) {
+    // The menu stays open while the button's words change, so it hangs from the edge that does not move.
+    // Chosen as it opens and kept while it closes: another edge would move the menu as it fades out.
+    if (next) setAlign(window.matchMedia("(min-width: 721px)").matches ? "end" : "start");
+    setOpen(next);
+  }
   const period = DASHBOARD_RANGES.find((item) => item.id === range)?.label;
   const names = projects.filter((project) => chosen.includes(project.key)).map((project) => project.name);
   const label = names.length > 0 ? `${period}, ${names.join(", ")}` : period;
-  // The menu stays open while the button's words change, so it hangs from the edge that does not move.
-  const align = open && window.matchMedia("(min-width: 721px)").matches ? "end" : "start";
   return (
-    <DropdownMenu open={open} onOpenChange={setOpen}>
+    <DropdownMenu open={open} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger className="dash-period" aria-label={`Filter: ${label}`} data-projects={names.length > 0 ? "" : undefined}>
         <Funnel aria-hidden="true" />
         <span className="dash-period-name">{period}</span>
