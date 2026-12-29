@@ -712,10 +712,9 @@ export async function checkDropMotion({ page, server }: ProjectHost) {
   await page.unroute('**/projects/plans')
   let first = true
   await page.route('**/projects/plans', async (route) => {
-    if (first) {
-      first = false
-      await page.waitForTimeout(3000)
-    }
+    const wait = first ? 3000 : 600
+    first = false
+    await page.waitForTimeout(wait)
     await route.fallback()
   })
   await hand.press('loose')
