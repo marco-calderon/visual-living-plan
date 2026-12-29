@@ -664,7 +664,11 @@ export async function registerPlanFor(
       body: JSON.stringify({ token, title, mode, tier, source: body.markdown ?? '', iteration: roundOf(body.iteration) }),
     }),
   )
-  if (!init.ok) return text(init.status, await init.text())
+  if (!init.ok) {
+    // The row is written, so the lists show the plan all the same.
+    await announceAccount(env, user.id)
+    return text(init.status, await init.text())
+  }
   const payload = (await init.json()) as { revision?: number }
   await syncPlanProgress(env, cloudId, Date.now(), body.markdown ?? '')
   await publishPlanVersion(env.DB, {

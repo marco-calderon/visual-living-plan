@@ -38,6 +38,7 @@ import { agentSeenAgo } from "../agentPresence.ts";
 import { dashboardRowsCss, GROUP_ROWS_SHOWN, keepDismissOffRows, phaseBar, progressRing, rowClicks, ROWS_SHOWN, rowsStill } from "../dashboardRows.ts";
 import { Button } from "../../client/ui/button.tsx";
 import { watchAccount } from "../../client/liveAccount.ts";
+import { readAgain } from "../../client/queryClient.tsx";
 import { useMinute } from "../../client/useMinute.ts";
 import { HostBar } from "../HostBar.tsx";
 import { loadPageAccount } from "../accountLoader.ts";
@@ -159,14 +160,7 @@ function DashboardPage() {
     };
   }, [queryClient, userId]);
 
-  useEffect(
-    () =>
-      watchAccount(async () => {
-        await queryClient.refetchQueries({ queryKey: PLANS }, { throwOnError: true });
-        return queryClient.getQueryData<PlansRead>(PLANS)?.offline === false;
-      }),
-    [queryClient],
-  );
+  useEffect(() => watchAccount(() => readAgain(queryClient, PLANS)), [queryClient]);
   const minute = useMinute();
 
   useEffect(() => {

@@ -120,19 +120,22 @@ export class PlanObject extends DurableObject {
    * renewed by the alarm while an agent stays connected. Best effort: a failed write leaves the
    * lease to run out.
    */
-  private async savePresence(presence: AgentPresence): Promise<void> {
+  /** Answers whether it changed the row. With `ifConnected`, only a row that says an agent is connected changes. */
+  private async savePresence(presence: AgentPresence, ifConnected = false): Promise<boolean> {
     const id = planIdOf(this.sql())
     const db = (this.env as unknown as { DB?: D1Database }).DB
-    if (!id || !db) return
+    if (!id || !db) return false
     try {
-      await db
+      const saved = await db
         .prepare(
-          `UPDATE plans SET meta = json_set(COALESCE(meta, '{}'), '$.agentConnected', json(?), '$.agentSeenAt', ?, '$.agentCheckedAt', ?) WHERE id = ?`,
+          `UPDATE plans SET meta = json_set(COALESCE(meta, '{}'), '$.agentConnected', json(?), '$.agentSeenAt', ?, '$.agentCheckedAt', ?) WHERE id = ?${ifConnected ? ` AND json_extract(meta, '$.agentConnected') = 1` : ''}`,
         )
         .bind(presence.connected ? 'true' : 'false', presence.seenAt, Date.now(), id)
         .run()
+      return saved.meta.changes > 0
     } catch {
       // The lease runs out on its own.
+      return false
     }
   }
 
@@ -202,12 +205,12 @@ export class PlanObject extends DurableObject {
   async alarm(): Promise<void> {
     migratePlan(this.sql())
     const presence = this.presence()
-    await this.savePresence(presence)
     if (!presence.connected) {
       // The object can restart, such as on a deploy, and never hear the agent's socket close.
-      await this.announce()
+      if (await this.savePresence(presence, true)) await this.announce()
       return
     }
+    await this.savePresence(presence)
     await this.armAlarm()
   }
 

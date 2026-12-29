@@ -23,10 +23,10 @@ function hostedApp() {
   }
   const seq = () => (sqlite.prepare(`SELECT seq FROM plan_changes WHERE user_id = 'owner'`).get() as { seq: number }).seq
   const told: Array<{ account: string; seq: number }> = []
-  const state = { away: false }
+  const state = { away: false, refused: false }
   const env = {
     DB: { prepare: statement, batch: (all: Array<{ run(): Promise<unknown> }>) => Promise.all(all.map((entry) => entry.run())) },
-    PLANS: { idFromName: (name: string) => name, get: () => ({ fetch: async () => Response.json({ ok: true, revision: 1, mode: 'review' }) }) },
+    PLANS: { idFromName: (name: string) => name, get: () => ({ fetch: async () => (state.refused ? new Response('Too large', { status: 413 }) : Response.json({ ok: true, revision: 1, mode: 'review' })) }) },
     ACCOUNTS: {
       idFromName: (name: string) => name,
       get: (account: string) => ({
@@ -78,6 +78,13 @@ test('a read or a refused write tells nobody, and a failed notice does not fail 
   assert.deepEqual(told, [])
   state.away = true
   assert.equal((await call('POST', '/api/account/projects', { name: 'Greenhouse' })).status, 201)
+})
+
+test('a plan whose storage refuses it still shows on the open pages, because its row is written', async () => {
+  const { call, told, seq, state } = hostedApp()
+  state.refused = true
+  assert.equal((await call('POST', '/api/plans', { cloudId: PLAN, title: 'Garden 2', markdown: '# Garden 2\n' })).status, 413)
+  assert.deepEqual(told, [{ account: 'owner', seq: seq() }])
 })
 
 test('an account object tells every open page, and the oldest page gives way at the limit', async () => {

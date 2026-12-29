@@ -19,6 +19,7 @@ import {
 import { refreshOnReturn } from '../../src/dashboardPoll.ts'
 import type { PlanStep, PlanSteps, ProgressPayload, ProgressPlan } from '../../src/planSteps.ts'
 import { StatusIcon, statusLabel } from '../execution-canvas/adapters/reactFlow/StatusIcon.tsx'
+import { readAgain } from '../queryClient.tsx'
 import { Button } from '../ui/button.tsx'
 import { useMinute } from '../useMinute.ts'
 import { useWindowActive } from '../useWindowActive.ts'
@@ -116,14 +117,7 @@ export function ProgressPage({ read, saved, refreshMs, watch, bar }: ProgressPag
     networkMode: 'always',
   })
   dataUpdatedAt.current = progress.dataUpdatedAt
-  useEffect(
-    () =>
-      watch?.(async () => {
-        await queryClient.refetchQueries({ queryKey: QUERY_KEY }, { throwOnError: true })
-        return queryClient.getQueryData<ProgressRead>(QUERY_KEY)?.offline === false
-      }),
-    [queryClient, watch],
-  )
+  useEffect(() => watch?.(() => readAgain(queryClient, QUERY_KEY)), [queryClient, watch])
   useMinute()
 
   useEffect(() => {
