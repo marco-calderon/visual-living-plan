@@ -42,7 +42,7 @@ A plan is in a period when you or an agent last used it then. A plan that waits 
 
 ## 2.62.1
 
-**PR:** link once known
+**PR:** [#258](https://github.com/marco-calderon/visual-living-plan/pull/258)
 
 **Bump:** patch
 
