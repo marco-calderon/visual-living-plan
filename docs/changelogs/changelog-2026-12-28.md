@@ -294,7 +294,7 @@ No registry restart needed. Hosted plans only.
 
 ## 2.60.6
 
-**PR:** [#PRNUM](https://github.com/marco-calderon/visual-living-plan/pull/PRNUM)
+**PR:** [#255](https://github.com/marco-calderon/visual-living-plan/pull/255)
 
 **Bump:** patch
 
