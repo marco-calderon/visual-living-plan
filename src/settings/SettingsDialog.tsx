@@ -64,7 +64,7 @@ function pendingSettings<T extends { pending?: boolean }>(row: T | undefined): T
 async function readSettingsAccount(): Promise<AccountPayload> {
   const engine = await startOfflineEngine()
   try {
-    const response = await fetch('/api/account', { cache: 'no-store', credentials: 'include' })
+    const response = await fetch('/api/account?plans=none', { cache: 'no-store', credentials: 'include' })
     if (response.status === 401) throw new SignedOut('Sign in to change settings.')
     if (!response.ok) throw new Error('Could not read your account.')
     const account = accountWithSettings((await response.json()) as AccountPayload, pendingSettings(engine?.settings('account')))

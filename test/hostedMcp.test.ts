@@ -16,7 +16,7 @@ const REDIRECT = 'https://claude.ai/api/mcp/auth_callback'
 /** D1 over bun:sqlite with the Worker's migrations applied. */
 function d1(): D1Database {
   const sqlite = new Database(':memory:')
-  for (const name of ['0001_auth.sql', '0002_user_settings.sql', '0003_plan_versions.sql', '0004_one_schema.sql']) {
+  for (const name of ['0001_auth.sql', '0002_user_settings.sql', '0003_plan_versions.sql', '0004_one_schema.sql', '0005_plan_changes.sql']) {
     sqlite.exec(readFileSync(new URL(`../src/migrations/${name}`, import.meta.url), 'utf8'))
   }
   const statementFor = (sql: string, values: unknown[] = []) => {

@@ -81,11 +81,9 @@ async function open(page: Page, size: { name: string; width: number; height: num
     data: { name: 'Olive Owner', email: `olive-${Date.now()}@example.com`, password: 'invented-password-1' },
   })
   expect(response.ok(), await response.text()).toBe(true)
-  await page.route('**/api/account/dashboard?*', (route) => {
+  await page.route(/\/api\/account\/changes/, (route) => {
     reads += 1
-    const now = Date.now()
-    const summary = { period: 'day', label: 'Today', from: now - HOUR, to: now, plans: 4, started: 1, running: 3, active: 1, questions: 2, durationMs: HOUR }
-    return route.fulfill({ json: { summary, plans: rows, projects: projects.list().projects } })
+    return route.fulfill({ json: { account: 'olive', seq: reads, full: true, plans: rows, removed: [], created: projects.created, measuring: 0 } })
   })
   await page.route(/\/api\/account\/projects(\/plans)?$/, (route) => {
     return route.fulfill(projects.answer(route.request().method(), new URL(route.request().url()).pathname, route.request().postDataJSON()))

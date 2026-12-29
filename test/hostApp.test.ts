@@ -277,7 +277,7 @@ test('the account appearance is a read of its own for plan pages', async () => {
 test('account usage counts the saved versions of each owned plan in bytes', async () => {
   const sqlite = new Database(':memory:')
   const db = authDatabase(sqlite)
-  for (const file of ['0002_user_settings.sql', '0003_plan_versions.sql', '0004_one_schema.sql']) {
+  for (const file of ['0002_user_settings.sql', '0003_plan_versions.sql', '0004_one_schema.sql', '0005_plan_changes.sql']) {
     sqlite.exec(readFileSync(new URL(`../src/migrations/${file}`, import.meta.url), 'utf8'))
   }
   const now = new Date().toISOString()
@@ -353,7 +353,7 @@ test('account usage counts the saved versions of each owned plan in bytes', asyn
 test('the tier caps plans with an agent listening, not plans that are open', async () => {
   const sqlite = new Database(':memory:')
   const db = authDatabase(sqlite)
-  for (const file of ['0002_user_settings.sql', '0003_plan_versions.sql', '0004_one_schema.sql']) {
+  for (const file of ['0002_user_settings.sql', '0003_plan_versions.sql', '0004_one_schema.sql', '0005_plan_changes.sql']) {
     sqlite.exec(readFileSync(new URL(`../src/migrations/${file}`, import.meta.url), 'utf8'))
   }
   const stamp = new Date().toISOString()
@@ -424,7 +424,7 @@ test('the tier caps plans with an agent listening, not plans that are open', asy
 test('a publish that would pass the storage limit is refused, and deleting a plan frees its storage', async () => {
   const sqlite = new Database(':memory:')
   const db = authDatabase(sqlite)
-  for (const file of ['0002_user_settings.sql', '0003_plan_versions.sql', '0004_one_schema.sql']) {
+  for (const file of ['0002_user_settings.sql', '0003_plan_versions.sql', '0004_one_schema.sql', '0005_plan_changes.sql']) {
     sqlite.exec(readFileSync(new URL(`../src/migrations/${file}`, import.meta.url), 'utf8'))
   }
   const stamp = new Date().toISOString()
@@ -504,7 +504,7 @@ test('a publish that would pass the storage limit is refused, and deleting a pla
 test('storage after a publish counts an unchanged document as nothing and drops the oldest version at the limit', async () => {
   const sqlite = new Database(':memory:')
   const db = authDatabase(sqlite)
-  for (const file of ['0002_user_settings.sql', '0003_plan_versions.sql', '0004_one_schema.sql']) {
+  for (const file of ['0002_user_settings.sql', '0003_plan_versions.sql', '0004_one_schema.sql', '0005_plan_changes.sql']) {
     sqlite.exec(readFileSync(new URL(`../src/migrations/${file}`, import.meta.url), 'utf8'))
   }
   sqlite.run(`INSERT INTO plans (id, user_id, token, title, mode, status, started_at, heartbeat_at, meta) VALUES ('p', 'owner', 't', 'P', 'watch', 'running', 1, 1, '{}')`)

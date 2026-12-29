@@ -1,38 +1,22 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { startOfflineEngine } from "../../client/offline/engine.ts";
+import { savedPlans, syncPlans, type PlansRead } from "../../client/offline/warmPlans.ts";
 import { ProgressPage, type ProgressRead } from "../../client/progress/ProgressPage.tsx";
 import { loadPageAccount } from "../accountLoader.ts";
 import { DASHBOARD_POLL_MS } from "../dashboardPoll.ts";
 import { dashboardRowsCss } from "../dashboardRows.ts";
 import { HostBar } from "../HostBar.tsx";
-import type { ProgressPayload } from "../planSteps.ts";
+import { progressOf } from "../planSync.ts";
 
-/** The device store keeps this page's payload beside the dashboard's periods. */
-const DEVICE_KEY = "progress";
+const progressRead = ({ copy, ...read }: PlansRead): ProgressRead => ({ ...read, body: progressOf(copy) });
 
 async function savedProgress(): Promise<ProgressRead | null> {
-  const engine = await startOfflineEngine();
-  const saved = engine?.dashboard(DEVICE_KEY);
-  return saved ? { body: saved.payload as ProgressPayload, savedAt: saved.savedAt, offline: !navigator.onLine } : null;
+  const saved = savedPlans(await startOfflineEngine());
+  return saved && progressRead(saved);
 }
 
 async function readProgress(): Promise<ProgressRead> {
-  const engine = await startOfflineEngine();
-  try {
-    const response = await fetch("/api/account/progress", { cache: "no-store", credentials: "include" });
-    if (!response.ok) throw new Error("Could not read the progress of your plans.");
-    const body = (await response.json()) as ProgressPayload;
-    engine?.rememberDashboard(DEVICE_KEY, body);
-    engine?.noteNetwork(true);
-    return { body, savedAt: Date.now(), offline: false };
-  } catch (error) {
-    // A server that answers with an error is not offline: the page keeps its rows and says so.
-    if (!(error instanceof TypeError) && navigator.onLine) throw error;
-    engine?.noteNetwork(false);
-    const saved = await savedProgress();
-    if (!saved) throw error;
-    return { ...saved, offline: true };
-  }
+  return progressRead(await syncPlans(await startOfflineEngine()));
 }
 
 export const Route = createFileRoute("/progress")({

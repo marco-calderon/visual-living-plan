@@ -60,7 +60,7 @@ const migration = (file: string) => readFileSync(new URL(`../src/migrations/${fi
 /** A hosted app with two accounts on an in-memory D1. Plan objects answer with the example plan's steps. */
 async function hostedApp() {
   const sqlite = new Database(':memory:')
-  for (const file of ['0001_auth.sql', '0002_user_settings.sql', '0003_plan_versions.sql', '0004_one_schema.sql']) sqlite.exec(migration(file))
+  for (const file of ['0001_auth.sql', '0002_user_settings.sql', '0003_plan_versions.sql', '0004_one_schema.sql', '0005_plan_changes.sql']) sqlite.exec(migration(file))
   const statementFor = (sql: string) => {
     const run = (...values: unknown[]) => ({
       first: async () => sqlite.prepare(sql).get(...(values as never[])) ?? null,

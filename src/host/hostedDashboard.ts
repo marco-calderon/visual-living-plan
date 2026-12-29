@@ -1,8 +1,8 @@
 import { buildDashboard, type DashboardPayload, type DashboardPeriod } from '../../src/dashboard'
-import { emptyGitSnapshot, isPlanMode, readProgress, type PlanRecord, type ProgressFields } from '../../src/processRecord'
+import { emptyGitSnapshot, isPlanMode, readOutcome, readProgress, type PlanMode, type PlanRecord, type ProgressFields, type ReviewOutcome } from '../../src/processRecord'
 import { AGENT_LEASE_MS } from '../../src/agentPresence'
 import { planProject } from '../../src/planProject'
-import { FINISHED_PLANS_MS, readSteps, type PlanSteps, type ProgressPayload } from '../../src/planSteps'
+import { FINISHED_PLANS_MS, readSteps, type PlanSteps, type ProgressPayload, type ProgressPlan } from '../../src/planSteps'
 
 export type HostedPlanRow = {
   id: string
@@ -44,11 +44,15 @@ export function hostedProgress(meta: string | null | undefined): ProgressFields 
   return { ...NO_PROGRESS, ...progress }
 }
 
+/** What a person's review left on a plan: its mode, and the verdict of the last finished round. */
+export type PlanReview = { mode: PlanMode; outcome: ReviewOutcome | null }
+
 /**
  * Save progress into `plans.meta` beside the other keys, the same fields the local store keeps.
  * `usedAt` is set when a write to the plan caused this, so the dashboard counts the plan as used then.
  * `project` is what a newly published version says; undefined leaves the saved one.
  * `steps` are what the Progress page draws; undefined leaves the saved ones.
+ * `review` is the plan's mode and its last verdict now; undefined leaves the saved ones.
  */
 export async function saveHostedProgress(
   db: D1Database,
@@ -57,17 +61,20 @@ export async function saveHostedProgress(
   usedAt?: number,
   project?: string | null,
   steps?: PlanSteps,
+  review?: PlanReview,
 ): Promise<void> {
   const paths = [
     ...[...PROGRESS_KEYS, ...(project === undefined ? [] : ['project'])].map((key) => `'$.${key}', ?`),
     ...(steps === undefined ? [] : [`'$.steps', json(?)`]),
+    ...(review === undefined ? [] : [`'$.outcome', ?`]),
   ].join(', ')
   await db
-    .prepare(`UPDATE plans SET meta = json_set(COALESCE(meta, '{}'), ${paths})${usedAt == null ? '' : ', heartbeat_at = ?'} WHERE id = ?`)
+    .prepare(`UPDATE plans SET meta = json_set(COALESCE(meta, '{}'), ${paths})${review === undefined ? '' : ', mode = ?'}${usedAt == null ? '' : ', heartbeat_at = ?'} WHERE id = ?`)
     .bind(
       ...PROGRESS_KEYS.map((key) => progress[key]),
       ...(project === undefined ? [] : [project]),
       ...(steps === undefined ? [] : [JSON.stringify(steps)]),
+      ...(review === undefined ? [] : [review.outcome, review.mode]),
       ...(usedAt == null ? [] : [usedAt]),
       planId,
     )
@@ -113,6 +120,15 @@ export function hostedProject(meta: string | null | undefined): string | null {
 /** True when the person moved the plan to a project, or to "No project". */
 export function hostedProjectChosen(meta: string | null | undefined): boolean {
   return typeof savedProject(meta).choice === 'string'
+}
+
+/** The last verdict saved on a plan row. Rows saved before 2.56 have none. */
+function hostedOutcome(meta: string | null | undefined): ReviewOutcome | null {
+  try {
+    return readOutcome((JSON.parse(meta || '{}') as { outcome?: unknown } | null)?.outcome)
+  } catch {
+    return null
+  }
 }
 
 /** True when the plan was deleted from the dashboard. The row stays stored. */
@@ -176,7 +192,7 @@ function hostedPlans(rows: HostedPlanRow[], origin: string, now: number): Hosted
       ...(hostedProgress(row.meta) ?? NO_PROGRESS),
       ...(running ? hostedAgentPresence(row.meta, now) : { agentConnected: false, agentSeenAt: null }),
       filesModified: 0,
-      outcome: null,
+      outcome: hostedOutcome(row.meta),
     }
     if (version != null) {
       record.fileUrl = `/plans/${row.id}/document`
@@ -202,9 +218,18 @@ export function progressRows(rows: HostedPlanRow[], now = Date.now()): HostedPla
 
 /** The Progress page's payload: the dashboard's rows, each with its steps. */
 export function hostedProgressPage(rows: HostedPlanRow[], origin: string, now = Date.now()): ProgressPayload {
+  return { plans: plansWithSteps(rows, origin, now), measuring: stepsDue(rows, now).length }
+}
+
+/** The dashboard's records, each with its steps: what a device keeps of the account's plans. */
+export function plansWithSteps(rows: HostedPlanRow[], origin: string, now = Date.now()): ProgressPlan[] {
   const steps = new Map(rows.map((row) => [row.id, hostedSteps(row.meta)]))
-  const plans = hostedPlans(rows, origin, now).map((plan) => ({ ...plan, steps: steps.get(plan.id) ?? null }))
-  return { plans, measuring: rows.filter((row) => !hostedSteps(row.meta) && backfillDue(row.meta, 'stepsBackfillFailedAt', now)).length }
+  return hostedPlans(rows, origin, now).map((plan) => ({ ...plan, steps: steps.get(plan.id) ?? null }))
+}
+
+/** The Progress page's plans whose steps were never saved, and may be measured now. */
+export function stepsDue(rows: HostedPlanRow[], now = Date.now()): HostedPlanRow[] {
+  return progressRows(rows, now).filter((row) => !hostedSteps(row.meta) && backfillDue(row.meta, 'stepsBackfillFailedAt', now))
 }
 
 function originHost(origin: string): string {

@@ -1,8 +1,8 @@
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { dashboardPollInterval, refreshOnReturn } from "../dashboardPoll";
-import { lastUsedAt, openQuestions, planActivity, type DashboardPeriod, type DashboardRow, type DashboardSummary } from "../dashboard.ts";
+import { lastUsedAt, openQuestions, planActivity, type DashboardPeriod } from "../dashboard.ts";
 import {
   DASHBOARD_FILTERS,
   DASHBOARD_TABS,
@@ -46,13 +46,12 @@ import { ManageProjects, type ProjectsView } from "./ManageProjects.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../../client/ui/dropdown-menu.tsx";
 import { MoveToProject } from "./MoveToProject.tsx";
 import { dragPlans, type PlanDragOptions } from "../dashboardDrag.ts";
-import { withMovedPlans, withNewProject, withRenamedProject } from "../projectEdits.ts";
-import type { ProjectSummary } from "../planProject.ts";
+import { dashboardOf, withoutPlan, withPlansMoved, withProjectCreated, withProjectRenamed, type DashboardView, type PlanCopy } from "../planSync.ts";
 import { DashboardPopover } from "./DashboardPopover.tsx";
 import { DashboardSearch } from "./DashboardSearch.tsx";
 import { dashboardLoadingCss, ROW_SKELETON_WIDTHS } from "../dashboardLoading.ts";
 import { startOfflineEngine } from "../../client/offline/engine.ts";
-import { refreshDeviceDashboards } from "../../client/offline/warmPlans.ts";
+import { savedPlans, syncPlans, type PlansRead } from "../../client/offline/warmPlans.ts";
 import "./dashboard.css";
 import { ChartNoAxesColumn, ChevronDown, Ellipsis, Folder, ListChecks, RefreshCcw, Workflow } from "lucide-react";
 
@@ -65,36 +64,14 @@ const PERIODS: Array<{ id: DashboardPeriod; label: string; aria?: string }> = [
   { id: "month", label: "Month", aria: "This month" },
 ];
 
-const PERIOD_PHRASE: Record<DashboardPeriod, string> = { day: "today", week: "this week", month: "this month" };
-
 type DashboardSearch = { period?: DashboardPeriod };
 
-type DashboardPlan = DashboardRow & { historyUrl?: string };
-
-type DashboardBody = {
-  summary: DashboardSummary;
-  plans: DashboardPlan[];
-  /** Every project of the account. Absent on a copy saved before 2.53. */
-  projects?: ProjectSummary[];
-};
+type DashboardPlan = DashboardView["plans"][number] & { historyUrl?: string };
 
 /** enter: the first rows rise in. swap: the rows fade in place. quiet: polls repaint without motion. */
 type Shift = "enter" | "swap" | "quiet";
 
-
-type DashboardResult = { body: DashboardBody; savedAt: number; offline: boolean };
-
-function dashboardKey(period: DashboardPeriod) {
-  return ["account-dashboard", period] as const;
-}
-
-/** Network first, then this device's copy. Throws only when neither is there. */
-async function readDashboard(period: DashboardPeriod): Promise<DashboardResult> {
-  const engine = await startOfflineEngine();
-  const result = await refreshDeviceDashboards(engine, { period, force: true });
-  if ("missing" in result) throw new Error("Could not read the dashboard.");
-  return { body: result.body as DashboardBody, savedAt: result.savedAt, offline: result.offline };
-}
+const PLANS = ["account-plans"] as const;
 
 export const Route = createFileRoute("/dashboard")({
   validateSearch: (search: Record<string, unknown>): DashboardSearch => {
@@ -159,12 +136,12 @@ function DashboardPage() {
   const dataUpdatedAt = useRef(0);
   const active = useWindowActive(() => {
     if (navigator.onLine && refreshOnReturn(dataUpdatedAt.current, Date.now())) {
-      void queryClient.refetchQueries({ queryKey: ["account-dashboard"], type: "active" });
+      void queryClient.refetchQueries({ queryKey: PLANS });
     }
   });
   const dashboard = useQuery({
-    queryKey: dashboardKey(period),
-    queryFn: () => readDashboard(period),
+    queryKey: PLANS,
+    queryFn: async () => syncPlans(await startOfflineEngine()),
     refetchInterval: () => dashboardPollInterval({ online: navigator.onLine, active }),
     // The activity listener below refreshes when someone comes back. A tab switch or a reconnect
     // in an unattended window reads nothing.
@@ -172,8 +149,6 @@ function DashboardPage() {
     refetchOnReconnect: false,
     // The query reads this device's copy itself when the network is down.
     networkMode: "always",
-    // A new period keeps the last numbers on screen, dimmed, until its own arrive.
-    placeholderData: keepPreviousData,
   });
 
   useEffect(keepDismissOffRows, []);
@@ -182,23 +157,15 @@ function DashboardPage() {
     let cancelled = false;
     /** Show this device's saved copy right away, before the network answers. */
     void startOfflineEngine().then((engine) => {
-      const saved = engine?.dashboard(period);
-      if (cancelled || !saved || queryClient.getQueryData(dashboardKey(period))) return;
+      const saved = savedPlans(engine);
+      if (cancelled || !saved || queryClient.getQueryData(PLANS)) return;
       // updatedAt 0 keeps it stale, so the network read in flight still replaces it.
-      queryClient.setQueryData<DashboardResult>(
-        dashboardKey(period),
-        {
-          body: saved.payload as DashboardBody,
-          savedAt: saved.savedAt,
-          offline: !navigator.onLine,
-        },
-        { updatedAt: 0 },
-      );
+      queryClient.setQueryData<PlansRead>(PLANS, saved, { updatedAt: 0 });
     });
     return () => {
       cancelled = true;
     };
-  }, [period, queryClient]);
+  }, [queryClient]);
 
   dataUpdatedAt.current = dashboard.dataUpdatedAt;
 
@@ -209,7 +176,7 @@ function DashboardPage() {
     function onOffline() {
       setOnline(false);
       // Switch to this device's copy and its "Offline" line right away.
-      void queryClient.refetchQueries({ queryKey: ["account-dashboard"] });
+      void queryClient.refetchQueries({ queryKey: PLANS });
     }
     setOnline(navigator.onLine);
     window.addEventListener("online", onOnline);
@@ -237,22 +204,20 @@ function DashboardPage() {
   }, [moving]);
 
   // New rows wait until then (see rowsStill).
-  const latest = dashboard.data?.body ?? null;
+  const copy = dashboard.data?.copy;
+  const latest = useMemo(() => (copy ? dashboardOf(copy, period) : null), [copy, period]);
   const still = useRef(latest);
   if (!moving) still.current = latest;
   const payload = moving ? still.current : latest;
   const error = dashboard.isError ? "Could not read the dashboard." : "";
   const offlineAt = !dashboard.isError && dashboard.data?.offline ? dashboard.data.savedAt : null;
-  // The rows on screen belong to the period before this one. Its own are on the way.
-  const switching = dashboard.isPlaceholderData && !dashboard.isError;
 
-  // The shift plays when the new rows arrive, not while the old ones wait. Each filter starts the
-  // window again, so a quick run of filters fades every set.
+  // Each filter starts the window again, so a quick run of filters fades every set.
   useEffect(() => {
-    if (!payload || shift === "quiet" || switching) return;
+    if (!payload || shift === "quiet") return;
     const timer = window.setTimeout(() => setShift("quiet"), 240);
     return () => window.clearTimeout(timer);
-  }, [payload, shift, switching, filter]);
+  }, [payload, shift, filter]);
 
   // Refresh fades the rows in the commit that brings them, before paint, rather than whenever the
   // await resumes, which React may render apart from the new rows. A moving row holds them back.
@@ -278,15 +243,14 @@ function DashboardPage() {
     }
   }
 
-  // The period whose rows are on screen. The list swaps in the commit where the new period's rows
-  // show, from the cache at once or after the dimmed wait, so the click itself never animates the
-  // old rows, however late the router commits the new search.
+  // The list swaps in the commit where the new period's rows show, so the click itself never
+  // animates the old rows, however late the router commits the new search.
   const shownPeriod = useRef(period);
   useLayoutEffect(() => {
-    if (switching || shownPeriod.current === period) return;
+    if (shownPeriod.current === period) return;
     shownPeriod.current = period;
     setShift("swap");
-  }, [period, switching]);
+  }, [period]);
 
   function choosePeriod(next: DashboardPeriod) {
     if (next === period) return;
@@ -317,30 +281,26 @@ function DashboardPage() {
     setManaging(view);
   }
 
-  /** Show a rename, a merge, or a removal at once. The next read confirms it. */
+  /** Show a change at once. The next read confirms it. */
+  async function show(change: (copy: PlanCopy) => PlanCopy) {
+    // A read that began before the change would bring the old rows back.
+    await queryClient.cancelQueries({ queryKey: PLANS });
+    queryClient.setQueryData<PlansRead>(PLANS, (current) => (current ? { ...current, copy: change(current.copy) } : current));
+    void queryClient.invalidateQueries({ queryKey: PLANS });
+  }
+
   async function projectChanged(project: string, name: string | null) {
     const from = project.toLowerCase();
     const to = (name ?? "").toLowerCase();
     if (managedProject.current) managedProject.current = name ?? "";
     // Show where the plans went, also when that section was collapsed.
     chooseGrouping({ ...grouping, closed: grouping.closed.filter((key) => key !== from && key !== to) });
-    await queryClient.cancelQueries({ queryKey: ["account-dashboard"] });
-    queryClient.setQueriesData<DashboardResult>({ queryKey: ["account-dashboard"] }, (current) =>
-      current
-        ? { ...current, body: withRenamedProject<DashboardPlan, DashboardBody>(current.body, project, name) }
-        : current,
-    );
-    void queryClient.invalidateQueries({ queryKey: ["account-dashboard"] });
+    await show((copy) => withProjectRenamed(copy, project, name));
   }
 
-  /** Show a new project at once. */
   async function projectCreated(name: string) {
     chooseGrouping({ on: true, closed: grouping.closed.filter((key) => key !== name.toLowerCase()) });
-    await queryClient.cancelQueries({ queryKey: ["account-dashboard"] });
-    queryClient.setQueriesData<DashboardResult>({ queryKey: ["account-dashboard"] }, (current) =>
-      current ? { ...current, body: withNewProject<DashboardPlan, DashboardBody>(current.body, name) } : current,
-    );
-    void queryClient.invalidateQueries({ queryKey: ["account-dashboard"] });
+    await show((copy) => withProjectCreated(copy, name));
   }
 
   /** Move plans to a project, or to none when it is empty. False when the request failed. */
@@ -358,15 +318,10 @@ function DashboardPage() {
     const key = (project ?? "").toLowerCase();
     chooseGrouping({ ...grouping, closed: grouping.closed.filter((other) => other !== key) });
     setFullGroups((full) => [...full, key]);
-    // A read that began before the move would bring the old project back.
-    await queryClient.cancelQueries({ queryKey: ["account-dashboard"] });
-    queryClient.setQueriesData<DashboardResult>({ queryKey: ["account-dashboard"] }, (current) =>
-      current ? { ...current, body: withMovedPlans<DashboardPlan, DashboardBody>(current.body, moved, project) } : current,
-    );
+    await show((copy) => withPlansMoved(copy, moved, project));
     // The selection is done when its plans moved. A drag of another plan leaves it.
     setSelection((selected) => (selected?.some((id) => ids.includes(id)) ? null : selected));
     setToast(movedText(moved.length, project));
-    void queryClient.invalidateQueries({ queryKey: ["account-dashboard"] });
     return true;
   }
 
@@ -378,13 +333,7 @@ function DashboardPage() {
     }).catch(() => null);
     if (!response?.ok) return false;
     setShift("swap");
-    // Drop the row now. The next read confirms it.
-    queryClient.setQueriesData<DashboardResult>({ queryKey: ["account-dashboard"] }, (current) =>
-      current
-        ? { ...current, body: { ...current.body, plans: current.body.plans.filter((row) => row.id !== plan.id) } }
-        : current,
-    );
-    void queryClient.invalidateQueries({ queryKey: ["account-dashboard"] });
+    await show((copy) => withoutPlan(copy, plan.id));
     return true;
   }
 
@@ -409,11 +358,7 @@ function DashboardPage() {
   const hidden = rows.length - shown.length;
   const offline = !online || offlineAt !== null;
   const loading = !payload && !error;
-  const status = switching
-    ? `Loading ${PERIOD_PHRASE[period]}…`
-    : payload
-      ? dashboardStatusLine(payload.summary)
-      : error || "Loading plans…";
+  const status = payload ? dashboardStatusLine(payload.summary) : error || "Loading plans…";
   // The list speaks for itself. A line shows over it only when its rows may be old.
   const notice = offlineAt ? `Offline · updated ${formatWhen(offlineAt)}` : payload && error ? "Could not refresh. These plans may be out of date." : "";
 
@@ -560,7 +505,7 @@ function DashboardPage() {
                 {status}
               </p>
               {payload ? (
-                <div className={switching ? "dash-numbers dash-pending" : "dash-numbers"}>
+                <div className="dash-numbers">
                   <Facts entries={summaryFacts(payload.summary, formatDuration(payload.summary.durationMs), false)} />
                 </div>
               ) : null}
@@ -648,11 +593,11 @@ function DashboardPage() {
         <section
           ref={listArea}
           data-selecting={selecting ? "" : undefined}
-          className={switching ? "dash-list dash-pending" : "dash-list"}
+          className="dash-list"
           aria-label="Plans"
           hidden={searching}
-          aria-busy={loading || switching || undefined}
-          data-shift={switching ? "quiet" : shift}
+          aria-busy={loading || undefined}
+          data-shift={shift}
         >
           {notice ? (
             <p className="dash-notice" role="status">

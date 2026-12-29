@@ -1,9 +1,10 @@
 import { preparePlanSource, projectInSource } from '../planMdx/frontmatter'
 import { projectChoice, renamedProject, type ProjectSummary } from '../planProject'
 import { NO_STEPS, readSteps, type PlanSteps } from '../planSteps'
-import { accountPlansMove, accountProjectsChange, accountProjectsCreate, accountProjectsRead, dashboardProjects, movePlans, planOwnerRenames } from './projects'
+import { accountPlansMove, accountProjectsChange, accountProjectsCreate, accountProjectsRead, dashboardProjects, movePlans, planOwnerRenames, readProjectSettings } from './projects'
 import { Elysia } from 'elysia'
-import type { ProgressFields } from '../processRecord'
+import { isPlanMode, readOutcome, type ProgressFields } from '../processRecord'
+import type { PlanChanges } from '../planSync'
 import { parseTimeZone } from '../dashboard'
 import { STORAGE_CAPS, agentSlotsFull, agentSlotsMessage, allows, normalizeTier, type Tier } from './access'
 import { defaultAccountSettings, readAccountSettings, saveAccountSettings } from './accountSettings'
@@ -11,8 +12,8 @@ import { readAccountUsage } from './accountUsage'
 import { accountSearch } from './accountSearch'
 import { createAuth, createCliSession, sessionFromToken, type AuthSession } from './auth'
 import { listLinkedAccounts } from './linkedAccounts'
-import { NO_PROGRESS, backfillDue, saveBackfillFailure, hostedAgentPresence, hostedDashboard, hostedProgress, hostedProgressPage, hostedSteps, progressRows, saveHostedProgress, type HostedPlanRow } from './hostedDashboard'
-import { LATEST_PLAN_VERSION_SQL, PLAN_STEPS_SQL, ensurePlanVersions, listPlanVersions, publishPlanVersion, readPlanVersion, storageAfterPublish } from './planVersions'
+import { NO_PROGRESS, backfillDue, saveBackfillFailure, hostedAgentPresence, hostedDashboard, hostedDeleted, hostedProgress, hostedProgressPage, plansWithSteps, progressRows, stepsDue, saveHostedProgress, type HostedPlanRow } from './hostedDashboard'
+import { CHANGED_PLANS_SQL, LATEST_PLAN_VERSION_SQL, PLAN_STEPS_SQL, ensurePlanVersions, listPlanVersions, publishPlanVersion, readPlanVersion, storageAfterPublish } from './planVersions'
 import { formatBytes } from '../formatBytes'
 import { bodyDidNotParse, rehydrateRequest } from './rehydrateRequest'
 import { reportError } from './reportError'
@@ -78,6 +79,7 @@ export function createHostApp(env: HostEnv, options: { auth?: (request: Request)
     .get('/api/account/dashboard', ({ request }) =>
       accountDashboardApi(request, env, authFor(request), originFor(request, env)),
     )
+    .get('/api/account/changes', ({ request }) => accountChangesApi(request, env, authFor(request), originFor(request, env)))
     .get('/api/account/progress', ({ request }) => accountProgressApi(request, env, authFor(request), originFor(request, env)))
     .get('/api/account/agents', ({ request }) => accountAgents(request, env, authFor(request)))
     .get('/api/account/push', ({ request }) => accountPushRead(request, env, authFor(request)))
@@ -210,6 +212,7 @@ async function upgradePlan(request: Request, env: HostEnv): Promise<Response> {
   return forwardPlan(request, env, createAuthFor(env, request), planMatch[1], rest)
 }
 
+/** A page opened before 2.56 still asks here. Later ones build every period from `/api/account/changes`. */
 async function accountDashboardApi(
   request: Request,
   env: HostEnv,
@@ -234,7 +237,7 @@ async function accountDashboardApi(
   return Response.json({ ...hostedDashboard(await backfillHostedPlans(env, session.user.id, rows), selected, origin, Date.now(), timeZone), projects })
 }
 
-/** Every open plan of the account, and those finished in the last 30 days, each with its steps. */
+/** Every open plan of the account, and those finished in the last 30 days, each with its steps. For a page opened before 2.56. */
 async function accountProgressApi(request: Request, env: HostEnv, auth: ReturnType<typeof createAuth>, origin: string): Promise<Response> {
   const session = await readSession(auth, request, env.DB)
   if (!session) return text(401, 'Sign in required')
@@ -246,6 +249,58 @@ async function accountProgressApi(request: Request, env: HostEnv, auth: ReturnTy
     return text(500, 'Could not read the progress of your plans.')
   }
   return Response.json(hostedProgressPage(await backfillPlanSteps(env, rows), origin))
+}
+
+/**
+ * The account's plans that changed after the number the device has, for the copy it keeps
+ * ([ADR 0053](../../docs/architecture/decisions/0053-changed-plans.md)). A device without a copy, or
+ * with the copy of another account or database, gets every plan.
+ */
+async function accountChangesApi(request: Request, env: HostEnv, auth: ReturnType<typeof createAuth>, origin: string): Promise<Response> {
+  const session = await readSession(auth, request, env.DB)
+  if (!session) return text(401, 'Sign in required')
+  const userId = session.user.id
+  const params = new URL(request.url).searchParams
+  const asked = Number(params.get('after'))
+  const known = params.get('account') === userId && Number.isSafeInteger(asked) && asked > 0 ? asked : 0
+  let changed: ChangedRows
+  let created: string[]
+  try {
+    changed = await listChangedPlanRows(env, userId, known)
+    created = (await readProjectSettings(env.DB, userId)).created
+  } catch (error) {
+    reportError('Plan changes read failed', error)
+    return text(500, 'Could not read your plans.')
+  }
+  const listed = changed.rows.filter((row) => !hostedDeleted(row.meta))
+  const rows = await backfillHostedPlans(env, userId, await backfillPlanSteps(env, listed))
+  const body: PlanChanges = {
+    account: userId,
+    seq: changed.seq,
+    full: changed.full,
+    plans: plansWithSteps(rows, origin),
+    removed: changed.full ? [] : changed.rows.filter((row) => hostedDeleted(row.meta)).map((row) => row.id),
+    created,
+    measuring: stepsDue(rows).length,
+  }
+  return Response.json(body, { headers: { 'cache-control': 'no-store' } })
+}
+
+type ChangedRows = { rows: HostedPlanRow[]; seq: number; full: boolean }
+
+/** The number is read before the rows, so a change between the two is read again next time and never missed. */
+async function listChangedPlanRows(env: HostEnv, userId: string, after: number): Promise<ChangedRows> {
+  let seq = 0
+  try {
+    seq = (await env.DB.prepare('SELECT seq FROM plan_changes WHERE user_id = ?').bind(userId).first<{ seq: number }>())?.seq ?? 0
+  } catch (error) {
+    // Before migration 0005 there are no numbers, so every read is a full one.
+    if (!/no such table/i.test(error instanceof Error ? error.message : '')) throw error
+  }
+  if (after === 0 || after > seq) return { rows: await listHostedPlanRows(env, userId, PLAN_STEPS_SQL), seq, full: true }
+  if (after === seq) return { rows: [], seq, full: false }
+  const listed = await env.DB.prepare(CHANGED_PLANS_SQL).bind(userId, after).all<HostedPlanRow>()
+  return { rows: listed.results ?? [], seq, full: false }
 }
 
 async function accountSearchApi(request: Request, env: HostEnv, auth: ReturnType<typeof createAuth>): Promise<Response> {
@@ -355,12 +410,12 @@ async function backfillHostedPlans(env: HostEnv, userId: string, rows: HostedPla
   return filled
 }
 
-/** Plans one read of the Progress page measures. The page reads again until none is left. */
+/** Plans one read measures. The page reads again until none is left. */
 const STEPS_BACKFILL_LIMIT = 12
 
 /** A plan last written before steps were saved is measured once here, then kept on its row. */
 async function backfillPlanSteps(env: HostEnv, rows: HostedPlanRow[]): Promise<HostedPlanRow[]> {
-  const due = rows.filter((row) => !hostedSteps(row.meta) && backfillDue(row.meta, 'stepsBackfillFailedAt')).slice(0, STEPS_BACKFILL_LIMIT)
+  const due = stepsDue(rows).slice(0, STEPS_BACKFILL_LIMIT)
   const filled = new Map(
     await Promise.all(
       due.map(async (row): Promise<[string, HostedPlanRow]> => {
@@ -395,23 +450,25 @@ export async function syncPlanProgress(env: HostEnv, planId: string, usedAt?: nu
     const stub = env.PLANS.get(env.PLANS.idFromName(planId))
     const response = await stub.fetch(new Request('https://plan.internal/internal/progress'))
     if (!response.ok) return null
-    const body = (await response.json()) as { progress?: ProgressFields | null; steps?: unknown }
+    const body = (await response.json()) as { progress?: ProgressFields | null; steps?: unknown; mode?: unknown; outcome?: unknown }
     // A source that does not parse is saved as no progress, so the dashboard does not measure it again on every load.
     const progress = body.progress ?? NO_PROGRESS
     const steps = readSteps(body.steps) ?? NO_STEPS
     let project = source === undefined ? undefined : projectInSource(source)
     // Saved under the name it has now, so the dashboard does not look up renames on every read.
     if (project) project = renamedProject(project, await planOwnerRenames(env.DB, planId))
-    await saveHostedProgress(env.DB, planId, progress, usedAt, project, steps)
+    const review = isPlanMode(body.mode) ? { mode: body.mode, outcome: readOutcome(body.outcome) } : undefined
+    await saveHostedProgress(env.DB, planId, progress, usedAt, project, steps, review)
     return { progress, steps }
   } catch {
     return null
   }
 }
 
-/** Writes that can change how far along a plan is. */
-function changesProgress(method: string, rest: string): boolean {
+/** Writes that can change what the lists show of a plan: how far along it is, its mode, and its verdict. */
+function changesRow(method: string, rest: string): boolean {
   if (method === 'POST' && rest.startsWith('/api/interactions/')) return true
+  if (method === 'POST' && /^\/api\/(mode|review)\/?$/.test(rest)) return true
   if (method === 'POST' && /^\/api\/execution\/(start|push|stop)\/?$/.test(rest)) return true
   return method === 'PUT' && (rest === '/api/execution' || rest === '/api/execution/')
 }
@@ -443,7 +500,8 @@ async function accountRead(request: Request, env: HostEnv, auth: ReturnType<type
     },
     settings,
     accounts: await listLinkedAccounts(env.DB, session.user.id),
-    plans: await listOpenPlans(env, session.user.id),
+    // A page reads its plans from `/api/account/changes`. The CLI and pages opened before 2.56 want them here.
+    plans: new URL(request.url).searchParams.get('plans') === 'none' ? [] : await listOpenPlans(env, session.user.id),
   })
 }
 
@@ -651,7 +709,7 @@ async function forwardPlan(
     if (refused) return refused
   }
   const response = await planFetch(env, planId, request, rest || '/', actor)
-  if (response.ok && changesProgress(request.method, rest)) await syncPlanProgress(env, planId, Date.now())
+  if (response.ok && changesRow(request.method, rest)) await syncPlanProgress(env, planId, Date.now())
   return response
 }
 

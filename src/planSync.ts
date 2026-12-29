@@ -1,0 +1,101 @@
+import { buildDashboard, FINISHED_PLANS_MS, type DashboardPayload, type DashboardPeriod } from './dashboard'
+import { listProjects, type ProjectSummary } from './planProject'
+import type { ProgressPayload, ProgressPlan } from './planSteps'
+
+/** What `GET /api/account/changes` answers. */
+export type PlanChanges = {
+  account: string
+  /** The number of the account's last change. The next read asks for what came after it. */
+  seq: number
+  /** True when `plans` is every plan of the account, not only the changed ones. */
+  full: boolean
+  plans: ProgressPlan[]
+  /** Plans deleted since the last read. */
+  removed: string[]
+  /** Projects the person made. They stay without a plan. */
+  created: string[]
+  /** Plans whose steps are not measured yet. */
+  measuring: number
+}
+
+/** The one copy of the account's plans a device keeps. The dashboard and the Progress page both read it. */
+export type PlanCopy = Pick<PlanChanges, 'account' | 'seq' | 'plans' | 'created' | 'measuring'> & {
+  /** When every plan was last read. */
+  fullAt: number
+}
+
+export type DashboardView = DashboardPayload & { projects: ProjectSummary[] }
+
+/** Every plan is read again once a day, so a copy that went wrong does not stay wrong. */
+export const FULL_READ_MS = 24 * 60 * 60_000
+
+export function changesPath(copy: PlanCopy | null, now: number): string {
+  // While plans are measured, each read is a full one: it measures the next ones.
+  if (!copy || copy.measuring > 0 || now - copy.fullAt >= FULL_READ_MS) return '/api/account/changes'
+  return `/api/account/changes?${new URLSearchParams({ account: copy.account, after: String(copy.seq) })}`
+}
+
+export function applyChanges(copy: PlanCopy | null, changes: PlanChanges, now: number): PlanCopy {
+  const { account, seq, created, measuring } = changes
+  if (changes.full || !copy || copy.account !== account) return { account, seq, created, measuring, plans: changes.plans, fullAt: now }
+  const gone = new Set([...changes.removed, ...changes.plans.map((plan) => plan.id)])
+  const kept = gone.size > 0 ? copy.plans.filter((plan) => !gone.has(plan.id)) : copy.plans
+  return { account, seq, created, measuring, plans: [...kept, ...changes.plans], fullAt: copy.fullAt }
+}
+
+/** A stored copy, or null for anything else. */
+export function readPlanCopy(value: unknown): PlanCopy | null {
+  const copy = value as Partial<PlanCopy> | null | undefined
+  return copy && typeof copy.account === 'string' && typeof copy.seq === 'number' && Array.isArray(copy.plans) && Array.isArray(copy.created)
+    ? (copy as PlanCopy)
+    : null
+}
+
+/** An open plan's time goes on after the server answered. */
+function plansNow(copy: PlanCopy, now: number): ProgressPlan[] {
+  return copy.plans.map((plan) => (plan.status === 'running' ? { ...plan, durationMs: Math.max(0, now - plan.startedAt) } : plan))
+}
+
+/** The dashboard for one period, in this device's time zone. */
+export function dashboardOf(copy: PlanCopy, period: DashboardPeriod, now = Date.now()): DashboardView {
+  const { projects } = listProjects(
+    copy.plans.map((plan) => ({ id: plan.id, project: plan.project ?? null, usedAt: Math.max(plan.startedAt, plan.lastActiveAt ?? 0) })),
+    copy.created,
+  )
+  return { ...buildDashboard(plansNow(copy, now), period, now), projects }
+}
+
+/** The Progress page's plans: open ones, and those that finished lately. */
+export function progressOf(copy: PlanCopy, now = Date.now()): ProgressPayload {
+  const plans = plansNow(copy, now).filter((plan) => plan.endedAt == null || plan.endedAt >= now - FINISHED_PLANS_MS)
+  return { plans: plans.sort((left, right) => right.startedAt - left.startedAt), measuring: copy.measuring }
+}
+
+const same = (left: string | null | undefined, right: string) => (left ?? '').toLowerCase() === right.toLowerCase()
+
+/**
+ * How the copy looks after the person changes something, until the next read confirms it. These are
+ * not saved on the device.
+ */
+export function withPlansMoved(copy: PlanCopy, ids: string[], project: string | null): PlanCopy {
+  return { ...copy, plans: copy.plans.map((plan) => (ids.includes(plan.id) ? { ...plan, project } : plan)) }
+}
+
+/** `name` null removes the project from its plans. */
+export function withProjectRenamed(copy: PlanCopy, project: string, name: string | null): PlanCopy {
+  const created = copy.created.filter((made) => !same(made, project))
+  const keeps = name !== null && created.length < copy.created.length && !created.some((made) => same(made, name))
+  return {
+    ...copy,
+    plans: copy.plans.map((plan) => (same(plan.project, project) ? { ...plan, project: name } : plan)),
+    created: keeps ? [...created, name] : created,
+  }
+}
+
+export function withProjectCreated(copy: PlanCopy, name: string): PlanCopy {
+  return { ...copy, created: [...copy.created, name] }
+}
+
+export function withoutPlan(copy: PlanCopy, id: string): PlanCopy {
+  return { ...copy, plans: copy.plans.filter((plan) => plan.id !== id) }
+}
