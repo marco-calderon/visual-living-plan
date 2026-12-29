@@ -143,7 +143,7 @@ Self-hosted: run `npx wrangler d1 migrations apply living-plan --remote`. Withou
 
 ## 2.57.0
 
-**PR:** #TBD
+**PR:** [#247](https://github.com/marco-calderon/visual-living-plan/pull/247)
 
 **Bump:** minor
 
