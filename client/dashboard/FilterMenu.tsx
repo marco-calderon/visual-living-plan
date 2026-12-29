@@ -66,7 +66,7 @@ export function FilterMenu({
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
               <DropdownMenuGroupLabel>Projects</DropdownMenuGroupLabel>
-              <DropdownMenuCheckboxItem checked={names.length === 0} onCheckedChange={() => (names.length > 0 ? onProjects([]) : undefined)}>
+              <DropdownMenuCheckboxItem checked={names.length === 0} onCheckedChange={() => onProjects([])}>
                 <span className="dash-period-check">{names.length === 0 ? <Check aria-hidden="true" /> : null}</span>
                 <span className="dash-period-project">All projects</span>
               </DropdownMenuCheckboxItem>

@@ -109,12 +109,18 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
   /** The filter of both views and of the activity numbers: a period, and the keys of projects. */
   const [range, setRange] = useState<DashboardRange>("all");
   const [savedProjects, setSavedProjects] = useState<string[]>([]);
+  const lastProjects = useRef<string[]>([]);
+  function keepProjects(projects: string[], save = true) {
+    lastProjects.current = projects;
+    setSavedProjects(projects);
+    if (save) saveDashboardChoice({ projects });
+  }
   // The server cannot read this device's choices.
   useLayoutEffect(() => {
     const saved = readDashboardChoice();
     setView(saved.view);
     setRange(saved.range);
-    setSavedProjects(saved.projects);
+    keepProjects(saved.projects, false);
   }, []);
   const [filter, setFilter] = useState<DashboardFilter>("all");
   const [searching, setSearching] = useState(false);
@@ -150,6 +156,8 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
   }, [toast]);
   const listArea = useRef<HTMLElement>(null);
   const [managing, setManaging] = useState<ProjectsView | null>(null);
+  const managingNow = useRef(managing);
+  managingNow.current = managing;
   /** The project whose menu gets the focus when the dialog closes. Empty is the options button. */
   const managedProject = useRef("");
   const [shift, setShift] = useState<Shift>("enter");
@@ -165,13 +173,21 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
   // last rows.
   const dashboard = useQuery({
     queryKey: PLANS,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       // A read that fails waits as long as any other.
       quick.current = false;
       const result = await source.read();
       const { measuring } = result.copy;
       quick.current = measuring > 0 && measuring < left.current;
       left.current = measuring || Number.POSITIVE_INFINITY;
+      // A chosen project that is gone does not come back later and hide plans. A read from before a
+      // change to the projects is cancelled, and knows nothing of the new name. While the dialog is open,
+      // a read can know a new name before the dialog says which one it replaces.
+      if (!signal.aborted && !managingNow.current && !result.offline && lastProjects.current.length > 0) {
+        const { plans, projects } = dashboardOf(result.copy, "all");
+        const kept = chosenProjects(lastProjects.current, projectChoices(plans, projects));
+        if (kept.length < lastProjects.current.length) keepProjects(kept);
+      }
       return result;
     },
     refetchInterval: () => (quick.current ? MEASURING_MS : (source.refreshMs ?? false)),
@@ -337,8 +353,8 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
     setShowAll(false);
     setFullGroups([]);
     if (next.range) setRange(next.range);
-    if (next.projects) setSavedProjects(next.projects);
-    saveDashboardChoice(next);
+    if (next.projects) keepProjects(next.projects);
+    if (next.range) saveDashboardChoice({ range: next.range });
   }
 
   function chooseGrouping(next: GroupingChoice) {
@@ -400,9 +416,9 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
     // Show where the plans went, also when that section was collapsed.
     chooseGrouping({ ...grouping, closed: grouping.closed.filter((key) => key !== from && key !== to) });
     if (savedProjects.includes(from)) {
-      const projects = withProjectKey(savedProjects, project, name);
-      setSavedProjects(projects);
-      saveDashboardChoice({ projects });
+      // The plans of a removed project go to "No project". Without a plan, only its name goes.
+      const nothing = name === null && inProjects(allPlans, [from]).length === 0;
+      keepProjects(nothing ? savedProjects.filter((key) => key !== from) : withProjectKey(savedProjects, project, name));
     }
     await show((copy) => withProjectRenamed(copy, project, name));
   }
@@ -410,11 +426,7 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
   async function projectCreated(name: string) {
     chooseGrouping({ on: true, closed: grouping.closed.filter((key) => key !== name.toLowerCase()) });
     // The new project shows also when only some are chosen.
-    if (chosen.length > 0) {
-      const projects = [...chosen, name.toLowerCase()];
-      setSavedProjects(projects);
-      saveDashboardChoice({ projects });
-    }
+    if (chosen.length > 0) keepProjects([...chosen, name.toLowerCase()]);
     await show((copy) => withProjectCreated(copy, name));
   }
 

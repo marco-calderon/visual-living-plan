@@ -11,7 +11,7 @@ import { HostBar } from "../HostBar.tsx";
 const accountPlans = (userId: string): DashboardSource => ({
   api: "/api/account",
   local: false,
-  lede: "Hosted plans for this account. The numbers follow the period beside the view buttons. Each published version is stored on this host, and the latest 10 are kept. Loopback plans stay on your machine.",
+  lede: "Hosted plans for this account. The numbers follow the filter beside the view buttons. Each published version is stored on this host, and the latest 10 are kept. Loopback plans stay on your machine.",
   deleteText:
     "will be closed and its saved versions deleted, which frees their storage. The file on your machine stays, and serving it again starts the plan fresh.",
   read: async () => syncPlans(await startOfflineEngine(), userId),

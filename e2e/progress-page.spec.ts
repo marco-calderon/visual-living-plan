@@ -605,3 +605,20 @@ for (const size of [...SIZES, { name: 'narrow phone', width: 320, height: 640 },
     await expect(filter).toHaveAccessibleName('Filter: All')
   })
 }
+
+test('a chosen project that is gone does not come back and hide plans', async ({ page }) => {
+  await signUp(page)
+  const steps: Parameters<typeof progressPlan>[4] = [['Draft', 'Phase', 'pending']]
+  const plans = [progressPlan('pantry', 'Pantry list', 'Recipe box', 1, steps), progressPlan('loose', 'Compost bay', null, 2, steps)]
+  await page.route(CHANGES, (route) => route.fulfill({ json: changes({ measuring: 0, plans }) }))
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('living-plan-progress') || '{}').projects)
+  await page.goto(`${server.url}/dashboard`)
+  await page.evaluate(() => localStorage.setItem('living-plan-progress', JSON.stringify({ projects: ['trail guide'] })))
+  await page.reload()
+  await expect(page.locator('.dash-row')).toHaveCount(2)
+  await expect.poll(saved).toEqual([])
+  plans.push(progressPlan('trail', 'Trail map', 'Trail guide', 1, steps))
+  await page.getByRole('button', { name: 'Refresh' }).click()
+  await expect(page.locator('.dash-row')).toHaveCount(3)
+  await expect(page.getByRole('button', { name: 'Filter: All', exact: true })).toBeVisible()
+})
