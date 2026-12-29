@@ -166,7 +166,7 @@ The *Refresh* button stays. Plans on this computer are not changed. Self-hosted:
 
 ## 2.58.0
 
-**PR:** [#PRNUM](https://github.com/marco-calderon/visual-living-plan/pull/PRNUM)
+**PR:** [#248](https://github.com/marco-calderon/visual-living-plan/pull/248)
 
 **Bump:** minor
 
