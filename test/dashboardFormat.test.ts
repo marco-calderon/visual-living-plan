@@ -18,10 +18,10 @@ import {
   statusLabel,
   summaryFacts,
   usedAgo,
+  type DashboardFilter,
 } from '../src/dashboardFormat.ts'
-import { phaseBar, progressRing } from '../src/dashboardRows.ts'
+import { progressRing } from '../src/dashboardRows.ts'
 import type { PlanRecord } from '../src/processRecord.ts'
-import { renderDashboardPage } from '../src/dashboardPage.ts'
 
 test('duration labels stay short', () => {
   assert.equal(formatDuration(0), '0s')
@@ -61,15 +61,11 @@ test('the list puts waiting plans first, then working, idle, and finished ones, 
     row('idle-new', 5),
     row('asks-new', 2, { pendingCount: 1 }),
   ]
-  const ids = (filter: string) => listPlans(plans, filter, planReader(now)).map((plan) => plan.id)
+  const ids = (filter: DashboardFilter) => listPlans(plans, filter, planReader(now)).map((plan) => plan.id)
   assert.deepEqual(ids('all'), ['asks-new', 'asks-old', 'working', 'idle-new', 'idle-old', 'done', 'stopped'])
   assert.deepEqual(ids('waiting'), ['asks-new', 'asks-old'])
   assert.deepEqual(ids('active'), ['working'])
-  // A plan that waits on the person is still idle while no agent is connected.
-  assert.deepEqual(ids('idle'), ['asks-new', 'asks-old', 'idle-new', 'idle-old'])
   assert.deepEqual(ids('finished'), ['done', 'stopped'])
-  assert.deepEqual(ids('executed'), ['done'])
-  assert.deepEqual(ids('interrupted'), ['stopped'])
 })
 
 test('an open plan reads Active only while an agent is connected', () => {
@@ -105,12 +101,11 @@ test('a plan row names its folder, file, phases, questions, verdict, and time', 
   assert.equal(usedAgo(now - 30 * 3_600_000, now), '1d')
 })
 
-test('an empty list names the filter, and the period only for plans that finished in it', () => {
-  assert.equal(emptyPlansText('all', 'day'), 'No plans today.')
-  assert.equal(emptyPlansText('waiting', 'day'), 'No plans are waiting on you.')
-  assert.equal(emptyPlansText('idle', 'week'), 'No idle plans.')
-  assert.equal(emptyPlansText('finished', 'week'), 'No finished plans this week.')
-  assert.equal(emptyPlansText('interrupted', 'month'), 'No interrupted plans this month.')
+test('an empty list names the filter', () => {
+  assert.equal(emptyPlansText('all'), 'No plans yet.')
+  assert.equal(emptyPlansText('waiting'), 'No plans are waiting on you.')
+  assert.equal(emptyPlansText('active'), 'No agent is working on a plan.')
+  assert.equal(emptyPlansText('finished'), 'No plans finished in the last 30 days.')
 })
 
 test('the ring fills with the finished phases and changes shape when a run is over', () => {
@@ -128,42 +123,20 @@ test('the ring fills with the finished phases and changes shape when a run is ov
 })
 
 test('an open row sums up its plan and leaves out what the plan does not have', () => {
-  const words = { phases: '2 of 9 phases', asking: 0, agentSeen: '2h ago', verdict: '', started: 'Dec 19, 8:14 AM', duration: 'Open for 5d 3h' }
-  assert.deepEqual(planSummary({ status: 'running', interactionTotal: 1 }, { ...words, asking: 1, version: 'version 2' }), {
-    phases: '2 of 9 phases',
-    answers: '0 of 1 answered',
-    lines: ['No agent connected, last seen 2h ago', 'Started Dec 19, 8:14 AM · Version 2'],
+  const words = { agentSeen: '2h ago', verdict: '', started: 'Dec 19, 8:14 AM', duration: 'Open for 5d 3h' }
+  assert.deepEqual(planSummary({ status: 'running', interactionTotal: 1 }, { ...words, version: 'version 2' }), {
+    lines: ['No agent connected, last seen 2h ago', 'Started Dec 19, 8:14 AM · Version 2 · 0 of 1 answered'],
     place: '',
   })
   const local = planSummary(
     { status: 'executed', mode: 'review', filesModified: 4, git: { isRepo: true, branch: 'main' } },
     { ...words, verdict: 'Approved', duration: 'Ran for 2h 5m', folder: 'api', file: 'plans/rate.plan.md' },
   )
-  assert.equal(local.answers, '')
   assert.deepEqual(local.lines, ['Approved · Ran for 2h 5m', 'Started Dec 19, 8:14 AM · Review mode · 4 files changed'])
   assert.equal(local.place, 'api · main · plans/rate.plan.md')
   const live = planSummary({ status: 'running', agentConnected: true, executionActive: true, executionStep: 'Alerts' }, words)
-  assert.equal(live.answers, 'Nothing to answer')
   assert.deepEqual(live.lines.slice(0, 2), ['Working on: Alerts', 'Agent connected now'])
-  // The local service can count a question before any answer count.
-  assert.equal(planSummary({ status: 'running' }, { ...words, asking: 2 }).answers, '2 to answer')
   assert.equal(planSummary({ status: 'running' }, { ...words, agentSeen: '' }).lines[0], 'No agent connected')
-})
-
-test('the phase bar has a part per phase, in the color of the ring', () => {
-  const parts = (html: string, part: string) => html.split(`data-part="${part}"`).length - 1
-  const working = phaseBar('active', 0, 2, 4, true)
-  assert.deepEqual([working.split('<i').length - 1, parts(working, 'done'), parts(working, 'now')], [4, 2, 1])
-  assert.match(working, /data-tone="on"/)
-  assert.match(phaseBar('idle', 1, 0, 4, false), /data-tone="on"/)
-  // Without an agent nothing is being worked on.
-  assert.equal(parts(phaseBar('idle', 0, 2, 4, true), 'now'), 0)
-  assert.match(phaseBar('idle', 0, 2, 4, false), /data-tone="idle"/)
-  assert.match(phaseBar('executed', 0, 4, 4, false), /data-tone="done"/)
-  assert.equal(phaseBar('idle', 0, 0, 0, false), '')
-  const many = phaseBar('idle', 0, 10, 40, false)
-  assert.equal(many.split('<i').length - 1, 2)
-  assert.match(many, /flex-grow:10.*flex-grow:30/)
 })
 
 test('the activity numbers leave out files and folders on the hosted app', () => {
@@ -172,11 +145,4 @@ test('the activity numbers leave out files and folders on the hosted app', () =>
   assert.deepEqual([hosted['Plans used'], hosted['Work time'], hosted['Phases done'], hosted['Agents connected']], ['5', '4h 5m', '9 of 24', '1 of 12'])
   assert.equal(hosted['Files modified'], undefined)
   assert.equal(Object.fromEntries(summaryFacts(summary, '4h 5m', true))['Files modified'], '7')
-})
-
-test('the local dashboard inlines the shared row helpers', () => {
-  const html = renderDashboardPage()
-  for (const name of ['openQuestions', 'planActivity', 'lastUsedAt', 'listPlans', 'planSummary', 'phaseBar', 'planPlace', 'progressRing', 'summaryFacts', 'rangeText']) {
-    assert.match(html, new RegExp(`const ${name} = \\((async )?function`), name)
-  }
 })

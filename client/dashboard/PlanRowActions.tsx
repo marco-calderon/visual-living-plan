@@ -1,6 +1,6 @@
 import { ArrowUpRight, FolderInput, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { PlanVersionsMenuMount } from '../../client/chrome/PlanVersionsMenu.tsx'
+import { PlanVersionsMenuMount } from '../chrome/PlanVersionsMenu.tsx'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -9,8 +9,8 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '../../client/ui/alert-dialog.tsx'
-import { Tooltip, TooltipContent, TooltipTrigger } from '../../client/ui/tooltip.tsx'
+} from '../ui/alert-dialog.tsx'
+import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip.tsx'
 
 type PlanRowActionsProps = {
   /** The plan page. Empty for a finished plan, which has none to open. */
@@ -20,6 +20,8 @@ type PlanRowActionsProps = {
   /** Named in the delete confirmation. */
   title?: string
   showVersions?: boolean
+  /** What Delete does, after the plan's name. */
+  deleteText?: string
   /** Hide the plan from the dashboard. Resolves false when the request failed. Delete shows only when this is set. */
   onDelete?: () => Promise<boolean>
   /** Ask which project the plan belongs to. The button shows only when this is set. */
@@ -32,11 +34,13 @@ function DeleteDialog({
   open,
   onOpenChange,
   title,
+  text,
   onDelete,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   title: string
+  text: string
   onDelete: () => Promise<boolean>
 }) {
   const [pending, setPending] = useState(false)
@@ -60,8 +64,7 @@ function DeleteDialog({
       <AlertDialogHeader>
         <AlertDialogTitle>Delete this plan?</AlertDialogTitle>
         <AlertDialogDescription>
-          “{title}” will be closed and its saved versions deleted, which frees their storage. The file on your machine stays,
-          and serving it again starts the plan fresh.
+          “{title}” {text}
         </AlertDialogDescription>
       </AlertDialogHeader>
       {failed ? (
@@ -80,7 +83,7 @@ function DeleteDialog({
 }
 
 /** An open row's actions, as icons with their names in tooltips: Open plan, Versions, and Move to project at the start, Delete alone at the other end. */
-export function PlanRowActions({ openUrl, planId, title, offline, showVersions = false, onDelete, onMove, inert }: PlanRowActionsProps) {
+export function PlanRowActions({ openUrl, planId, title, offline, showVersions = false, deleteText = '', onDelete, onMove, inert }: PlanRowActionsProps) {
   const [confirming, setConfirming] = useState(false)
   const versions = showVersions && planId
   if (!openUrl && !versions && !onDelete && !onMove) return null
@@ -121,7 +124,7 @@ export function PlanRowActions({ openUrl, planId, title, offline, showVersions =
             </TooltipTrigger>
             <TooltipContent>Delete</TooltipContent>
           </Tooltip>
-          <DeleteDialog open={confirming} onOpenChange={setConfirming} title={title || 'Untitled plan'} onDelete={onDelete} />
+          <DeleteDialog open={confirming} onOpenChange={setConfirming} title={title || 'Untitled plan'} text={deleteText} onDelete={onDelete} />
         </>
       ) : null}
     </div>

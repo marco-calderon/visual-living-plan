@@ -104,7 +104,7 @@ test('open pages show each change of a plan by themselves, and read nothing whil
   await signUp(context, 'Olive')
   const first = await publish(context, 'Herb garden')
   const dashboard = await open(context, '/dashboard')
-  const progress = await open(context, '/progress')
+  const progress = await open(context, '/dashboard')
   for (const { page } of [dashboard, progress]) await expect(page.getByRole('link', { name: 'Herb garden' })).toBeVisible()
 
   // Another agent publishes a plan.
@@ -112,7 +112,7 @@ test('open pages show each change of a plan by themselves, and read nothing whil
   for (const { page } of [dashboard, progress]) await expect(page.getByRole('link', { name: 'Orchard paths' })).toBeVisible()
 
   // A step finishes, with the plan's own bearer, as an agent does it.
-  const steps = progress.page.locator('.progress-general')
+  const steps = progress.page.locator('.dash-list')
   const before = await steps.innerText()
   const updated = await context.request.put(`${server.url}/plans/${first.id}/source`, {
     headers: { authorization: `Bearer ${first.token}` },
@@ -193,7 +193,7 @@ test.describe('phone', () => {
   const { viewport, userAgent, isMobile, hasTouch } = devices['iPhone 13']
   test.use({ viewport, userAgent, isMobile, hasTouch })
 
-  test('the bars leave on the way down and come back on the way up, on a plan and on the plan lists', async ({ context }) => {
+  test('the bars leave on the way down and come back on the way up, on a plan and on the dashboard', async ({ context }) => {
     await signUp(context, 'Pia')
     const plan = await publish(context, 'Long borders')
     const page = await context.newPage()
@@ -202,7 +202,6 @@ test.describe('phone', () => {
     for (const { path, bars } of [
       { path: `/plans/${plan.id}`, bars: ['.titlebar', '.view-bar', '.plan-toc-toggle', '.plan-corner-actions'] },
       { path: '/dashboard', bars: ['.titlebar'] },
-      { path: '/progress', bars: ['.titlebar'] },
     ]) {
       await page.goto(`${server.url}${path}`)
       for (const bar of bars) await expect(page.locator(bar)).toBeVisible()

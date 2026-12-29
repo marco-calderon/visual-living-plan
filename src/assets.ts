@@ -24,9 +24,9 @@ export type ClientAssets = {
   selectorCssHrefs: string[]
   planMdxHref: string | null
   planMdxCssHrefs: string[]
-  /** The Progress page's own bundle. */
-  progressHref: string | null
-  progressCssHrefs: string[]
+  /** The bundle of the local service's dashboard. */
+  dashboardHref: string | null
+  dashboardCssHrefs: string[]
 }
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -60,8 +60,8 @@ function cssOf(manifest: ViteManifest, entry: ViteManifest[string] | undefined):
   return [...new Set(files)].map((file) => `/client/${file}`)
 }
 
-export async function loadClientAssets(): Promise<ClientAssets | null> {
-  const manifestPath = join(here, '../dist/client/.vite/manifest.json')
+export async function loadClientAssets(dist = clientDistDir()): Promise<ClientAssets | null> {
+  const manifestPath = join(dist, '.vite/manifest.json')
   try {
     const raw = await readFile(manifestPath, 'utf8')
     const manifest = JSON.parse(raw) as ViteManifest
@@ -75,7 +75,7 @@ export async function loadClientAssets(): Promise<ClientAssets | null> {
           item.name !== 'selector' &&
           item.name !== 'settingsChrome' &&
           item.name !== 'planMdx' &&
-          item.name !== 'progress',
+          item.name !== 'dashboard',
       )
 
     if (!entry) return null
@@ -83,7 +83,7 @@ export async function loadClientAssets(): Promise<ClientAssets | null> {
     const highlight = manifestEntry(manifest, ['client/highlight.tsx', 'highlight'])
     const selector = manifestEntry(manifest, ['client/PlanSelector.tsx', 'selector'])
     const planMdx = manifestEntry(manifest, ['client/planMdx.tsx', 'planMdx'])
-    const progress = manifestEntry(manifest, ['client/progress/main.tsx', 'progress'])
+    const dashboard = manifestEntry(manifest, ['client/dashboard/main.tsx', 'dashboard'])
     return {
       jsHref: `/client/${entry.file}`,
       cssHrefs: cssOf(manifest, entry),
@@ -95,8 +95,8 @@ export async function loadClientAssets(): Promise<ClientAssets | null> {
       selectorCssHrefs: cssOf(manifest, selector),
       planMdxHref: planMdx ? `/client/${planMdx.file}` : null,
       planMdxCssHrefs: cssOf(manifest, planMdx),
-      progressHref: progress ? `/client/${progress.file}` : null,
-      progressCssHrefs: cssOf(manifest, progress),
+      dashboardHref: dashboard ? `/client/${dashboard.file}` : null,
+      dashboardCssHrefs: cssOf(manifest, dashboard),
     }
   } catch {
     return null

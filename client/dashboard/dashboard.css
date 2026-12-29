@@ -1,4 +1,4 @@
-/* The hosted dashboard's motion. Its layout is shared with the local page in src/dashboardRows.ts. */
+/* The dashboard's motion. Its layout is in src/dashboardRows.ts, and the steps, diagrams, and canvas are in client/progress/progress.css. */
 html,
 body {
   overflow-x: clip;

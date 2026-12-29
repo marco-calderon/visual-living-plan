@@ -29,7 +29,7 @@ function fileSteps(): (record: PlanRecord) => Promise<PlanSteps | null> {
 }
 
 /**
- * The Progress page's payload on the local service. `records` lists open plans first, then finished
+ * The plans of the local service's dashboard, each with its steps. `records` lists open plans first, then finished
  * runs, newest first, and each plan shows once. A plan this service does not hold open, and a run
  * saved before steps were, is measured from its file.
  */

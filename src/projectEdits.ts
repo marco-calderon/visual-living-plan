@@ -1,8 +1,8 @@
 import type { ProjectSummary } from './planProject'
 
 /**
- * How a dashboard's rows look after the person moves plans or changes a project, until the next
- * read confirms it. Every function here is self-contained: the local script inlines it with `toString()`.
+ * How the dashboard's rows look after the person moves plans or changes a project, until the next
+ * read confirms it.
  */
 
 export type ProjectBody<P extends { id: string; project?: string | null }> = {

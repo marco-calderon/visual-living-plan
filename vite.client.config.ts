@@ -25,7 +25,7 @@ export default defineConfig({
         selector: resolve(rootDir, 'client/PlanSelector.tsx'),
         settingsChrome: resolve(rootDir, 'client/settingsChrome.tsx'),
         planMdx: resolve(rootDir, 'client/planMdx.tsx'),
-        progress: resolve(rootDir, 'client/progress/main.tsx'),
+        dashboard: resolve(rootDir, 'client/dashboard/main.tsx'),
       },
       output: {
         entryFileNames: 'assets/[name]-[hash].js',

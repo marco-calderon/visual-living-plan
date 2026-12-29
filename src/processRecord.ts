@@ -103,7 +103,7 @@ export type PlanRecord = ProcessRecord & {
   completionState: CompletionState
   filesModified: number
   outcome: ReviewOutcome | null
-  /** The plan's steps when the run ended, for the Progress page. Only a run being saved carries them. */
+  /** The plan's steps when the run ended, for the dashboard. Only a run being saved carries them. */
   steps?: PlanSteps | null
 }
 

@@ -63,7 +63,7 @@ export type RegistryStore = {
   saveRun(record: PlanRecord): void
   /** Finished runs the dashboard shows. Runs deleted from the dashboard are left out. */
   listRuns(window?: RunWindow): PlanRecord[]
-  /** Finished runs with the steps saved for each, newest first, for the Progress page. */
+  /** Finished runs with the steps saved for each, newest first, for the dashboard. */
   listRunsWithSteps(window: RunWindow): PlanRecord[]
   /** Hide a plan and its finished runs from the dashboard. Nothing is removed. False when no row has that id. */
   softDelete(id: string, at?: number): boolean

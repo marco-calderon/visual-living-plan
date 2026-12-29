@@ -1,7 +1,4 @@
-/**
- * Drag a plan row to another project, the same way on both dashboards. The local script inlines
- * `dragPlans` with `toString()`, so it is self-contained, and it draws with DOM calls only.
- */
+/** Drag a plan row to another project. It draws with DOM calls only, over whatever draws the rows. */
 
 export type PlanDragOptions = {
   enabled: () => boolean
@@ -85,7 +82,6 @@ export function dragPlans(area: HTMLElement, options: PlanDragOptions): () => vo
     ghost.style.width = `${box.width}px`
     // The row as it is, closed. It must not answer to the plan's id.
     const copy = row.cloneNode(true) as HTMLElement
-    copy.classList.remove('enter')
     for (const name of ['data-plan', 'data-open', 'data-selected']) copy.removeAttribute(name)
     copy.querySelector('.dash-row-fold')?.remove()
     ghost.append(copy)
@@ -297,7 +293,7 @@ export function dashboardDragCss(): string {
     .dash-drop[hidden] { display: none; }
 
     /* Selection: a check in the ring's place, and the bar that acts on the selected plans. */
-    .dash-check { display: grid; place-items: center; height: 45px; }
+    .dash-check { display: grid; place-items: center; padding-top: 16px; }
     .dash-check input {
       appearance: none;
       display: block;

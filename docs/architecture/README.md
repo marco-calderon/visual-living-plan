@@ -69,8 +69,8 @@ Page routes, from `src/pageRoutes.ts` and `src/routes/`:
 | `/`, `/review` | `index.tsx`, `review.tsx` | Redirect to `/dashboard` |
 | `/login` | `login.tsx` | Email and password, or GitHub and Google. A `cli` search param finishes `account login`. Links to `/signup` |
 | `/signup` | `signup.tsx` | Email, password, an optional name, or GitHub and Google. The same `next` and `cli` search params carry over. Links to `/login` |
-| `/dashboard` | `dashboard.tsx` | This account's hosted plans, from the copy on the device and `GET /api/account/changes` ([ADR 0053](decisions/0053-changed-plans.md)). Follows changes live ([ADR 0054](decisions/0054-live-plan-list.md)) |
-| `/progress` | `progress.tsx` | How far each plan is, by project ([ADR 0052](decisions/0052-progress-page.md)). Reads the same copy, and follows changes the same way |
+| `/dashboard` | `dashboard.tsx` | This account's hosted plans, as lines of steps or as diagrams ([ADR 0055](decisions/0055-one-dashboard.md)), from the copy on the device and `GET /api/account/changes` ([ADR 0053](decisions/0053-changed-plans.md)). Follows changes live ([ADR 0054](decisions/0054-live-plan-list.md)) |
+| `/progress` | `progress.tsx` | Redirects to `/dashboard`. It was a page of its own until 2.58 |
 | `/account` | `account.tsx` | Name, email, tier |
 | `/cli-token` | `cli-token.tsx` | Signed in: mints a 30-day terminal token (`POST /api/account/cli-token`) and shows `live-plan account login --url <host> --token <token>` to copy. Signed out: redirects to `/login?next=/cli-token`. `account login --headless` prints this page |
 | `/settings` | `settings.tsx` | Redirects to `/dashboard?settings=general`. Settings are a modal (`src/settings/`) that the root route opens over any page from `?settings=<section>`: General (appearance in D1), Account, Usage (`GET /api/account/usage`), and About |
@@ -128,7 +128,7 @@ Plans with an agent listening and sockets follow `user.tier`. Free is 1 listenin
 
 Each cloud plan is one SQLite Durable Object, class `PlanObject`, binding `PLANS`. Wrangler migration `v1` creates that class. The id is `cloudId`, not a hash of the file path.
 
-Each account also has one `AccountObject`, binding `ACCOUNTS`, created by migration `v2`. It stores nothing. It holds a hibernating WebSocket to every open dashboard and Progress page (`GET /api/account/live`), and each write that changes a plan row or a project tells it through `src/host/accountLive.ts`. The message has no plan data: the page then asks `GET /api/account/changes` ([ADR 0054](decisions/0054-live-plan-list.md)). `client/liveAccount.ts` is the page's side.
+Each account also has one `AccountObject`, binding `ACCOUNTS`, created by migration `v2`. It stores nothing. It holds a hibernating WebSocket to every open dashboard (`GET /api/account/live`), and each write that changes a plan row or a project tells it through `src/host/accountLive.ts`. The message has no plan data: the page then asks `GET /api/account/changes` ([ADR 0054](decisions/0054-live-plan-list.md)). `client/liveAccount.ts` is the page's side.
 
 `src/host/planObject.ts` accepts the WebSocket, enforces the socket cap, and runs an alarm that renews the dashboard's presence lease while an agent is connected. Its other routes are Elysia. The SQL is `src/host/planRoom.ts`, on `this.ctx.storage.sql`.
 
@@ -374,7 +374,7 @@ flowchart TD
 | Plan list | `/api/processes` and `GET /` |
 | Private registration | `POST /api/processes`, `POST /api/processes/:id/heartbeat`, `DELETE /api/processes/:id` |
 | Dashboard | `/dashboard` and `/api/dashboard?period=day\|week\|month` |
-| Progress | `/progress` and `/api/progress` |
+| Plans with their steps | `/api/progress`. `/progress` redirects to `/dashboard` |
 | Logs | `GET /api/logs` for the service, and `GET` and `POST /plans/<id>/api/logs` for one plan |
 | Finished runs | `GET /api/plans` |
 | Archived plan file | `/archive/<id>` |
@@ -444,9 +444,13 @@ After an approve verdict, or an approve gate answered yes, the run's `follow` is
 
 ## Dashboard
 
-`/dashboard` summarizes running, executed, and interrupted plans for the local day, week, or month. The page is `src/dashboardPage.ts`. The grouping is `src/dashboard.ts`. `live-plan tui` is that registry in the terminal: the running-plan list from `GET /api/processes`, and the same `GET /api/dashboard` payload with running plans listed first. Starting it starts the service when none is running. Quitting the terminal leaves the service up.
+`/dashboard` shows every open plan and the plans that finished in the last 30 days, by project ([ADR 0055](decisions/0055-one-dashboard.md)). Its activity numbers cover the local day, week, or month (`src/dashboard.ts`). `live-plan tui` is that registry in the terminal: the running-plan list from `GET /api/processes`, and the same `GET /api/dashboard` payload with running plans listed first. Starting it starts the service when none is running. Quitting the terminal leaves the service up.
 
-Both web dashboards draw the same page from `src/dashboardRows.ts` (classes, icons, the progress ring, CSS) and `src/dashboardFormat.ts` (order, filters, text). The page is one list. `listPlans` puts the plans that wait on the person first, then those with a connected agent, idle ones, and finished runs, each with the newest use first. A plan waits on the person when it has open questions: for an open plan, the larger of `pendingCount` and its unanswered interactions, because a hosted row keeps only the answer counts (`openQuestions` in `src/dashboard.ts`). A row shows a progress ring, the title, the questions, the phases, and when it was last used (`lastUsedAt`). The title opens the plan, and a press anywhere else opens the row in place with its facts and actions, one row at a time (`rowClicks`). The row's height is a CSS transition, so both pages change the row's elements in place and show a refresh that arrives midway once the row is still (`rowsStill`). The first 12 plans show, then **Show more**. The tabs filter the list, and the options popover holds the statuses and search options. The period and its numbers (`summaryFacts`) are in the **Activity** popover in the title bar. The local page builds all of this with DOM calls in `src/dashboardClientScript.ts` and inlines the shared helpers with `toString()`, so a helper it uses must not call anything outside itself.
+The hosted app and the local service show the same React page, `client/dashboard/DashboardPage.tsx`: the hosted app in `src/routes/dashboard.tsx`, and the local service in `src/dashboardPage.ts` with the client entry `client/dashboard/main.tsx`. Each gives it a source: how it reads the plans, how it learns of changes, and where its requests go. The hosted page reads the device's copy and follows changes live. The local page reads `GET /api/progress` every 4 seconds while it is in sight.
+
+General is the list. A row has a progress ring, the title, the questions, when it was last used (`lastUsedAt`), and the plan's steps as a line of icons. `listPlans` in `src/dashboardFormat.ts` puts the plans that wait on the person first, then those with a connected agent, idle ones, and finished runs, each with the newest use first. A plan waits on the person when it has open questions: for an open plan, the larger of `pendingCount` and its unanswered interactions, because a hosted row keeps only the answer counts (`openQuestions` in `src/dashboard.ts`). The title opens the plan, and a press anywhere else opens the row in place with its diagram, its details, and its actions, one row at a time (`rowClicks` in `src/dashboardRows.ts`). The row's height is a CSS transition, and a refresh that arrives midway shows once the row is still (`rowsStill`). The period and its numbers (`summaryFacts`) are in the **Activity** popover in the title bar, and change nothing in the list.
+
+Detailed draws all diagrams on one canvas that ends where its content ends ([ADR 0052](decisions/0052-progress-page.md)). It is read-only.
 
 ```mermaid
 flowchart LR
@@ -460,9 +464,7 @@ flowchart LR
 
 A finished run counts in the selected window when it started before the window's end and ended at or after its start. An open plan counts when an agent is connected or a run is active, or when it was last used inside the window: started, published, answered, or held by an agent. A plan nobody closed would otherwise count in every period. Open plans last used before the window come after the others in the payload, marked `earlier`. They are in the list but left out of the period's own numbers, while the open plans and waiting questions count whatever the period. The hosted page builds the period in the browser, in the person's time zone, from the one copy of the plans it keeps on the device (`src/planSync.ts`). Finished runs are stored in `plan_runs` with typed `started_at` and `ended_at` columns. `GET /api/dashboard` selects that window in SQLite: `started_at` is at or before the window end, and `COALESCE(ended_at, heartbeat_at, started_at)` is at or after the window start. Open sessions and live private processes stay in memory. A finished in-memory row uses `ended_at`, then `heartbeat_at`. Completion counts phases and interactions (`src/planProgress.ts`). A done phase or an answered interaction is one unit and an active phase is half. While a live run is pushed, a step marked in the run moves its phase forward, and a step that points at no phase or interaction is its own unit. Only a finished plan reads 100%. The hosted dashboard reads the same numbers from `plans.meta`. The Worker asks the plan object for them (`/internal/progress`) after each upload, answer, and execution update, and saves them on the row. Files modified is the git change count captured with the run. The plan markdown copied into the registry home is served at `/archive/<id>`.
 
-## Progress page
-
-`/progress` shows every open plan and the plans that finished in the last 30 days, by project. General draws each plan's steps as a line of icons, and a row opens its diagram. Detailed draws all diagrams on one canvas that ends where its content ends. Both servers use the same React page, `client/progress/ProgressPage.tsx`: the hosted app in `src/routes/progress.tsx`, and the local service in `src/progressPage.ts` with the client entry `client/progress/main.tsx`.
+### Steps
 
 The steps are a small copy of the graph the Workflow tab shows (`src/planSteps.ts`): at most 120 steps, with their label, state, and links, and no places. The browser places them with ELK.
 
@@ -499,11 +501,11 @@ On the local service an open plan is measured from its session, a finished one h
 | `src/entry.ts`, `src/pageRoutes.ts` | Worker entry. Pages go to TanStack Start. Auth, plan APIs, and WebSockets go to `src/host`. `GET /sw.js` is the shell worker. `GET /manifest.webmanifest` is the install manifest |
 | `src/client.tsx`, `src/shellCache.ts`, `client/main.tsx` | Browser shell cache. The hosted client entry and the local plan bundle register it. Install precaches the client build. Sign-out drops cached documents |
 | `src/webManifest.ts` | Web app manifest and the head tags that link it. Both hosts serve it |
-| `src/offlineSync.ts`, `client/offline/` | Device copy of the open plan, the account, and each dashboard period. OPFS collections, the owned-plan warm list, the submission outbox, and the snapshot contract shared by the local session and the Durable Object |
+| `src/offlineSync.ts`, `client/offline/` | Device copy of the open plan, the account, and its plans. OPFS collections, the owned-plan warm list, the submission outbox, and the snapshot contract shared by the local session and the Durable Object |
 | `src/routes/`, `src/PlanShell.tsx`, `src/planFns.ts` | The web application. Start routes, the plan shell, and the server functions that call the Worker |
 | `src/host/`, `src/migrations/` | Better Auth on D1, the plan catalog, published versions, Elysia routes, and one SQLite Durable Object per plan |
 | `vite.config.ts`, `wrangler.jsonc` | The Start app and its Worker bindings. `vite.client.config.ts` is the `/client/` bundle the Bun service serves |
-| `src/dashboard.ts`, `src/dashboardPage.ts`, `src/tui/` | Period summary, the dashboard page, and the terminal view of the same read |
+| `src/dashboard.ts`, `client/dashboard/`, `src/dashboardPage.ts`, `src/tui/` | Period summary, the dashboard on both servers, the local service's document for it, and the terminal dashboard |
 | `src/planArchive.ts` | Copy a plan file into the registry home and serve that copy |
 | `src-tauri/`, `desktop/`, `scripts/build-desktop.ts`, `scripts/desktop-icon/` | The Mac app: its windows, link routing, and `living-plan://` links, the splash page that connects, the staging of the bundled CLI and Bun, and the icon |
 | `src/desktopApp.ts` | Hand a local or hosted plan or dashboard to the Mac app as a `living-plan://` link, or report that the browser should open it |
@@ -511,7 +513,7 @@ On the local service an open plan is measured from its session, a finished one h
 | `src/cliLauncher.ts`, `src/agentSkills.ts` | Put `live-plan` on the PATH from the app, and copy the live-plan skill into agent harnesses |
 | `src/desktopBridge.ts`, `src/DesktopModeSwitch.tsx` | What a page does inside the desktop app: save the setup look to the account, and the Local and Cloud switch for a toolbar with no account menu |
 | `src/planSearch.ts`, `src/host/hostedSearch.ts`, `src/host/accountSearch.ts` | Search a plan block by block, or every plan a dashboard lists: query terms, the live source, and saved versions when asked. One module for both hosts. `hostedSearch` is the Durable Object route, `accountSearch` the hosted dashboard's |
-| `src/dashboardSearchView.ts`, `src/routes/DashboardSearch.tsx` | Dashboard search row and results. The local page script and the hosted React page share the styles and the text helpers |
+| `src/dashboardSearchView.ts`, `client/dashboard/DashboardSearch.tsx` | Dashboard search field and results, their styles, and the text helpers |
 | `src/parse.ts`, `src/planMdx/outline.ts` | Parse MDX plan components for the session model (interactions, workflow, progress). `{% tags %}` and YAML entry fences are rejected ([ADR 0021](decisions/0021-mdx-plan-entries.md)) |
 | `src/planMdx/`, `src/planSnapshots.ts`, `client/planMdx.tsx`, `client/entries/`, `client/mdx/` | The plan column. The page compiles MDX and renders the React entries, Pele diagrams, ELK workflow, and TanStack charts. Source history is plan snapshots. The page shows the current file version on the description card and does not list or restore snapshots |
 | `src/render.ts` | HTML shell for a plan on the Bun service: the same mount points `PlanShell` renders for a cloud plan |

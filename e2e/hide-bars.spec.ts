@@ -1,4 +1,5 @@
 import { devices, expect, test, type Page } from '@playwright/test'
+import { loadClientAssets } from '../src/assets.ts'
 import { renderDashboardPage } from '../src/dashboardPage.ts'
 import { waitForCodeBlocks } from './fixtures/codeBlocks.ts'
 import { swipe } from './fixtures/swipe.ts'
@@ -72,8 +73,10 @@ test.describe('phone', () => {
   })
 
   test('the dashboard bar leaves and comes back', async ({ page }) => {
-    await page.route('**/dashboard', (route) => route.fulfill({ contentType: 'text/html', body: renderDashboardPage() }))
+    const assets = await loadClientAssets()
+    await page.route('**/dashboard', (route) => route.fulfill({ contentType: 'text/html', body: renderDashboardPage(assets!) }))
     await page.goto('/dashboard')
+    await expect(page.locator('.titlebar')).toBeVisible()
     // Room to scroll, whatever the list holds.
     await page.addStyleTag({ content: 'body { min-height: 3000px }' })
     await swipe(page, 400)

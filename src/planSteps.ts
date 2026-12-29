@@ -4,7 +4,7 @@ import { buildExpectedGraph } from './expectedWorkflow'
 import type { DashboardRow } from './dashboard'
 import type { PlanDocument } from './types'
 
-/** One step of a plan as the Progress page draws it. */
+/** One step of a plan as the dashboard draws it. */
 export type PlanStep = {
   id: string
   label: string
@@ -21,7 +21,7 @@ export type PlanStepLink = { from: string; to: string; label?: string; fromSide?
 /** A small copy of a plan's workflow. It is saved beside the plan's progress, so a list of plans needs no plan source. */
 export type PlanSteps = { nodes: PlanStep[]; links: PlanStepLink[] }
 
-/** A plan on the Progress page. `steps` is null when they were never saved. */
+/** A plan on the dashboard. `steps` is null when they were never saved. */
 export type ProgressPlan = DashboardRow & { steps: PlanSteps | null }
 
 export type ProgressPayload = {

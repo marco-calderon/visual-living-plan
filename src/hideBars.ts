@@ -6,8 +6,6 @@
  * the person can answer there. Without the attribute every bar shows, as it always does on a computer.
  *
  * Only a scroll by touch counts. A jump, a restored position, or text that arrives above does not move the bars.
- *
- * Self-contained: the local dashboard script inlines it with `toString()`.
  */
 export function hideBarsOnScroll(): void {
   const win = window as Window & { __livingPlanHideBars?: boolean }

@@ -33,7 +33,7 @@ export type PlanMeta = {
   interactionDone: number
   completionRatio: number
   completionState: CompletionState
-  /** What the Progress page draws. Null when they were never saved. */
+  /** What the dashboard draws. Null when they were never saved. */
   steps: PlanSteps | null
   executionActive: boolean
   executionStep: string | null

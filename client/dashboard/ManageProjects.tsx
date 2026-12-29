@@ -1,27 +1,27 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ChevronRight } from 'lucide-react'
-import { Button } from '../../client/ui/button.tsx'
-import { SHEET_QUERY, SheetDialog, SheetTitle } from '../../client/ui/sheetDialog.tsx'
-import { NEW_PROJECT_TEXT, plansText, projectUseText, removeProjectText, renameProjectText, usedAgo } from '../dashboardFormat.ts'
-import { PROJECT_NAME_LIMIT, type ProjectList } from '../planProject.ts'
-
-const API = '/api/account/projects'
+import { Button } from '../ui/button.tsx'
+import { SHEET_QUERY, SheetDialog, SheetTitle } from '../ui/sheetDialog.tsx'
+import { NEW_PROJECT_TEXT, plansText, projectUseText, removeProjectText, renameProjectText, usedAgo } from '../../src/dashboardFormat.ts'
+import { PROJECT_NAME_LIMIT, type ProjectList } from '../../src/planProject.ts'
 
 /** The list of projects, a new project, or one project to rename or remove. */
 export type ProjectsView = { view: 'list' } | { view: 'new' } | { view: 'edit' | 'remove'; project: string }
 
 /**
  * Every project, to create, rename, merge, or remove. It opens on the list or, from a section's menu,
- * on one project, and then closes when that is done. The local dashboard draws the same views in
- * src/dashboardClientScript.ts, on the same CSS.
+ * on one project, and then closes when that is done.
  */
 export function ManageProjects({
+  api,
   start,
   onChanged,
   onCreated,
   onClose,
   finalFocus,
 }: {
+  /** The address of the projects. */
+  api: string
   start: ProjectsView
   /** The project has a new name, or none when it was removed. */
   onChanged: (project: string, name: string | null) => Promise<void>
@@ -45,7 +45,7 @@ export function ManageProjects({
 
   async function load() {
     setUnread(false)
-    const response = await fetch(API, { credentials: 'include', signal: AbortSignal.timeout(20_000) }).catch(() => null)
+    const response = await fetch(api, { credentials: 'include', signal: AbortSignal.timeout(20_000) }).catch(() => null)
     const body = response?.ok ? ((await response.json().catch(() => null)) as ProjectList | null) : null
     if (body) setList(body)
     else setUnread(true)
@@ -83,7 +83,7 @@ export function ManageProjects({
     setPending(true)
     sending.current = true
     setError('')
-    const response = await fetch(API, {
+    const response = await fetch(api, {
       method: 'PUT',
       credentials: 'include',
       headers: { 'content-type': 'application/json' },
@@ -117,7 +117,7 @@ export function ManageProjects({
     setPending(true)
     sending.current = true
     setError('')
-    const response = await fetch(API, {
+    const response = await fetch(api, {
       method: 'POST',
       credentials: 'include',
       headers: { 'content-type': 'application/json' },
