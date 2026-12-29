@@ -106,3 +106,17 @@ A new Progress page shows how far every plan is, by project, on a computer and o
 ### Notes
 
 The first time you open the page, plans that nobody changed since this version are read once, so their steps can take some seconds to show. Local plans need the service to run this version.
+
+## 2.55.1
+
+**PR:** [#245](https://github.com/marco-calderon/visual-living-plan/pull/245)
+
+**Bump:** patch
+
+### Summary
+
+The hosted app reads much less from its database on each request.
+
+### Improvements
+
+- Sign-in no longer reads the structure of every table on each request. That was about 73% of the rows the hosted app read in a day.
