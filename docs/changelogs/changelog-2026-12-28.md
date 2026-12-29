@@ -314,3 +314,22 @@ Plans and projects on the dashboard move to their new place, so you can see wher
 ### Notes
 
 If a move fails, the plan goes back and a message says so. Local plans need the service to run this version.
+
+## 2.60.6
+
+**PR:** [#255](https://github.com/marco-calderon/visual-living-plan/pull/255)
+
+**Bump:** patch
+
+### Summary
+
+*Log out* removes your saved plans and account from the browser, also when only one tab is open.
+
+### Bugs fixed
+
+- After *Log out* with one tab open, the plan titles and the account stayed in the browser's storage. The page now waits for up to 3 seconds until they are removed, and then opens the login page.
+- *Back* after *Log out* showed the last plan again and saved it in the browser again. It now opens the login page.
+
+### Notes
+
+No registry restart needed. Hosted plans only.

@@ -189,6 +189,62 @@ test('a change reaches only the pages of its account, and a signed-out page gets
   for (const context of [owner, neighbor, visitor]) await context.close()
 })
 
+type StoreWindow = Window & {
+  __livingPlanOffline?: {
+    hydrated?: boolean
+    plan: (id: string) => unknown
+    account: () => unknown
+    catalog: () => unknown[]
+    dashboard: (period: string) => unknown
+  }
+}
+
+const stored = (page: Page) =>
+  page.evaluate(() => {
+    const store = (window as StoreWindow).__livingPlanOffline
+    if (!store?.hydrated) return null
+    return { account: Boolean(store.account()), catalog: store.catalog().length, plans: Boolean(store.dashboard('plans')) }
+  })
+
+test('logging out with one tab open leaves no plan or account in the device store', async ({ context }) => {
+  await signUp(context, 'Fern')
+  await publish(context, 'Secret garden')
+  const { page } = await open(context, '/dashboard')
+  await expect.poll(() => stored(page)).toEqual({ account: true, catalog: 1, plans: true })
+  await page.getByRole('button', { name: 'Account menu' }).click()
+  await page.getByRole('menuitem', { name: 'Log out' }).click()
+  await page.waitForURL(/\/login/)
+  await expect.poll(() => stored(page)).toEqual({ account: false, catalog: 0, plans: false })
+})
+
+for (const serviceWorkers of ['block', 'allow'] as const) {
+  test(`Back after logging out shows no plan and stores none (service worker: ${serviceWorkers})`, async ({ browser }) => {
+    const context = await browser.newContext({ serviceWorkers })
+    await signUp(context, `Moss${serviceWorkers}`)
+    const plan = await publish(context, 'Secret pond')
+    const page = await context.newPage()
+    const planStored = () =>
+      page.evaluate((id) => {
+        const store = (window as StoreWindow).__livingPlanOffline
+        return store?.hydrated ? Boolean(store.plan(id)) : null
+      }, plan.id)
+    await page.goto(`${server.url}/plans/${plan.id}`)
+    if (serviceWorkers === 'allow') {
+      await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller))
+      await page.reload()
+    }
+    await expect.poll(planStored).toBe(true)
+    await page.getByRole('button', { name: 'Account menu' }).click()
+    await page.getByRole('menuitem', { name: 'Log out' }).click()
+    await page.waitForURL(/\/login/)
+    await page.goBack()
+    await expect(page).toHaveURL(/\/login\?next=/)
+    await expect(page.getByText('Secret pond')).toHaveCount(0)
+    await expect.poll(planStored).toBe(false)
+    await context.close()
+  })
+}
+
 test.describe('phone', () => {
   const { viewport, userAgent, isMobile, hasTouch } = devices['iPhone 13']
   test.use({ viewport, userAgent, isMobile, hasTouch })

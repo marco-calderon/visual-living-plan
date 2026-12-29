@@ -69,6 +69,9 @@ type QueuedMutation = {
   baseRevision?: number
 }
 
+/** Signing out waits this long at most for the store to be empty. */
+const CLEAR_MS = 3000
+
 const NOT_KEPT = 'Could not send this change, and it is not saved on this device. Try again.'
 
 /**
@@ -284,15 +287,15 @@ export async function openBrowserStore(signal: AbortSignal, returning = false): 
     return writtenPlans.get(id)?.row ?? plans.get(id)
   }
 
-  function writePlans(change: RowChange<PlanRow>): void {
+  function writePlans(change: RowChange<PlanRow>): Promise<void> {
     const writer = writers.plans
-    if (!writer) return
+    if (!writer) return Promise.resolve()
     if (change.replace) writtenPlans.clear()
     for (const id of change.drop ?? []) writtenPlans.delete(id)
     const seq = (planSeq += 1)
     const put = change.put ?? []
     for (const row of put) writtenPlans.set(row.id, { row, seq })
-    void Promise.resolve(writer(change))
+    return Promise.resolve(writer(change))
       .catch(() => undefined)
       .then(() => {
         for (const row of put) if (writtenPlans.get(row.id)?.seq === seq) writtenPlans.delete(row.id)
@@ -310,15 +313,15 @@ export async function openBrowserStore(signal: AbortSignal, returning = false): 
     return [...rows.values()]
   }
 
-  function writeComments(change: RowChange<CommentRow>): void {
+  function writeComments(change: RowChange<CommentRow>): Promise<void> {
     const writer = writers.comments
-    if (!writer) return
+    if (!writer) return Promise.resolve()
     if (change.replace) writtenComments.clear()
     for (const id of change.drop ?? []) writtenComments.delete(id)
     const seq = (commentSeq += 1)
     const put = change.put ?? []
     for (const row of put) writtenComments.set(row.id, { row, seq })
-    void Promise.resolve(writer(change))
+    return Promise.resolve(writer(change))
       .catch(() => undefined)
       .then(() => {
         for (const row of put) if (writtenComments.get(row.id)?.seq === seq) writtenComments.delete(row.id)
@@ -326,7 +329,7 @@ export async function openBrowserStore(signal: AbortSignal, returning = false): 
   }
 
   function publishSnapshot(context: ReturnType<typeof planContext>, snapshot: PlanSnapshot): void {
-    writePlans(planChangeFromSnapshot(context, snapshot))
+    void writePlans(planChangeFromSnapshot(context, snapshot))
   }
 
   function planChangeFromSnapshot(context: ReturnType<typeof planContext>, snapshot: PlanSnapshot): RowChange<PlanRow> {
@@ -346,7 +349,7 @@ export async function openBrowserStore(signal: AbortSignal, returning = false): 
       .filter((entry) => entry.planId === context.id || drop.has(entry.planId) || entry.pending)
       .filter((entry) => !nextIds.has(entry.id))
       .map((entry) => entry.id)
-    writeComments({ put: nextComments, drop: staleComments })
+    void writeComments({ put: nextComments, drop: staleComments })
     notify()
     return { put: drop.has(row.id) ? [] : [row], drop: [...drop] }
   }
@@ -438,12 +441,12 @@ export async function openBrowserStore(signal: AbortSignal, returning = false): 
       }
       const current = latestPlan(context.id)
       if (!current) return
-      writePlans({ put: [applyLiveToPlan(current, event, data)] })
+      void writePlans({ put: [applyLiveToPlan(current, event, data)] })
       if (event === 'comment' && data && typeof data === 'object') {
         const comment = data as Record<string, unknown>
         const id = typeof comment.id === 'string' ? comment.id : ''
         if (!id) return
-        writeComments({
+        void writeComments({
           put: [{ id, planId: context.id, partId: typeof comment.partId === 'string' ? comment.partId : '', pending: false, comment }],
         })
       }
@@ -529,8 +532,8 @@ export async function openBrowserStore(signal: AbortSignal, returning = false): 
       const staleVersions = [...versions.toArray].filter((row) => releasedSet.has(row.planId)).map((row) => row.id)
       if (staleVersions.length > 0) writers.versions?.({ drop: staleVersions })
       if (drop.size > 0) {
-        writePlans({ drop: [...drop] })
-        writeComments({ drop: latestComments().filter((row) => drop.has(row.planId)).map((row) => row.id) })
+        void writePlans({ drop: [...drop] })
+        void writeComments({ drop: latestComments().filter((row) => drop.has(row.planId)).map((row) => row.id) })
         forgetCachedDocuments([...drop].map((id) => `/plans/${id}`))
       }
       notify()
@@ -580,14 +583,15 @@ export async function openBrowserStore(signal: AbortSignal, returning = false): 
         if (!window.confirm(`${noun} not been sent. Sign out anyway?`)) return false
       }
       if (executor.getPendingCount() > 0) await executor.clearOutbox()
-      writePlans({ replace: [] })
-      writeComments({ replace: [] })
-      writers.catalog?.({ replace: [] })
-      writers.settings?.({ replace: [] })
-      writers.account?.({ replace: [] })
-      writers.dashboards?.({ replace: [] })
-      writers.versions?.({ replace: [] })
+      const { catalog, settings, account, dashboards, versions } = writers
+      const emptied = [writePlans, writeComments, catalog, settings, account, dashboards, versions].map(async (write) => {
+        await write?.({ replace: [] })
+      })
+      // An answer that was on its way must not fill the store again while the page waits to leave.
+      for (const name of Object.keys(writers) as (keyof typeof writers)[]) writers[name] = null
       forgetCachedDocuments()
+      // The page closes the database as it leaves, and a write that is not saved by then is lost.
+      await Promise.race([Promise.allSettled(emptied), wait(CLEAR_MS)])
       notify()
       return true
     },
@@ -661,7 +665,8 @@ export async function openBrowserStore(signal: AbortSignal, returning = false): 
   const older = ['day', 'week', 'month', 'progress'].filter((id) => dashboards.has(id))
   if (older.length > 0) writers.dashboards?.({ put: [], drop: older })
   handle.hydrated = true
-  seedFromDocument()
+  // A page that came back can be from before a log out. The host answers whether the plan is still theirs.
+  if (!returning) seedFromDocument()
   void refreshPlan()
   void loadCatalog()
   void flushSettings().then(() => loadSettings())

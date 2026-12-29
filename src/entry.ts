@@ -25,7 +25,7 @@ export default {
     if (!upgrade && url.pathname === '/favicon.png') return serveFavicon(request, env)
     const icon = upgrade ? undefined : pwaIconName(url.pathname)
     if (icon) return serveIcon(request, env, icon)
-    if (!upgrade && isServerFunctionPath(url.pathname)) return handler.fetch(request)
+    if (!upgrade && isServerFunctionPath(url.pathname)) return notKept(await handler.fetch(request))
     const page = upgrade ? null : tanstackPage(url.pathname, request.method)
     if (!page) return handleHostRequest(request, env)
     if (page === 'plan') {
@@ -38,8 +38,20 @@ export default {
       url.pathname = url.pathname.replace(/\/+$/, '') || '/'
       request = new Request(url, request)
     }
-    return handler.fetch(request)
+    return notKept(await handler.fetch(request))
   },
+}
+
+/**
+ * A page holds the plans of whoever is signed in. Browsers show a page from their own cache on Back
+ * without asking the server, also after a log out, so they must not keep it. The shell worker keeps
+ * its own copy for reading offline, and drops that at log out.
+ */
+function notKept(response: Response): Response {
+  if (response.headers.has('cache-control')) return response
+  const page = new Response(response.body, response)
+  page.headers.set('cache-control', 'no-store')
+  return page
 }
 
 async function serveFavicon(request: Request, env: StartEnv): Promise<Response> {
