@@ -291,3 +291,21 @@ The dashboard asks only for changed plans, also when the browser stops keeping i
 ### Notes
 
 No registry restart needed. Hosted plans only.
+
+## 2.60.6
+
+**PR:** [#PRNUM](https://github.com/marco-calderon/visual-living-plan/pull/PRNUM)
+
+**Bump:** patch
+
+### Summary
+
+*Log out* removes your saved plans and account from the browser, also when only one tab is open.
+
+### Bugs fixed
+
+- After *Log out* with one tab open, the plan titles and the account stayed in the browser's storage. The page now waits until they are removed, for 3 seconds at most, and then opens the login page.
+
+### Notes
+
+No registry restart needed. Hosted plans only.
