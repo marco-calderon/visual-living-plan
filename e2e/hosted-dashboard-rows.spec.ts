@@ -67,6 +67,13 @@ const plans = () => [
 
 let server: HostedServer
 
+/** Choose a period in the time filter. */
+async function choosePeriod(page: Page, name: string): Promise<void> {
+  await page.getByRole('button', { name: /^Period: / }).click()
+  await page.getByRole('menuitemradio', { name: new RegExp(`^${name}`) }).click()
+  await expect(page.getByRole('button', { name: `Period: ${name}` })).toBeVisible()
+}
+
 test.beforeAll(async () => {
   test.setTimeout(240_000)
   server = await startHostedServer('dashboard-rows', 9497, {})
@@ -297,15 +304,21 @@ test('a new day begins on an open dashboard by itself, when no plan changed', as
   })
   await page.goto(`${server.url}/dashboard`)
   await chevron(page, 'podcast').waitFor()
+  await choosePeriod(page, 'Today')
+  await expect(page.locator('#dash-plan-podcast')).toHaveCount(1)
   await page.getByRole('button', { name: 'Activity numbers' }).click()
   const numbers = page.locator('#dash-activity .dash-facts')
   await expect(numbers).toContainText('Plans used1')
   await page.clock.fastForward(9 * HOUR)
   await expect(numbers).toContainText('Plans used0')
   expect(asked.at(-1)).toContain('after=1')
-  // The plan stays in the list. Only its day is over.
+  // Its day is over, so the filter hides it too.
+  await expect(page.getByText('No plans used today.')).toBeVisible()
+  // The numbers cover the filter.
+  await page.keyboard.press('Escape')
+  await choosePeriod(page, 'This month')
   await expect(page.locator('#dash-plan-podcast')).toHaveCount(1)
-  await page.getByRole('button', { name: 'This month' }).click()
+  await page.getByRole('button', { name: 'Activity numbers' }).click()
   await expect(numbers).toContainText('Plans used1')
   // One step can be 24 days at most.
   await page.clock.fastForward(15 * DAY)

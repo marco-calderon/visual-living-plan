@@ -106,6 +106,9 @@ test('an empty list names the filter', () => {
   assert.equal(emptyPlansText('waiting'), 'No plans are waiting on you.')
   assert.equal(emptyPlansText('active'), 'No agent is working on a plan.')
   assert.equal(emptyPlansText('finished'), 'No plans finished in the last 30 days.')
+  assert.equal(emptyPlansText('all', 'week'), 'No plans used this week.')
+  assert.equal(emptyPlansText('waiting', 'day'), 'No plans used today are waiting on you.')
+  assert.equal(emptyPlansText('finished', 'month'), 'No plans finished this month.')
 })
 
 test('the ring fills with the finished phases and changes shape when a run is over', () => {

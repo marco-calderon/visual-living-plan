@@ -1,4 +1,4 @@
-import { buildDashboard, FINISHED_PLANS_MS, type DashboardPeriod, type DashboardSummary } from './dashboard'
+import { buildDashboard, listedFrom, periodRange, usedSince, type DashboardPeriod, type DashboardRange, type DashboardSummary } from './dashboard'
 import { listProjects, type ProjectSummary } from './planProject'
 import type { ProgressPlan } from './planSteps'
 
@@ -26,7 +26,6 @@ export type PlanCopy = Pick<PlanChanges, 'account' | 'seq' | 'plans' | 'created'
   fullAt: number
   /** The local service counts these itself. It knows every run of a plan, and `plans` has the last one. */
   projects?: ProjectSummary[]
-  summaries?: Record<DashboardPeriod, DashboardSummary>
 }
 
 export type DashboardView = { plans: ProgressPlan[]; summary: DashboardSummary; projects: ProjectSummary[] }
@@ -68,20 +67,32 @@ function plansNow(copy: PlanCopy, now: number): ProgressPlan[] {
 
 /**
  * The dashboard: open plans and those that finished lately, whatever the period, and the activity
- * numbers of one period in this device's time zone.
+ * numbers of one period in this device's time zone. The numbers count the listed plans, each once, as the time filter does.
  */
-export function dashboardOf(copy: PlanCopy, period: DashboardPeriod, now = Date.now()): DashboardView {
-  const all = plansNow(copy, now)
+export function dashboardOf(copy: PlanCopy, range: DashboardRange, now = Date.now()): DashboardView {
+  const from = listedFrom(now)
+  const plans = plansNow(copy, now)
+    .filter((plan) => plan.endedAt == null || plan.endedAt >= from)
+    .sort((left, right) => right.startedAt - left.startedAt)
   const listed = () =>
     listProjects(
       copy.plans.map((plan) => ({ id: plan.id, project: plan.project ?? null, usedAt: Math.max(plan.startedAt, plan.lastActiveAt ?? 0) })),
       copy.created,
     ).projects
   return {
-    plans: all.filter((plan) => plan.endedAt == null || plan.endedAt >= now - FINISHED_PLANS_MS).sort((left, right) => right.startedAt - left.startedAt),
-    summary: copy.summaries?.[period] ?? buildDashboard(all, period, now).summary,
+    plans,
+    summary: buildDashboard(plans, range, now).summary,
     projects: copy.projects ?? listed(),
   }
+}
+
+/** The listed plans of each period, by when each was last used in this device's time zone. */
+export function plansByRange(plans: ProgressPlan[], now = Date.now()): Record<DashboardRange, ProgressPlan[]> {
+  const used = (period: DashboardPeriod) => {
+    const { from } = periodRange(period, now)
+    return plans.filter((plan) => usedSince(plan, from, now))
+  }
+  return { all: plans, day: used('day'), week: used('week'), month: used('month') }
 }
 
 const same = (left: string | null | undefined, right: string) => (left ?? '').toLowerCase() === right.toLowerCase()

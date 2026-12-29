@@ -11,6 +11,13 @@ const SIZES = [
 
 let server: HostedServer
 
+/** Choose a period in the time filter. */
+async function choosePeriod(page: Page, name: string): Promise<void> {
+  await page.getByRole('button', { name: /^Period: / }).click()
+  await page.getByRole('menuitemradio', { name: new RegExp(`^${name}`) }).click()
+  await expect(page.getByRole('button', { name: `Period: ${name}` })).toBeVisible()
+}
+
 test.beforeAll(async () => {
   test.setTimeout(240_000)
   server = await startHostedServer('progress-page', 9494, {})
@@ -130,13 +137,19 @@ for (const size of SIZES) {
 
   test(`${size.name}: the view buttons stay at the same position when the view changes`, async ({ page }) => {
     await open(page, size)
+    await choosePeriod(page, 'This month')
     const views = page.getByRole('group', { name: 'View', exact: true })
+    const period = page.getByRole('button', { name: 'Period: This month' })
     const general = await views.boundingBox()
+    const filter = (await period.boundingBox())!
+    // Nothing on the line overlaps, also with the longest name in the filter.
+    if (size.name === 'phone') expect(filter.x + filter.width).toBeLessThanOrEqual((await page.getByRole('button', { name: 'Search plans' }).boundingBox())!.x)
     await openCanvas(page)
     expect(await views.boundingBox()).toEqual(general)
+    expect(await period.boundingBox()).toEqual(filter)
     const projects = (await page.locator('.progress-projects').boundingBox())!
     // The projects are beside the buttons on a computer, and under them on a phone.
-    if (size.name === 'desktop') expect(projects.x + projects.width).toBeLessThan(general!.x)
+    if (size.name === 'desktop') expect(projects.x + projects.width).toBeLessThanOrEqual(filter.x)
     else expect(projects.y).toBeGreaterThanOrEqual(general!.y + general!.height)
     await page.getByRole('button', { name: 'General' }).click()
     await expect(page.locator('.dash-row').first()).toBeVisible()
@@ -299,8 +312,8 @@ test('a real hosted plan shows its steps, an answer changes them, and a step ope
     opened = reads.length
     expect(opened).toBe(before)
   }).toPass({ intervals: [1200] })
+  await choosePeriod(page, 'This month')
   await page.getByRole('button', { name: 'Activity numbers' }).click()
-  await page.getByRole('button', { name: 'This month' }).click()
   await expect(page.locator('#dash-activity .status')).toContainText('This month')
   expect(reads.length).toBe(opened)
 
@@ -448,9 +461,69 @@ test('on the narrowest phone the title bar keeps one line, and the view buttons 
   expect((await page.locator('.titlebar').boundingBox())!.height).toBeLessThan(64)
   const views = page.getByRole('group', { name: 'View', exact: true })
   const general = await views.boundingBox()
+  const filter = (await page.getByRole('button', { name: 'Period: All' }).boundingBox())!
+  expect(filter.x + filter.width).toBeLessThanOrEqual((await page.getByRole('button', { name: 'Search plans' }).boundingBox())!.x)
   await openCanvas(page)
   expect(await views.boundingBox()).toEqual(general)
   await page.getByRole('button', { name: 'General' }).click()
   await expect(page.locator('.dash-row').first()).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+})
+
+test('the time filter is the same in both views, the tabs, and the numbers, and stays after a reload', async ({ page }) => {
+  // A Wednesday, so that today, this week, and this month differ.
+  const now = new Date(2026, 5, 17, 12)
+  await page.clock.setFixedTime(now)
+  await page.setViewportSize(SIZES[1]!)
+  await signUp(page)
+  const steps: Parameters<typeof progressPlan>[4] = [['Draft', 'Phase', 'done'], ['Publish', 'Phase', 'pending']]
+  const used = (id: string, title: string, project: string, date: Date, extra: Parameters<typeof progressPlan>[5] = {}) => {
+    const at = date.getTime()
+    return progressPlan(id, title, project, 0, steps, { startedAt: at - 3_600_000, heartbeatAt: at, agentSeenAt: at, lastActiveAt: at, ...extra })
+  }
+  const monday = new Date(2026, 5, 15, 9)
+  const plans = [
+    used('today', 'Trail map', 'Trail guide', new Date(2026, 5, 17, 9)),
+    used('week', 'Podcast notes', 'Trail guide', monday, { status: 'executed', endedAt: monday.getTime() }),
+    used('month', 'Pantry list', 'Recipe box', new Date(2026, 5, 3)),
+    // Waits for an answer, and is still out of every period: the filter is exact.
+    used('old', 'Compost bay', 'Garden', new Date(2026, 4, 25), { pendingCount: 1 }),
+  ]
+  await page.route(CHANGES, (route) => route.fulfill({ json: changes({ measuring: 0, plans }) }))
+  await page.goto(`${server.url}/dashboard`)
+  const rows = page.locator('.dash-row')
+  const tab = (name: string) => page.getByRole('button', { name, exact: true })
+  await expect(rows).toHaveCount(4)
+  await expect(tab('Waiting 1')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Period: All' }).click()
+  await expect(page.getByRole('menuitemradio')).toHaveText([/^All4/, /^Today1/, /^This week2/, /^This month3/])
+  await page.keyboard.press('Escape')
+
+  await choosePeriod(page, 'This week')
+  await expect(rows).toHaveCount(2)
+  await expect(tab('All 2')).toBeVisible()
+  await expect(tab('Waiting 0')).toBeVisible()
+  await expect(tab('Finished 1')).toBeVisible()
+  await page.getByRole('button', { name: 'Activity numbers' }).click()
+  await expect(page.locator('#dash-activity .status')).toContainText('This week')
+  await expect(page.locator('#dash-activity .dash-facts')).toContainText('Plans used2')
+  await page.keyboard.press('Escape')
+
+  await openCanvas(page)
+  await expect(page.locator('.progress-board-plan')).toHaveCount(2)
+  await choosePeriod(page, 'This month')
+  await expect(page.locator('.progress-board-plan')).toHaveCount(3)
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Period: This month' })).toBeVisible()
+  await expect(page.locator('.progress-board-plan')).toHaveCount(3)
+
+  // Without a plan in the period, Detailed stays and says so.
+  await page.clock.setFixedTime(new Date(2026, 5, 18, 12))
+  await choosePeriod(page, 'Today')
+  await expect(page.getByText('No plans used today.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Detailed' })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: 'Show all plans' }).last().click()
+  await expect(page.locator('.progress-board-plan')).toHaveCount(4)
+  await expect(page.getByRole('button', { name: 'Period: All' })).toBeFocused()
 })

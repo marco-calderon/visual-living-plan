@@ -42,6 +42,7 @@ body {
 
   html[data-zoom] .titlebar { view-transition-name: dash-titlebar; }
   html[data-zoom-still] .progress-views { view-transition-name: dash-views; }
+  html[data-zoom-still] .dash-period { view-transition-name: dash-period; }
   html[data-zoom-still] .progress-views [aria-pressed='true'] { view-transition-name: dash-view-ink; }
   html[data-zoom-still] .progress-views button:first-child svg { view-transition-name: dash-view-general; }
   html[data-zoom-still] .progress-views button:last-child svg { view-transition-name: dash-view-detailed; }
@@ -51,8 +52,10 @@ body {
   html[data-zoom]::view-transition-new(root) { animation: dashboard-zoom-in 240ms var(--ease-out) both; }
 
   html[data-zoom]::view-transition-old(dash-titlebar),
+  html[data-zoom]::view-transition-old(dash-period),
   html[data-zoom]::view-transition-old(dash-views) { display: none; }
   html[data-zoom]::view-transition-new(dash-titlebar),
+  html[data-zoom]::view-transition-new(dash-period),
   html[data-zoom]::view-transition-new(dash-views) { animation: none; }
 
   html[data-zoom]::view-transition-group(*) {

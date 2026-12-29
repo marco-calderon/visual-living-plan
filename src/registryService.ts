@@ -1,10 +1,9 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFile, rm } from 'node:fs/promises'
 import { Elysia } from 'elysia'
-import { buildDashboard, lastUsedAt, parsePeriod, periodRange, type DashboardPeriod } from './dashboard'
+import { buildDashboard, lastUsedAt, listedFrom, parsePeriod, periodRange } from './dashboard'
 import { renderDashboardPage } from './dashboardPage'
 import { loadClientAssets } from './assets'
-import { FINISHED_PLANS_MS } from './planSteps'
 import { localProgress } from './progressPlans'
 import { assertBodyLimit, html, HttpError, jsonBody } from './http'
 import {
@@ -382,20 +381,13 @@ export async function startRegistryServer(options: {
       .get('/api/progress', async () => {
         store.prune({ staleMs })
         const now = Date.now()
-        const listedFrom = now - FINISHED_PLANS_MS
-        const open = openPlans()
-        // A month can be longer than the time a finished plan stays in the list.
-        const runs = store.listRunsWithSteps({ from: Math.min(listedFrom, periodRange('month', now).from), to: now })
-        const listed = [...open, ...runs.filter((run) => (run.endedAt ?? now) >= listedFrom)]
+        const listed = [...openPlans(), ...store.listRunsWithSteps({ from: listedFrom(now), to: now })]
         const { plans, measuring } = await readLocalPlans(listed, (id) => planHost.planSteps(id))
-        // The numbers count every run. The list has only the last one of a plan.
-        const summary = (period: DashboardPeriod) => buildDashboard([...open, ...runs], period, now).summary
         return {
           plans,
           measuring,
           created: store.createdProjects(),
           projects: projectList().projects,
-          summaries: { day: summary('day'), week: summary('week'), month: summary('month') },
         }
       })
       .get('/api/dashboard/search', ({ request }) => {

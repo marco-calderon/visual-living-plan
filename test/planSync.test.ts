@@ -8,6 +8,7 @@ import {
   applyChanges,
   changesPath,
   dashboardOf,
+  plansByRange,
   FULL_READ_MS,
   withoutPlan,
   withPlansMoved,
@@ -194,7 +195,7 @@ const plan = (id: string, ago: number, extra: Partial<ProgressPlan> = {}) =>
   ({ id, title: id, status: 'running', startedAt: now - ago, heartbeatAt: now - ago, lastActiveAt: now - ago, endedAt: null, durationMs: 0, directory: id, steps: null, project: null, ...extra }) as ProgressPlan
 const copyOf = (plans: ProgressPlan[], extra: Partial<PlanCopy> = {}): PlanCopy => ({ account: 'owner', seq: 4, plans, created: [], measuring: 0, fullAt: now, ...extra })
 
-test('the list has open plans and those finished in 30 days, and the period changes only the numbers', () => {
+test('the list has open plans and those finished in 30 days, and each period has those used in it', () => {
   const copy = copyOf([
     plan('today', 60_000),
     plan('week', 2 * DAY),
@@ -206,7 +207,22 @@ test('the list has open plans and those finished in 30 days, and the period chan
     assert.deepEqual(view.plans.map((row) => row.id), ['today', 'week', 'finished'], period)
     assert.equal(view.summary.plans, used, period)
   }
+  const all = dashboardOf(copy, 'all', now)
+  assert.deepEqual([all.summary.plans, all.summary.label, all.summary.from], [3, 'All plans', 0])
+  const ranges = plansByRange(all.plans, now)
+  const ids = (rows: ProgressPlan[]) => rows.map((row) => row.id)
+  assert.deepEqual(ids(ranges.day), ['today', 'finished'])
+  assert.deepEqual(ids(ranges.week), ['today', 'week', 'finished'])
+  assert.deepEqual(ids(ranges.month), ids(ranges.all))
   assert.equal(dashboardOf(copy, 'day', now + 5000).plans.find((row) => row.id === 'today')?.durationMs, 65_000)
+})
+
+test('on the 31st the list goes back to the start of the month, so the month and its numbers agree', () => {
+  const last = new Date(2026, 6, 31, 12).getTime()
+  const done = (id: string, date: Date) => plan(id, 0, { status: 'executed', startedAt: date.getTime() - 1000, endedAt: date.getTime() })
+  const view = dashboardOf(copyOf([done('first', new Date(2026, 6, 1, 9)), done('before', new Date(2026, 5, 30, 9))]), 'month', last)
+  assert.deepEqual(plansByRange(view.plans, last).month.map((row) => row.id), ['first'])
+  assert.equal(view.summary.plans, 1)
 })
 
 test('a copy is read in full while plans are measured, and once a day', () => {

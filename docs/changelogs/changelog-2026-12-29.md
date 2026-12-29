@@ -17,3 +17,25 @@ The dashboard moves between General and Detailed with a short zoom.
 ### Notes
 
 With reduced motion set on your device, or in a browser without view transitions, the view changes at once. Local plans need the service to run this version.
+
+## 2.62.0
+
+**PR:** [#257](https://github.com/marco-calderon/visual-living-plan/pull/257)
+
+**Bump:** minor
+
+### Summary
+
+You can filter the dashboard by day, week, and month, in General and in Detailed.
+
+### New features
+
+- A button beside the view buttons shows All, Today, This week, or This month, and its menu says how many plans each has. General, Detailed, and the activity numbers use the same choice, and your device keeps it.
+
+### Improvements
+
+- The activity numbers have no period buttons of their own anymore. They follow the new filter and count the plans on the page. On the local service, a plan that ran several times now counts once.
+
+### Notes
+
+A plan is in a period when you or an agent last used it then. A plan that waits for your answer is hidden too when it was last used earlier: choose All to see it. Search finds plans of every period. Local plans need the service to run this version.

@@ -1,6 +1,4 @@
-import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { DashboardPeriod } from '../../src/dashboard.ts'
 import { DesktopModeSwitch } from '../../src/DesktopModeSwitch.tsx'
 import type { PlanCopy } from '../../src/planSync.ts'
 import { hideBarsOnScroll } from '../../src/hideBars.ts'
@@ -12,12 +10,12 @@ const SOURCE: DashboardSource = {
   api: '/api/dashboard',
   local: true,
   lede:
-    "Running plans and plans that have already executed. Summaries follow the local day, week, and month. Files modified is the largest git change set seen during the run. Each plan file is kept in the registry's plans folder.",
+    "Running plans and plans that have already executed. The numbers follow the period beside the view buttons. Files modified is the largest git change set seen during the run. Each plan file is kept in the registry's plans folder.",
   deleteText: 'will be removed from the dashboard. Its file and history stay stored, and serving the plan again brings it back.',
   async read() {
     const response = await fetch('/api/progress', { cache: 'no-store' })
     if (!response.ok) throw new Error('Could not read the plans.')
-    const answer = (await response.json()) as Pick<PlanCopy, 'plans' | 'measuring' | 'created' | 'projects' | 'summaries'>
+    const answer = (await response.json()) as Pick<PlanCopy, 'plans' | 'measuring' | 'created' | 'projects'>
     const now = Date.now()
     return { copy: { ...answer, account: 'local', seq: 0, fullAt: now }, savedAt: now, offline: false }
   },
@@ -27,12 +25,9 @@ const SOURCE: DashboardSource = {
 
 /** The local service's dashboard (src/dashboardPage.ts). The hosted one is src/routes/dashboard.tsx. */
 function LocalDashboard() {
-  const [period, setPeriod] = useState<DashboardPeriod>('day')
   return (
     <DashboardPage
       source={SOURCE}
-      period={period}
-      onPeriod={setPeriod}
       bar={(controls) => (
         <header className="titlebar">
           <a className="logo-btn" href="/" aria-label="Living Plan">
