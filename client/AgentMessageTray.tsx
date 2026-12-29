@@ -282,7 +282,7 @@ export function AgentMessageTray({
     held.setPointerCapture(event.pointerId)
     const from = event.clientY
     const height = node.offsetHeight
-    const top = document.querySelector('.titlebar')?.getBoundingClientRect().bottom ?? 0
+    const top = Math.max(0, document.querySelector('.titlebar')?.getBoundingClientRect().bottom ?? 0)
     let last = from
     let speed = 0
     const move = (moved: globalThis.PointerEvent) => {

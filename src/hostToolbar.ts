@@ -49,6 +49,12 @@ export const hostToolbarBarCss = `
   background: var(--surface);
   border-bottom: 1px solid var(--hairline);
 }
+/* On a phone it leaves while the person scrolls down (src/hideBars.ts). */
+.titlebar { transition: translate 200ms var(--ease-out); }
+html[data-bars] .titlebar { translate: 0 -100%; }
+@media (prefers-reduced-motion: reduce) {
+  .titlebar { transition: none; }
+}
 .logo-btn {
   width: 36px;
   height: 36px;

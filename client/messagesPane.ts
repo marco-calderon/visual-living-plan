@@ -161,7 +161,11 @@ function placedBlock(article: Element, { text, index, count }: ReadingPlace): El
 }
 
 const planArticle = () => document.querySelector<HTMLElement>('[data-plan-rendered], .plan-document')
-const barBottom = () => document.querySelector('.view-bar')?.getBoundingClientRect().bottom ?? 0
+/** Where the bar's bottom is while it shows, so a place reads the same when src/hideBars.ts has it away. */
+const barBottom = () => {
+  const bar = document.querySelector<HTMLElement>('.view-bar')
+  return bar ? bar.offsetTop + bar.offsetHeight : 0
+}
 
 function findReadingPlace(): { place: ReadingPlace; block: Element } | null {
   const article = planArticle()

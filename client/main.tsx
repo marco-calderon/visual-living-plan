@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { createRoot } from "react-dom/client";
+import { hideBarsOnScroll } from "../src/hideBars.ts";
 import { registerServiceWorker } from "../src/registerServiceWorker.ts";
 import { startOfflineEngine } from "./offline/engine.ts";
 import { useEffect, useMemo, useState } from "react";
@@ -165,6 +166,7 @@ function ExecutionApp() {
 
 if (typeof document !== "undefined") {
   registerServiceWorker();
+  hideBarsOnScroll();
   void startOfflineEngine();
   startPlanStatusMark();
   preloadCanvasOnIntent();

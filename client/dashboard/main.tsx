@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import type { DashboardPeriod } from '../../src/dashboard.ts'
 import { DesktopModeSwitch } from '../../src/DesktopModeSwitch.tsx'
 import type { PlanCopy } from '../../src/planSync.ts'
+import { hideBarsOnScroll } from '../../src/hideBars.ts'
 import { registerServiceWorker } from '../../src/registerServiceWorker.ts'
 import { QueryProvider } from '../queryClient.tsx'
 import { DashboardPage, type DashboardSource } from './DashboardPage.tsx'
@@ -54,6 +55,7 @@ function LocalDashboard() {
 }
 
 registerServiceWorker()
+hideBarsOnScroll()
 const root = document.getElementById('dashboard-root')
 if (root)
   createRoot(root).render(
