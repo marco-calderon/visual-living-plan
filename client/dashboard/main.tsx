@@ -10,7 +10,7 @@ const SOURCE: DashboardSource = {
   api: '/api/dashboard',
   local: true,
   lede:
-    "Running plans and plans that have already executed. The numbers follow the period beside the view buttons. Files modified is the largest git change set seen during the run. Each plan file is kept in the registry's plans folder.",
+    "Running plans and plans that have already executed. The numbers follow the filter beside the view buttons. Files modified is the largest git change set seen during the run. Each plan file is kept in the registry's plans folder.",
   deleteText: 'will be removed from the dashboard. Its file and history stay stored, and serving the plan again brings it back.',
   async read() {
     const response = await fetch('/api/progress', { cache: 'no-store' })

@@ -351,11 +351,11 @@ for (const size of WIDTHS) {
       const facts = page.locator('#dash-activity .dash-facts')
       // The menu, the list, and the numbers count the same plans.
       for (const name of ['Today', 'This week', 'All']) {
-        await page.getByRole('button', { name: /^Period: / }).click()
+        await page.getByRole('button', { name: /^Filter: / }).click()
         const item = page.getByRole('menuitemradio', { name: new RegExp(`^${name}`) })
         const count = Number(await item.locator('.dash-period-count').innerText())
         await item.click()
-        await page.getByRole('button', { name: `Period: ${name}` }).waitFor()
+        await page.getByRole('button', { name: `Filter: ${name}` }).waitFor()
         assert.equal((await titles(page)).length, count, name)
         await page.getByRole('button', { name: 'Activity numbers' }).click()
         assert.match(await facts.innerText(), used(count), name)

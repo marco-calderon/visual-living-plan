@@ -155,6 +155,39 @@ export function projectNames(plans: Array<{ project?: string | null }>, projects
   return Array.from(names.values()).sort((left, right) => left.localeCompare(right))
 }
 
+/** A project the filter can choose. An empty `key` is "No project". */
+export type ProjectChoice = { key: string; name: string }
+
+/**
+ * The projects the filter offers: those of the listed plans and those the person made, by name, then
+ * "No project" when a listed plan has none. Empty when there are not two to choose between.
+ */
+export function projectChoices(plans: Array<{ project?: string | null }>, projects: Array<{ name: string; created?: boolean }> = []): ProjectChoice[] {
+  const keys = new Set(plans.map((plan) => (plan.project || '').toLowerCase()))
+  for (const project of projects) if (project.created) keys.add(project.name.toLowerCase())
+  const choices = projectNames(plans, projects)
+    .map((name) => ({ key: name.toLowerCase(), name }))
+    .filter((choice) => keys.has(choice.key))
+  if (keys.has('')) choices.push({ key: '', name: 'No project' })
+  return choices.length > 1 ? choices : []
+}
+
+/** The saved keys that can still be chosen. A project that is gone does not hide the plans of the others. */
+export function chosenProjects(saved: string[], choices: ProjectChoice[]): string[] {
+  return choices.filter((choice) => saved.includes(choice.key)).map((choice) => choice.key)
+}
+
+/** The saved keys after a project got the name `name`, or, when it is null, after its plans went to "No project". */
+export function withProjectKey(saved: string[], project: string, name: string | null): string[] {
+  const from = project.toLowerCase()
+  return Array.from(new Set(saved.map((key) => (key === from ? (name ?? '').toLowerCase() : key))))
+}
+
+/** The chosen projects in few words: "Garden", "2 projects". */
+export function projectsText(names: string[]): string {
+  return names.length === 1 ? names[0]! : `${names.length} projects`
+}
+
 /** "1 plan", "4 plans". */
 export function plansText(count: number): string {
   return count === 1 ? '1 plan' : `${count} plans`
@@ -228,8 +261,9 @@ export const DASHBOARD_RANGES: Array<{ id: DashboardRange; label: string }> = [
   { id: 'month', label: 'This month' },
 ]
 
-/** The empty list's line for one tab in one period. */
-export function emptyPlansText(filter: DashboardFilter, range: DashboardRange = 'all'): string {
+/** The empty list's line for one tab in one period, and in the chosen projects when `projects` names some. */
+export function emptyPlansText(filter: DashboardFilter, range: DashboardRange = 'all', projects: string[] = []): string {
+  if (projects.length > 0) return `${emptyPlansText(filter, range).slice(0, -1)} in ${projects.length === 1 ? `“${projects[0]}”` : 'these projects'}.`
   // An agent works now, so the period does not matter.
   if (filter === 'active') return 'No agent is working on a plan.'
   if (range === 'all') {
@@ -249,8 +283,8 @@ export const EMPTY_PLANS_HINT = 'When an agent serves a plan, it shows up here. 
 /** A line of steps for each plan, or all the diagrams on one canvas. */
 export type DashboardViewName = 'general' | 'detailed'
 
-/** What this device showed last: the view and the period. The first visit is General with all plans. */
-export type DashboardChoice = { view: DashboardViewName; range: DashboardRange }
+/** What this device showed last: the view, the period, and the keys of the chosen projects. The first visit is General with all plans. */
+export type DashboardChoice = { view: DashboardViewName; range: DashboardRange; projects: string[] }
 
 export function readDashboardChoice(): DashboardChoice {
   let saved: Partial<Record<keyof DashboardChoice, unknown>> | null = null
@@ -262,10 +296,11 @@ export function readDashboardChoice(): DashboardChoice {
   return {
     view: saved?.view === 'detailed' ? 'detailed' : 'general',
     range: DASHBOARD_RANGES.find((item) => item.id === saved?.range)?.id ?? 'all',
+    projects: Array.isArray(saved?.projects) ? saved.projects.filter((key: unknown) => typeof key === 'string') : [],
   }
 }
 
-/** Saves one of the two. A browser that refuses storage keeps the choice until the page closes. */
+/** Saves a part of it. A browser that refuses storage keeps the choice until the page closes. */
 export function saveDashboardChoice(choice: Partial<DashboardChoice>): void {
   try {
     window.localStorage.setItem('living-plan-progress', JSON.stringify({ ...readDashboardChoice(), ...choice }))

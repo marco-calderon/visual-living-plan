@@ -8,6 +8,7 @@ import {
   DASHBOARD_TABS,
   dashboardStatusLine,
   EMPTY_PLANS_HINT,
+  chosenProjects,
   emptyPlansText,
   formatDuration,
   formatWhen,
@@ -16,7 +17,10 @@ import {
   movedText,
   planReader,
   plansText,
+  projectChoices,
   projectNames,
+  projectsText,
+  withProjectKey,
   questionsText,
   readGrouping,
   readDashboardChoice,
@@ -33,6 +37,7 @@ import {
 import { dashboardLoadingCss, ROW_SKELETON_WIDTHS } from "../../src/dashboardLoading.ts";
 import { foldSection, reducedMotion, type SectionFold, zoomToView } from "../../src/dashboardMotion.ts";
 import { dashboardRowsCss, GROUP_ROWS_SHOWN, keepDismissOffRows, rowClicks, ROWS_SHOWN, rowsStill } from "../../src/dashboardRows.ts";
+import { inProjects } from "../../src/planProject.ts";
 import type { ProgressPlan } from "../../src/planSteps.ts";
 import { dashboardOf, plansByRange, withoutPlan, withPlansMoved, withProjectCreated, withProjectRenamed, type PlanCopy } from "../../src/planSync.ts";
 import type { PlansRead } from "../offline/warmPlans.ts";
@@ -46,7 +51,7 @@ import { DashboardPopover } from "./DashboardPopover.tsx";
 import { DashboardSearch } from "./DashboardSearch.tsx";
 import { ManageProjects, type ProjectsView } from "./ManageProjects.tsx";
 import { MoveToProject } from "./MoveToProject.tsx";
-import { PeriodMenu } from "./PeriodMenu.tsx";
+import { FilterMenu } from "./FilterMenu.tsx";
 import { PlanRow } from "./PlanRow.tsx";
 import "../execution.css";
 import "../progress/progress.css";
@@ -101,13 +106,21 @@ const MEASURING_MS = 1500;
  */
 export function DashboardPage({ source, bar }: DashboardPageProps) {
   const [view, setView] = useState<DashboardViewName>("general");
-  /** The time filter of both views and of the activity numbers. */
+  /** The filter of both views and of the activity numbers: a period, and the keys of projects. */
   const [range, setRange] = useState<DashboardRange>("all");
+  const [savedProjects, setSavedProjects] = useState<string[]>([]);
+  const lastProjects = useRef<string[]>([]);
+  function keepProjects(projects: string[], save = true) {
+    lastProjects.current = projects;
+    setSavedProjects(projects);
+    if (save) saveDashboardChoice({ projects });
+  }
   // The server cannot read this device's choices.
   useLayoutEffect(() => {
     const saved = readDashboardChoice();
     setView(saved.view);
     setRange(saved.range);
+    keepProjects(saved.projects, false);
   }, []);
   const [filter, setFilter] = useState<DashboardFilter>("all");
   const [searching, setSearching] = useState(false);
@@ -143,6 +156,8 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
   }, [toast]);
   const listArea = useRef<HTMLElement>(null);
   const [managing, setManaging] = useState<ProjectsView | null>(null);
+  const managingNow = useRef(managing);
+  managingNow.current = managing;
   /** The project whose menu gets the focus when the dialog closes. Empty is the options button. */
   const managedProject = useRef("");
   const [shift, setShift] = useState<Shift>("enter");
@@ -158,13 +173,25 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
   // last rows.
   const dashboard = useQuery({
     queryKey: PLANS,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       // A read that fails waits as long as any other.
       quick.current = false;
       const result = await source.read();
       const { measuring } = result.copy;
       quick.current = measuring > 0 && measuring < left.current;
       left.current = measuring || Number.POSITIVE_INFINITY;
+      // A chosen project that is gone does not come back later and hide plans. A read from before a
+      // change to the projects is cancelled, and knows nothing of the new name. While the dialog is open,
+      // a read can know a new name before the dialog says which one it replaces.
+      if (!signal.aborted && !managingNow.current && !result.offline && lastProjects.current.length > 0) {
+        const { plans, projects } = dashboardOf(result.copy, "all");
+        const kept = chosenProjects(lastProjects.current, projectChoices(plans, projects));
+        if (kept.length < lastProjects.current.length) {
+          // Another tab may have saved a choice of its own.
+          const mine = readDashboardChoice().projects.join("\n") === lastProjects.current.join("\n");
+          keepProjects(kept, mine);
+        }
+      }
       return result;
     },
     refetchInterval: () => (quick.current ? MEASURING_MS : (source.refreshMs ?? false)),
@@ -246,7 +273,12 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
   const read = dashboard.data?.copy;
   const copy = useMemo(() => read && drops.reduce((moved, drop) => withPlansMoved(moved, drop.ids, drop.project || null), read), [read, drops]);
   // Every read and every minute count the period again: a new day may have begun.
-  const latest = useMemo(() => (copy ? dashboardOf(copy, range) : null), [copy, range, dashboard.dataUpdatedAt, minute]);
+  const latest = useMemo(() => {
+    if (!copy) return null;
+    const everything = dashboardOf(copy, range);
+    const keys = chosenProjects(savedProjects, projectChoices(everything.plans, everything.projects));
+    return keys.length > 0 ? dashboardOf(copy, range, undefined, keys) : everything;
+  }, [copy, range, savedProjects, dashboard.dataUpdatedAt, minute]);
   const still = useRef(latest);
   if (!moving) still.current = latest;
   const payload = moving ? still.current : latest;
@@ -258,7 +290,7 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
     if (!payload || shift === "quiet") return;
     const timer = window.setTimeout(() => setShift("quiet"), 240);
     return () => window.clearTimeout(timer);
-  }, [payload, shift, filter, range]);
+  }, [payload, shift, filter, range, savedProjects]);
 
   // Refresh fades the rows in the commit that brings them, before paint, rather than whenever the
   // await resumes, which React may render apart from the new rows. A moving row holds them back.
@@ -320,13 +352,13 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
     setFilter(next);
   }
 
-  function chooseRange(next: DashboardRange) {
-    if (next === range) return;
+  function choosePlans(next: { range?: DashboardRange; projects?: string[] }) {
     setShift("swap");
     setShowAll(false);
     setFullGroups([]);
-    setRange(next);
-    saveDashboardChoice({ range: next });
+    if (next.range) setRange(next.range);
+    if (next.projects) keepProjects(next.projects);
+    if (next.range) saveDashboardChoice({ range: next.range });
   }
 
   function chooseGrouping(next: GroupingChoice) {
@@ -387,11 +419,18 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
     if (managedProject.current) managedProject.current = name ?? "";
     // Show where the plans went, also when that section was collapsed.
     chooseGrouping({ ...grouping, closed: grouping.closed.filter((key) => key !== from && key !== to) });
+    if (savedProjects.includes(from)) {
+      // The plans of a removed project go to "No project". Without a plan, only its name goes.
+      const nothing = name === null && inProjects(allPlans, [from]).length === 0;
+      keepProjects(nothing ? savedProjects.filter((key) => key !== from) : withProjectKey(savedProjects, project, name));
+    }
     await show((copy) => withProjectRenamed(copy, project, name));
   }
 
   async function projectCreated(name: string) {
     chooseGrouping({ on: true, closed: grouping.closed.filter((key) => key !== name.toLowerCase()) });
+    // The new project shows also when only some are chosen.
+    if (chosen.length > 0) keepProjects([...chosen, name.toLowerCase()]);
     await show((copy) => withProjectCreated(copy, name));
   }
 
@@ -453,8 +492,14 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
   }
 
   const allPlans = useMemo(() => payload?.plans ?? [], [payload]);
-  const inRange = useMemo(() => plansByRange(allPlans), [allPlans]);
-  /** The plans of the chosen period. Both views and the tabs' counts have only these. */
+  const choices = useMemo(() => projectChoices(allPlans, payload?.projects), [allPlans, payload]);
+  const chosen = useMemo(() => chosenProjects(savedProjects, choices), [savedProjects, choices]);
+  const chosenNames = choices.filter((choice) => chosen.includes(choice.key)).map((choice) => choice.name);
+  const everyProject = useMemo(() => plansByRange(allPlans), [allPlans]);
+  const inRange = useMemo(() => plansByRange(inProjects(allPlans, chosen)), [allPlans, chosen]);
+  /** Another filter shows other rows, not the same ones moved. */
+  const filterKey = `${range}:${chosen.join("\n")}`;
+  /** The plans of the chosen period and projects. Both views and the tabs' counts have only these. */
   const plans = inRange[range];
   const projects = projectNames(allPlans, payload?.projects);
   /** Selected plans that are still there. */
@@ -463,7 +508,7 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
   const nameOf = (ids: string[]) => (ids.length === 1 ? plansOf(ids)[0]?.title || "Untitled plan" : plansText(ids.length));
   const now = Date.now();
   const reader = planReader(now);
-  // The canvas has every plan of the period. It is laid out again only when the plans change.
+  // The canvas has every plan of the filter. It is laid out again only when the plans change.
   const board = useMemo(() => {
     const read = planReader(Date.now());
     return groupPlans(listPlans(plans, "all", read), read);
@@ -476,13 +521,13 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
   const made = (payload?.projects ?? []).filter((project) => project.created);
   const grouped = grouping.on && (made.length > 0 || allPlans.some((plan) => plan.project));
   // An empty project has nothing to wait on, work on, or finish, and was not used in a period, so only All shows it.
-  const groups = grouped ? groupPlans(rows, reader, filter === "all" && range === "all" ? made.map((project) => project.name) : []) : [];
+  const groups = grouped ? groupPlans(rows, reader, filter === "all" && range === "all" ? made.map((project) => project.name).filter((name) => chosen.length === 0 || chosen.includes(name.toLowerCase())) : []) : [];
   const limit = showAll ? rows.length : Math.max(ROWS_SHOWN, listPlans(rows, "waiting", reader).length);
   const shown = rows.slice(0, limit);
   const hidden = rows.length - shown.length;
   const offline = !online || offlineAt !== null;
   const loading = !payload && !error;
-  const status = payload ? dashboardStatusLine(payload.summary) : error || "Loading plans…";
+  const status = payload ? [dashboardStatusLine(payload.summary), ...(chosenNames.length > 0 ? [projectsText(chosenNames)] : [])].join(" · ") : error || "Loading plans…";
   // The list speaks for itself. A line shows over it only when its rows may be old.
   const notice = offlineAt ? `Offline · updated ${formatWhen(offlineAt)}` : payload && error ? "Could not refresh. These plans may be out of date." : "";
 
@@ -648,10 +693,13 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
   /** At the same position in both views. */
   const views = (
     <div className="dash-lens">
-      <PeriodMenu
+      <FilterMenu
         range={range}
         counts={payload ? { all: inRange.all.length, day: inRange.day.length, week: inRange.week.length, month: inRange.month.length } : null}
-        onChange={chooseRange}
+        onRange={(next) => choosePlans({ range: next })}
+        projects={choices.map((choice) => ({ ...choice, plans: inProjects(everyProject[range], [choice.key]).length }))}
+        chosen={chosen}
+        onProjects={(keys) => choosePlans({ projects: keys })}
       />
       {viewButtons}
     </div>
@@ -659,14 +707,18 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
 
   const empty = (
     <div className="dash-empty">
-      <p>{emptyPlansText(detailed ? "all" : filter, allPlans.length > 0 ? range : "all")}</p>
+      <p>{emptyPlansText(detailed ? "all" : filter, allPlans.length > 0 ? range : "all", chosenNames)}</p>
       {allPlans.length === 0 ? <p>{EMPTY_PLANS_HINT}</p> : null}
       {allPlans.length > 0 && plans.length === 0 ? (
-        <Button type="button" variant="secondary" onClick={() => {
-            chooseRange("all");
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={() => {
+            choosePlans({ range: "all", projects: [] });
             // This button goes away.
             document.querySelector<HTMLElement>(".dash-period")?.focus({ preventScroll: true });
-          }}>
+          }}
+        >
           Show all plans
         </Button>
       ) : null}
@@ -717,8 +769,8 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
               {notice}
             </p>
           ) : null}
-          {/* Each period opens on its own content, not where the last one was moved to. */}
-          {plans.length > 0 ? <ProgressBoard key={range} groups={board} /> : empty}
+          {/* Each filter opens on its own content, not where the last one was moved to. */}
+          {plans.length > 0 ? <ProgressBoard key={filterKey} groups={board} /> : empty}
         </main>
       </div>
     );
@@ -814,13 +866,13 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
           ) : rows.length === 0 && groups.length === 0 ? (
             empty
           ) : grouped ? (
-            <ul className="dash-rows" data-grouped="" key={`${filter}:${range}`} ref={listRef}>
+            <ul className="dash-rows" data-grouped="" key={`${filter}:${filterKey}`} ref={listRef}>
               {groups.flatMap(groupItems)}
             </ul>
           ) : (
             <>
-              {/* Keyed by filter and period so each filter in a quick run fades its own rows in. */}
-              <ul className="dash-rows" key={`${filter}:${range}`} ref={listRef}>
+              {/* Keyed by tab and filter so each one in a quick run fades its own rows in. */}
+              <ul className="dash-rows" key={`${filter}:${filterKey}`} ref={listRef}>
                 {shown.map(planRow)}
               </ul>
               {hidden > 0 ? (

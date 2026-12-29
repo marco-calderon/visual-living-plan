@@ -217,6 +217,15 @@ test('the list has open plans and those finished in 30 days, and each period has
   assert.equal(dashboardOf(copy, 'day', now + 5000).plans.find((row) => row.id === 'today')?.durationMs, 65_000)
 })
 
+test('the numbers count the chosen projects only, and the list stays whole', () => {
+  const copy = copyOf([plan('a', 60_000, { project: 'Garden', pendingCount: 2 }), plan('b', 60_000, { project: 'garden' }), plan('c', 60_000, { pendingCount: 1 })])
+  const count = (keys: string[]) => {
+    const view = dashboardOf(copy, 'day', now, keys)
+    return [view.plans.length, view.summary.plans, view.summary.running, view.summary.questions]
+  }
+  assert.deepEqual([count([]), count(['garden']), count([''])], [[3, 3, 3, 3], [3, 2, 2, 2], [3, 1, 1, 1]])
+})
+
 test('on the 31st the list goes back to the start of the month, so the month and its numbers agree', () => {
   const last = new Date(2026, 6, 31, 12).getTime()
   const done = (id: string, date: Date) => plan(id, 0, { status: 'executed', startedAt: date.getTime() - 1000, endedAt: date.getTime() })

@@ -199,3 +199,8 @@ export function plansMove(body: unknown): PlansMove | { error: string } {
   if (ids.length === 0 || ids.length > PLANS_MOVED_LIMIT) return { error: `plans must be 1 to ${PLANS_MOVED_LIMIT} plan ids` }
   return { ids, choice }
 }
+
+/** The plans of these projects, or all of them when none is chosen. */
+export function inProjects<T extends { project?: string | null }>(plans: T[], keys: string[]): T[] {
+  return keys.length === 0 ? plans : plans.filter((plan) => keys.includes(keyOf(plan.project || '')))
+}
