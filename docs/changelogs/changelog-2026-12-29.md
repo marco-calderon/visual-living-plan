@@ -20,7 +20,7 @@ With reduced motion set on your device, or in a browser without view transitions
 
 ## 2.62.0
 
-**PR:** #TBD
+**PR:** [#257](https://github.com/marco-calderon/visual-living-plan/pull/257)
 
 **Bump:** minor
 
