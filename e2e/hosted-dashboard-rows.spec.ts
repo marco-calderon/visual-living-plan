@@ -280,14 +280,22 @@ test('a new day begins on an open dashboard by itself, when no plan changed', as
     endedAt: evening.getTime() - HOUR,
   })
   await signUp(page)
-  let reads = 0
+  // The device keeps a copy only for the account that is signed in.
+  const { user } = (await (await page.context().request.get(`${server.url}/api/account`)).json()) as { user: { id: string } }
+  const asked: string[] = []
   await page.route(/\/api\/account\/changes/, (route) => {
-    reads += 1
-    const answer = { account: 'olive', seq: 1, full: reads === 1, plans: reads === 1 ? [finished] : [], agents: [], removed: [], created: [], measuring: 0 }
+    const first = !route.request().url().includes('after=1')
+    asked.push(route.request().url())
+    const answer = { account: user.id, seq: 1, full: first, plans: first ? [finished] : [], agents: [], removed: [], created: [], measuring: 0 }
     return route.fulfill({ json: answer })
   })
   await page.goto(`${server.url}/dashboard`)
   await chevron(page, 'podcast').waitFor()
   await page.clock.fastForward(9 * HOUR)
   await expect(page.locator('#dash-plan-podcast')).toHaveCount(0)
+  expect(asked.at(-1)).toContain('after=1')
+  // The plan is still in the copy. Only its day is over.
+  await page.getByRole('button', { name: 'Activity numbers' }).click()
+  await page.getByRole('button', { name: 'This month' }).click()
+  await expect(page.locator('#dash-plan-podcast')).toHaveCount(1)
 })
