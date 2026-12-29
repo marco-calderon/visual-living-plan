@@ -69,8 +69,8 @@ Page routes, from `src/pageRoutes.ts` and `src/routes/`:
 | `/`, `/review` | `index.tsx`, `review.tsx` | Redirect to `/dashboard` |
 | `/login` | `login.tsx` | Email and password, or GitHub and Google. A `cli` search param finishes `account login`. Links to `/signup` |
 | `/signup` | `signup.tsx` | Email, password, an optional name, or GitHub and Google. The same `next` and `cli` search params carry over. Links to `/login` |
-| `/dashboard` | `dashboard.tsx` | This account's hosted plans |
-| `/progress` | `progress.tsx` | How far each plan is, by project ([ADR 0052](decisions/0052-progress-page.md)). Reads `GET /api/account/progress` |
+| `/dashboard` | `dashboard.tsx` | This account's hosted plans, from the copy on the device and `GET /api/account/changes` ([ADR 0053](decisions/0053-changed-plans.md)) |
+| `/progress` | `progress.tsx` | How far each plan is, by project ([ADR 0052](decisions/0052-progress-page.md)). Reads the same copy |
 | `/account` | `account.tsx` | Name, email, tier |
 | `/cli-token` | `cli-token.tsx` | Signed in: mints a 30-day terminal token (`POST /api/account/cli-token`) and shows `live-plan account login --url <host> --token <token>` to copy. Signed out: redirects to `/login?next=/cli-token`. `account login --headless` prints this page |
 | `/settings` | `settings.tsx` | Redirects to `/dashboard?settings=general`. Settings are a modal (`src/settings/`) that the root route opens over any page from `?settings=<section>`: General (appearance in D1), Account, Usage (`GET /api/account/usage`), and About |
@@ -456,7 +456,7 @@ flowchart LR
   Summary --> Page["/dashboard"]
 ```
 
-A finished run counts in the selected window when it started before the window's end and ended at or after its start. An open plan counts when an agent is connected or a run is active, or when it was last used inside the window: started, published, answered, or held by an agent. A plan nobody closed would otherwise count in every period. Open plans last used before the window come after the others in the payload, marked `earlier`. They are in the list but left out of the period's own numbers, while the open plans and waiting questions count whatever the period. The Worker runs in UTC, so the hosted page sends its time zone (`tz`) and `periodRange` starts the day, week, and month there. Finished runs are stored in `plan_runs` with typed `started_at` and `ended_at` columns. `GET /api/dashboard` selects that window in SQLite: `started_at` is at or before the window end, and `COALESCE(ended_at, heartbeat_at, started_at)` is at or after the window start. Open sessions and live private processes stay in memory. A finished in-memory row uses `ended_at`, then `heartbeat_at`. Completion counts phases and interactions (`src/planProgress.ts`). A done phase or an answered interaction is one unit and an active phase is half. While a live run is pushed, a step marked in the run moves its phase forward, and a step that points at no phase or interaction is its own unit. Only a finished plan reads 100%. The hosted dashboard reads the same numbers from `plans.meta`. The Worker asks the plan object for them (`/internal/progress`) after each upload, answer, and execution update, and saves them on the row. Files modified is the git change count captured with the run. The plan markdown copied into the registry home is served at `/archive/<id>`.
+A finished run counts in the selected window when it started before the window's end and ended at or after its start. An open plan counts when an agent is connected or a run is active, or when it was last used inside the window: started, published, answered, or held by an agent. A plan nobody closed would otherwise count in every period. Open plans last used before the window come after the others in the payload, marked `earlier`. They are in the list but left out of the period's own numbers, while the open plans and waiting questions count whatever the period. The hosted page builds the period in the browser, in the person's time zone, from the one copy of the plans it keeps on the device (`src/planSync.ts`). Finished runs are stored in `plan_runs` with typed `started_at` and `ended_at` columns. `GET /api/dashboard` selects that window in SQLite: `started_at` is at or before the window end, and `COALESCE(ended_at, heartbeat_at, started_at)` is at or after the window start. Open sessions and live private processes stay in memory. A finished in-memory row uses `ended_at`, then `heartbeat_at`. Completion counts phases and interactions (`src/planProgress.ts`). A done phase or an answered interaction is one unit and an active phase is half. While a live run is pushed, a step marked in the run moves its phase forward, and a step that points at no phase or interaction is its own unit. Only a finished plan reads 100%. The hosted dashboard reads the same numbers from `plans.meta`. The Worker asks the plan object for them (`/internal/progress`) after each upload, answer, and execution update, and saves them on the row. Files modified is the git change count captured with the run. The plan markdown copied into the registry home is served at `/archive/<id>`.
 
 ## Progress page
 
@@ -468,7 +468,7 @@ The steps are a small copy of the graph the Workflow tab shows (`src/planSteps.t
 flowchart LR
   Write["Publish, answer, or execution change"] --> Measure["measureSteps in the plan object or session"]
   Measure --> Meta["plans.meta.steps"]
-  Meta --> Api["/api/account/progress, /api/progress"]
+  Meta --> Api["/api/account/changes, /api/progress"]
   Old["Plan saved before 2.55"] -->|"measured once, 12 per read"| Measure
   Api --> Browser["Browser: ELK places the steps, React Flow draws them"]
 ```

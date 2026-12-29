@@ -120,3 +120,23 @@ The hosted app reads much less from its database on each request.
 ### Improvements
 
 - Sign-in no longer reads the structure of every table on each request. That was about 73% of the rows the hosted app read in a day.
+
+## 2.56.0
+
+**PR:** PRLINK
+
+**Bump:** minor
+
+### Summary
+
+The hosted dashboard and Progress page open from the plans saved on your device, and read only the plans that changed.
+
+### Improvements
+
+- One copy of your plans on the device serves both pages. *Today*, *Week*, and *Month* change at once, without a read.
+- A refresh brings only the plans that changed since the last one. When nothing changed it reads almost nothing.
+- The row of a plan shows when it is in review mode, and a finished plan shows its verdict: *Approved*, *Denied*, or *Iterate requested*.
+
+### Notes
+
+Self-hosted: run `npx wrangler d1 migrations apply living-plan --remote`. Without it the pages work, but each refresh reads every plan. Plans reviewed before this version show no verdict.
