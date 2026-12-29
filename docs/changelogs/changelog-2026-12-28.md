@@ -208,3 +208,27 @@ On a phone, the bars leave the screen while you scroll down, so more of the page
 ### Notes
 
 No registry restart needed for hosted plans. Local plans need the service to run this version.
+
+## 2.60.3
+
+**PR:** PRLINK
+
+**Bump:** patch
+
+### Summary
+
+On the dashboard, the *General* and *Detailed* buttons stay at the same position when you change the view, and the buttons over the list are icons.
+
+### Bugs fixed
+
+- *General* and *Detailed* no longer jump to another place when you change the view, on a computer and on a phone.
+
+### Improvements
+
+- *General* and *Detailed* are icons. Point at one to see its name.
+- *All*, *Waiting*, *Working*, and *Finished* are icons with their counts, in the shapes and colors of the status icons in the rows.
+- In *Detailed* on a computer, the buttons for the projects are in one line with the view buttons, at the left.
+
+### Notes
+
+No registry restart needed for hosted plans. Local plans need the service to run this version.

@@ -272,6 +272,12 @@ export function dashboardRowsCss(): string {
     }
     .dash-tab span { margin-left: 2px; font-weight: 500; opacity: 0.8; font-variant-numeric: tabular-nums; }
     .dash-tab[aria-pressed="true"] { background: var(--primary); color: var(--on-primary); }
+    /* The status filters: an icon and its count. The name is in the tooltip. */
+    .dash-tabs .dash-tab { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 56px; }
+    .dash-tabs .dash-tab span { margin: 0; }
+    .dash-tabs .dash-tab svg { width: 20px; height: 20px; }
+    .dash-tabs .dash-tab:is([data-filter="waiting"], [data-filter="active"]):not([aria-pressed="true"]) svg { color: var(--dash-on); }
+    .dash-tabs .dash-tab[data-filter="finished"]:not([aria-pressed="true"]) svg { color: var(--dash-done); }
     .dash-tab:focus-visible,
     .dash-icon-btn:focus-visible,
     .dash-delete:focus-visible,

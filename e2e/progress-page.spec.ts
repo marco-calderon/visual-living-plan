@@ -128,6 +128,21 @@ for (const size of SIZES) {
     await expect(canvas(page).locator('.rf-step').first()).toBeVisible()
   })
 
+  test(`${size.name}: the view buttons stay at the same position when the view changes`, async ({ page }) => {
+    await open(page, size)
+    const views = page.getByRole('group', { name: 'View', exact: true })
+    const general = await views.boundingBox()
+    await openCanvas(page)
+    expect(await views.boundingBox()).toEqual(general)
+    const projects = (await page.locator('.progress-projects').boundingBox())!
+    // The projects are beside the buttons on a computer, and under them on a phone.
+    if (size.name === 'desktop') expect(projects.x + projects.width).toBeLessThan(general!.x)
+    else expect(projects.y).toBeGreaterThanOrEqual(general!.y + general!.height)
+    await page.getByRole('button', { name: 'General' }).click()
+    await expect(page.locator('.dash-row').first()).toBeVisible()
+    expect(await views.boundingBox()).toEqual(general)
+  })
+
   test(`${size.name}: the Detailed canvas ends where its content ends`, async ({ page }) => {
     await open(page, size)
     await openCanvas(page)
@@ -310,4 +325,31 @@ test('a real hosted plan shows its steps, an answer changes them, and a step ope
   await row.locator('.rf-step', { hasText: 'Ship dashboards and alerts' }).click()
   await expect(page).toHaveURL(new RegExp(`/plans/${id}/?#plan-observe$`))
   await expect(page.getByRole('heading', { name: 'Ship dashboards and alerts' }).first()).toBeInViewport()
+})
+
+test('the view and status buttons are icons with their names in tooltips', async ({ page }) => {
+  await open(page, SIZES[1]!)
+  const views = page.getByRole('group', { name: 'View', exact: true })
+  await expect(views).toHaveText('')
+  await expect(page.locator('.dash-tabs')).toHaveText(/^[\d\s]+$/)
+  for (const name of ['General', 'Detailed', 'All', 'Waiting', 'Working', 'Finished']) {
+    await page.locator('.dash-bar').getByRole('button', { name: new RegExp(`^${name}`) }).hover()
+    await expect(page.locator('.plan-tooltip', { hasText: name })).toBeVisible()
+  }
+})
+
+test('a scroll bar that takes room does not move the view buttons', async ({ playwright }) => {
+  // Playwright hides scroll bars in a headless browser.
+  const browser = await playwright.chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] })
+  try {
+    const page = await browser.newPage({ serviceWorkers: 'block' })
+    await open(page, SIZES[1]!)
+    expect(await page.evaluate(() => innerWidth - document.documentElement.clientWidth)).toBeGreaterThan(0)
+    const views = page.getByRole('group', { name: 'View', exact: true })
+    const general = await views.boundingBox()
+    await openCanvas(page)
+    expect(await views.boundingBox()).toEqual(general)
+  } finally {
+    await browser.close()
+  }
 })
