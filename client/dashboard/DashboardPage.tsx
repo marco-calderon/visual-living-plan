@@ -307,15 +307,9 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
         setView(wanted.current ?? next);
       });
     // Without plans both views say the same.
-<<<<<<< HEAD
     if (allPlans.length === 0) return show();
-    zoomToView(next, show, next === "detailed" ? loadDiagrams() : undefined);
-=======
-    if (plans.length === 0) return show();
-    zoomToView(next, show, // The canvas itself says when its code does not arrive.
-      next === "detailed" ? loadDiagrams().catch(() => undefined) : undefined,
-    );
->>>>>>> 7187cf97312b14bee1d3d7dc0df70e83b270ebc4
+    // The canvas itself says when its code does not arrive.
+    zoomToView(next, show, next === "detailed" ? loadDiagrams().catch(() => undefined) : undefined);
   }
 
   function chooseFilter(next: DashboardFilter) {
