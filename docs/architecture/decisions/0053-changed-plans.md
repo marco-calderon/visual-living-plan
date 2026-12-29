@@ -22,4 +22,4 @@ The hosted dashboard and the Progress page each read every plan of the account o
 - The migration must run on `living-plan` and `living-plan-preview`. Until it does, each read is a full one, so the pages work.
 - `GET /api/account/dashboard` and `GET /api/account/progress` stay for pages opened before 2.56. They can go in a later version.
 - A page asks `GET /api/account?plans=none`, which skips the list of open plans. The CLI still gets the list.
-- The pages still ask once a minute. PLAN-22 replaces that with a push.
+- When a page asks is in [ADR 0054](0054-live-plan-list.md): the host tells it that a plan changed.

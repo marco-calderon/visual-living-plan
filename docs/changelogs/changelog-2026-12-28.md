@@ -140,3 +140,26 @@ The hosted dashboard and Progress page open from the plans saved on your device,
 ### Notes
 
 Self-hosted: run `npx wrangler d1 migrations apply living-plan --remote`. Without it the pages work, but each refresh reads every plan. Plans reviewed before this version show no verdict.
+
+## 2.57.0
+
+**PR:** #TBD
+
+**Bump:** minor
+
+### Summary
+
+The hosted dashboard and Progress page show each change of a plan by themselves, as it happens.
+
+### New features
+
+- A new plan, a finished step, an answer, a new question, a review, an agent that connects or leaves, a new title or project, and a deleted plan show at once on every open page and device.
+
+### Improvements
+
+- The pages no longer refresh once a minute. While no plan changes, an open page reads nothing for its list.
+- A page that was hidden, asleep, or offline gets what it missed when you come back to it.
+
+### Notes
+
+The *Refresh* button stays. Plans on this computer are not changed. Self-hosted: `wrangler deploy` creates the new Durable Object class by itself.
