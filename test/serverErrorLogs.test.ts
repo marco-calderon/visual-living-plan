@@ -156,8 +156,11 @@ async function signedCookie(): Promise<string> {
 }
 
 test('a plan page that cannot load logs the cause and still throws', async () => {
-  await assert.rejects(hostedPlanPage(new Request(`${BASE}/plans/${PLAN}`, { headers: { authorization: 'Bearer t' } }), envWith(brokenDb()), PLAN))
-  onlyLog('Plan page load failed')
+  // The session reads fine, so the page's own load fails and not Better Auth.
+  const message = 'D1_ERROR: no such table: plans: SQLITE_ERROR'
+  const { plan } = twoAccounts((sql) => (/from plans/i.test(sql) ? new Error(message) : undefined))
+  await assert.rejects(plan('owner'))
+  assert.equal(onlyLog('Plan page load failed').message, message)
 })
 
 /** Two accounts, a plan with one saved version on the first, and the session of either as a bearer. */
