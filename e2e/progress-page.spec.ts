@@ -338,6 +338,53 @@ test('the view and status buttons are icons with their names in tooltips', async
   }
 })
 
+test('the views zoom into each other, a quick second click wins, and reduced motion changes at once', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await open(page, SIZES[1]!)
+  /** Clicks the buttons in one go, and says what moves once the last change starts. */
+  const press = (...names: string[]) =>
+    page.evaluate(async (labels) => {
+      const start = document.startViewTransition.bind(document)
+      let last: ViewTransition | undefined
+      document.startViewTransition = (update) => (last = start(update))
+      for (const label of labels) document.querySelector<HTMLElement>(`.progress-views [aria-label="${label}"]`)!.click()
+      document.startViewTransition = start
+      await last?.ready
+      const moves = document.getAnimations().flatMap((move) => (move instanceof CSSAnimation ? [move.animationName] : []))
+      await last?.finished
+      return { moves: moves.filter((name) => name.startsWith('dashboard-zoom')).sort(), zoom: document.documentElement.dataset.zoom ?? null }
+    }, names)
+  const zoomed = { moves: ['dashboard-zoom-in', 'dashboard-zoom-out'], zoom: null }
+
+  expect(await press('Detailed')).toEqual(zoomed)
+  await expect(canvas(page)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Detailed' })).toBeFocused()
+  expect(await press('General')).toEqual(zoomed)
+  await expect(page.locator('.dash-row').first()).toBeVisible()
+  await expect(page.getByRole('button', { name: 'General' })).toBeFocused()
+
+  expect((await press('Detailed', 'General')).zoom).toBeNull()
+  await expect(page.getByRole('button', { name: 'General' })).toHaveAttribute('aria-pressed', 'true')
+  expect((await press('Detailed', 'General', 'Detailed')).zoom).toBeNull()
+  await expect(canvas(page)).toBeVisible()
+
+  // A real click while the pictures move is not lost.
+  const boxes = await Promise.all(['General', 'Detailed'].map((name) => page.getByRole('button', { name }).boundingBox()))
+  const [general, detailed] = boxes.map((box) => ({ x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 }))
+  await page.mouse.click(general!.x, general!.y)
+  await page.waitForFunction(() => document.getAnimations().some((move) => move instanceof CSSAnimation && move.animationName === 'dashboard-zoom-in'))
+  await page.mouse.click(detailed!.x, detailed!.y)
+  await expect(page.getByRole('button', { name: 'Detailed' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(canvas(page)).toBeVisible()
+  await expect(page.locator('html[data-zoom]')).toHaveCount(0)
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  expect(await press('General')).toEqual({ moves: [], zoom: null })
+  await expect(page.locator('.dash-row').first()).toBeVisible()
+  expect(errors).toEqual([])
+})
+
 test('a scroll bar that takes room does not move the view buttons', async ({ playwright }) => {
   // Playwright hides scroll bars in a headless browser.
   const browser = await playwright.chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] })
