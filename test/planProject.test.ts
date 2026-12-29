@@ -376,6 +376,20 @@ test('the local service renames, merges, and removes projects, also for plans se
     const payload = (await (await fetch(`${server.url}/api/dashboard?period=day`)).json()) as { projects: ProjectList['projects'] }
     assert.deepEqual(payload.projects.at(-1), { name: 'Winter market', plans: 0, lastUsedAt: null, created: true })
 
+    // A look stays after a restart, follows a rename, and the default is not kept.
+    const looks = async () => ((await (await fetch(`${server.url}/api/progress`)).json()) as { looks: unknown }).looks
+    const snow = { color: 'blue', icon: 'snowflake' }
+    assert.equal((await change({ project: 'Winter market', look: { color: 'blue' } })).status, 400)
+    assert.equal((await change({ project: 'Nowhere', look: snow })).status, 404)
+    assert.deepEqual(await (await change({ project: 'winter market', look: snow })).json(), { ok: true, name: 'Winter market' })
+    await server.close()
+    server = await start()
+    assert.deepEqual(await looks(), { 'winter market': snow })
+    assert.equal((await change({ project: 'Winter market', name: 'Cold market' })).status, 200)
+    assert.deepEqual(await looks(), { 'cold market': snow })
+    assert.equal((await change({ project: 'Cold market', name: 'Winter market', look: { color: 'gray', icon: 'folder' } })).status, 200)
+    assert.deepEqual(await looks(), {})
+
     // Several plans move together. Ids that are not plans are left out, and only those are an error.
     const extra = await serve('soil', 'Greenhouse')
     assert.equal((await send('projects/plans', { plans: [], project: null })).status, 400)

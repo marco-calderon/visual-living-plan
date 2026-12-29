@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent } from 'react'
 import { Check } from 'lucide-react'
 import { Button } from '../ui/button.tsx'
 import { SheetDialog, SheetTitle } from '../ui/sheetDialog.tsx'
+import { ProjectTile } from './ProjectTile.tsx'
 import { PROJECT_NAME_LIMIT } from '../../src/planProject.ts'
 
 /**
@@ -67,7 +68,8 @@ export function MoveToProject({
           const chosen = project.toLowerCase() === current
           return (
             <button key={project} type="button" aria-current={chosen ? 'true' : undefined} onClick={() => void move(project)}>
-              {project || 'No project'}
+              <ProjectTile project={project} />
+              <span>{project || 'No project'}</span>
               {chosen ? <Check aria-hidden="true" /> : null}
             </button>
           )

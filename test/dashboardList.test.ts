@@ -15,6 +15,8 @@ import {
   checkDropMotion,
   checkDropTwice,
   checkGroupSwitch,
+  checkLookButton,
+  checkLookDialog,
   checkManageList,
   checkMove,
   checkNewProject,
@@ -130,7 +132,7 @@ async function open(size: { width: number; height: number }, rows: Row[] = plans
       polls += 1
       const plans = rows.filter((entry) => !deleted.includes(entry.id))
       return route.fulfill({
-        json: { plans, measuring: 0, created: server.created, projects: server.list().projects },
+        json: { plans, measuring: 0, created: server.created, looks: server.looks, projects: server.list().projects },
       })
     }
     if (url.pathname === '/api/dashboard/search') {
@@ -384,6 +386,8 @@ for (const size of WIDTHS) {
     ['a refresh during a press waits for it', checkPressDuringRefresh],
     ['several plans are selected and move together', checkSelection],
     ['a project is created before a plan uses it', checkNewProject],
+    ['the icon of a section changes its color and icon', checkLookButton],
+    ['the project dialogs change the color and the icon', checkLookDialog],
     ...(size.name === 'phone'
       ? ([
           ['a swipe down closes a drawer', checkSwipe],

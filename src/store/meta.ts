@@ -55,7 +55,7 @@ export type PlanMeta = {
   deletedAt: number | null
 }
 
-/** Account settings. The local service has one row, `local`, with only the project renames. */
+/** Account settings. The local service has one row, `local`, with only what it keeps about projects. */
 export type SettingsMeta = {
   accent?: string
   pageWidth?: string
@@ -63,6 +63,7 @@ export type SettingsMeta = {
   wrapCode?: boolean
   projectRenames?: Record<string, string>
   projectsCreated?: Record<string, string>
+  projectLooks?: Record<string, { color: string; icon: string }>
 }
 
 export function emptyMeta(patch: Partial<PlanMeta> = {}): PlanMeta {

@@ -56,6 +56,7 @@ const WRITES: Array<[string, string, unknown?]> = [
   ['PUT', `/api/account/plans/${PLAN}/project`, { project: 'Yard' }],
   ['PUT', '/api/account/projects/plans', { plans: [PLAN], project: 'Orchard' }],
   ['POST', '/api/account/projects', { name: 'Greenhouse' }],
+  ['PUT', '/api/account/projects', { project: 'Orchard', look: { color: 'green', icon: 'sprout' } }],
   ['PUT', '/api/account/projects', { project: 'Orchard', name: 'Meadow' }],
   ['DELETE', `/plans/${PLAN}`],
   ['DELETE', `/api/account/plans/${PLAN}`],

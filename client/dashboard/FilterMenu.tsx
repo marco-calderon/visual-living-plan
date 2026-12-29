@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Check, ChevronDown, Funnel } from "lucide-react";
 import type { DashboardRange } from "../../src/dashboard.ts";
 import { DASHBOARD_RANGES, plansText, projectsText, type ProjectChoice } from "../../src/dashboardFormat.ts";
+import { ProjectTile } from "./ProjectTile.tsx";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -79,6 +80,7 @@ export function FilterMenu({
                     onCheckedChange={() => onProjects(on ? chosen.filter((key) => key !== project.key) : [...chosen, project.key])}
                   >
                     <span className="dash-period-check">{on ? <Check aria-hidden="true" /> : null}</span>
+                    <ProjectTile project={project.key ? project.name : ""} />
                     <span className="dash-period-project" title={project.name}>
                       {project.name}
                     </span>

@@ -13,6 +13,11 @@ function watchWidth(changed: () => void) {
   return () => query.removeEventListener('change', changed)
 }
 
+/** True while a dialog is a drawer. */
+export function useSheet(): boolean {
+  return useSyncExternalStore(watchWidth, () => window.matchMedia(SHEET_QUERY).matches, () => false)
+}
+
 type SheetDialogProps = {
   open: boolean
   /** Escape, a press outside, or a swipe down asks to close. Leave `open` true to refuse. */
@@ -51,7 +56,7 @@ export function SheetDialog({
   finalFocus,
   children,
 }: SheetDialogProps) {
-  const sheet = useSyncExternalStore(watchWidth, () => window.matchMedia(SHEET_QUERY).matches, () => false)
+  const sheet = useSheet()
   const root = {
     open,
     onOpenChange: (next: boolean) => onOpenChange(next),

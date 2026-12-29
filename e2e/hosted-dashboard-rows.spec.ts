@@ -9,6 +9,8 @@ import {
   checkGroupSwitch,
   checkManageList,
   checkMove,
+  checkLookButton,
+  checkLookDialog,
   checkNewProject,
   checkPressDuringRefresh,
   checkSectionMenu,
@@ -99,7 +101,7 @@ async function open(page: Page, size: { name: string; width: number; height: num
   await signUp(page)
   await page.route(/\/api\/account\/changes/, (route) => {
     reads += 1
-    return route.fulfill({ json: { account: 'olive', seq: reads, full: true, agents: [], plans: rows, removed: [], created: projects.created, measuring: 0 } })
+    return route.fulfill({ json: { account: 'olive', seq: reads, full: true, agents: [], plans: rows, removed: [], created: projects.created, looks: projects.looks, measuring: 0 } })
   })
   await page.route(/\/api\/account\/projects(\/plans)?$/, (route) => {
     return route.fulfill(projects.answer(route.request().method(), new URL(route.request().url()).pathname, route.request().postDataJSON()))
@@ -270,6 +272,8 @@ for (const size of SIZES) {
     ['a refresh during a press waits for it', checkPressDuringRefresh],
     ['several plans are selected and move together', checkSelection],
     ['a project is created before a plan uses it', checkNewProject],
+    ['the icon of a section changes its color and icon', checkLookButton],
+    ['the project dialogs change the color and the icon', checkLookDialog],
     ...(size.name === 'phone'
       ? ([
           ['a swipe down closes a drawer', checkSwipe],

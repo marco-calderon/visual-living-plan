@@ -637,6 +637,19 @@
   white-space: nowrap;
 }
 
+.progress-frame .project-tile {
+  width: 1.35em;
+  height: 1.35em;
+  margin-right: 0.3em;
+  border-radius: 0.35em;
+  vertical-align: -0.3em;
+}
+
+.progress-frame .project-tile svg {
+  width: 0.85em;
+  height: 0.85em;
+}
+
 .progress-frame small {
   margin-left: 4px;
   color: var(--muted);
@@ -790,10 +803,13 @@ html:has(main.dashboard .progress-views) {
 
 .progress-projects button {
   position: relative;
+  display: inline-flex;
   flex: none;
+  gap: 6px;
+  align-items: center;
   max-width: 220px;
   height: 36px;
-  padding: 0 14px;
+  padding: 0 14px 0 8px;
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -802,9 +818,24 @@ html:has(main.dashboard .progress-views) {
   font: inherit;
   font-size: 14px;
   font-weight: 500;
-  text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
+}
+
+.progress-projects button > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.progress-projects .project-tile {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+}
+
+.progress-projects .project-tile svg {
+  width: 14px;
+  height: 14px;
 }
 
 .progress-zoom {

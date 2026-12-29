@@ -39,7 +39,8 @@ import { foldSection, reducedMotion, type SectionFold, zoomToView } from "../../
 import { dashboardRowsCss, GROUP_ROWS_SHOWN, keepDismissOffRows, rowClicks, ROWS_SHOWN, rowsStill } from "../../src/dashboardRows.ts";
 import { inProjects } from "../../src/planProject.ts";
 import type { ProgressPlan } from "../../src/planSteps.ts";
-import { dashboardOf, plansByRange, withoutPlan, withPlansMoved, withProjectCreated, withProjectRenamed, type PlanCopy } from "../../src/planSync.ts";
+import { withLook, type ProjectLook, type ProjectLooks } from "../../src/projectLook.ts";
+import { dashboardOf, plansByRange, withoutPlan, withPlansMoved, withProjectCreated, withProjectLook, withProjectRenamed, type PlanCopy } from "../../src/planSync.ts";
 import type { PlansRead } from "../offline/warmPlans.ts";
 import { loadDiagrams, ProgressBoard } from "../progress/lazyDiagrams.tsx";
 import { readAgain } from "../queryClient.tsx";
@@ -52,7 +53,9 @@ import { DashboardSearch } from "./DashboardSearch.tsx";
 import { ManageProjects, type ProjectsView } from "./ManageProjects.tsx";
 import { MoveToProject } from "./MoveToProject.tsx";
 import { FilterMenu } from "./FilterMenu.tsx";
+import { LookButton } from "./LookButton.tsx";
 import { PlanRow } from "./PlanRow.tsx";
+import { ProjectLooksContext, ProjectTile } from "./ProjectTile.tsx";
 import "../execution.css";
 import "../progress/progress.css";
 import "./dashboard.css";
@@ -148,6 +151,8 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
   const [selection, setSelection] = useState<string[] | null>(null);
   /** Drops the host has not confirmed yet. The plans already show in their new project. */
   const [drops, setDrops] = useState<Array<{ ids: string[]; project: string }>>([]);
+  /** Looks the host has not confirmed yet, by project name in small letters. They show already. */
+  const [newLooks, setNewLooks] = useState<Array<{ project: string; look: ProjectLook }>>([]);
   const [toast, setToast] = useState("");
   useEffect(() => {
     if (!toast) return;
@@ -272,6 +277,7 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
   // New rows wait until then (see rowsStill).
   const read = dashboard.data?.copy;
   const copy = useMemo(() => read && drops.reduce((moved, drop) => withPlansMoved(moved, drop.ids, drop.project || null), read), [read, drops]);
+  const looks = useMemo(() => newLooks.reduce((all, { project, look }) => withLook(all, project, look), read?.looks ?? {}), [read, newLooks]);
   // Every read and every minute count the period again: a new day may have begun.
   const latest = useMemo(() => {
     if (!copy) return null;
@@ -413,7 +419,8 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
     void queryClient.invalidateQueries({ queryKey: PLANS });
   }
 
-  async function projectChanged(project: string, name: string | null) {
+  async function projectChanged(project: string, name: string | null, look?: ProjectLook) {
+    if (name === project) return show((copy) => (look ? withProjectLook(copy, project, look) : copy));
     const from = project.toLowerCase();
     const to = (name ?? "").toLowerCase();
     if (managedProject.current) managedProject.current = name ?? "";
@@ -424,14 +431,39 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
       const nothing = name === null && inProjects(allPlans, [from]).length === 0;
       keepProjects(nothing ? savedProjects.filter((key) => key !== from) : withProjectKey(savedProjects, project, name));
     }
-    await show((copy) => withProjectRenamed(copy, project, name));
+    await show((copy) => withProjectRenamed(copy, project, name, look));
   }
 
-  async function projectCreated(name: string) {
+  async function projectCreated(name: string, look: ProjectLook) {
     chooseGrouping({ on: true, closed: grouping.closed.filter((key) => key !== name.toLowerCase()) });
     // The new project shows also when only some are chosen.
     if (chosen.length > 0) keepProjects([...chosen, name.toLowerCase()]);
-    await show((copy) => withProjectCreated(copy, name));
+    await show((copy) => withProjectCreated(copy, name, look));
+  }
+
+  /** The look requests, one after the other, so the last choice is the one the host keeps. */
+  const lookRequests = useRef(Promise.resolve());
+  const lastLooks = useRef(new Map<string, ProjectLook>());
+
+  /** Shows a project's new look at once, and saves it. */
+  function chooseLook(project: string, look: ProjectLook) {
+    const key = project.toLowerCase();
+    lastLooks.current.set(key, look);
+    setNewLooks((current) => [...current.filter((other) => other.project !== key), { project: key, look }]);
+    lookRequests.current = lookRequests.current.then(async () => {
+      // A newer choice is waiting.
+      if (lastLooks.current.get(key) !== look) return;
+      const response = await fetch(`${source.api}/projects`, {
+        method: "PUT",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ project, look }),
+        signal: AbortSignal.timeout(20_000),
+      }).catch(() => null);
+      if (response?.ok) await show((copy) => withProjectLook(copy, project, look));
+      else if (lastLooks.current.get(key) === look) setToast("Could not save the color and icon. Try again.");
+      setNewLooks((current) => current.filter((other) => other.look !== look));
+    });
   }
 
   /** Show where plans go, also when that section is collapsed or cut short. */
@@ -630,7 +662,7 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
    */
   const groupItems = (group: PlanGroup<ProgressPlan>) => {
     const open = !grouping.closed.includes(group.key);
-    const head = <GroupHead key={`group:${group.key}`} group={group} open={open} onToggle={() => toggleGroup(group.key)} offline={offline} onManage={manageProjects} />;
+    const head = <GroupHead key={`group:${group.key}`} group={group} open={open} onToggle={() => toggleGroup(group.key)} offline={offline} onManage={manageProjects} looks={looks} onLook={(look) => chooseLook(group.name, look)} />;
     if (!open && shrinking !== group.key) return [head];
     if (group.plans.length === 0)
       return [
@@ -756,180 +788,184 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
 
   if (detailed)
     return (
-      <div className="progress-page">
-        {bar(controls)}
-        {styles}
-        <main className="progress-detailed">
-          <h2 className="dash-sr">Diagrams of all plans</h2>
-          <div className="progress-float">
-            <div className="progress-float-bar">{views}</div>
-          </div>
-          {notice ? (
-            <p className="progress-float-notice" role="status">
-              {notice}
-            </p>
-          ) : null}
-          {/* Each filter opens on its own content, not where the last one was moved to. */}
-          {plans.length > 0 ? <ProgressBoard key={filterKey} groups={board} /> : empty}
-        </main>
-      </div>
+      <ProjectLooksContext value={looks}>
+        <div className="progress-page">
+          {bar(controls)}
+          {styles}
+          <main className="progress-detailed">
+            <h2 className="dash-sr">Diagrams of all plans</h2>
+            <div className="progress-float">
+              <div className="progress-float-bar">{views}</div>
+            </div>
+            {notice ? (
+              <p className="progress-float-notice" role="status">
+                {notice}
+              </p>
+            ) : null}
+            {/* Each filter opens on its own content, not where the last one was moved to. */}
+            {plans.length > 0 ? <ProgressBoard key={filterKey} groups={board} /> : empty}
+          </main>
+        </div>
+      </ProjectLooksContext>
     );
 
   return (
-    <div className="progress-page">
-      {bar(controls)}
-      {styles}
-      <main className="dashboard">
-        <DashboardSearch
-          offline={offline}
-          api={source.api}
-          onActiveChange={setSearching}
-          views={views}
-          tabs={
-            <div className="dash-tabs" role="group" aria-label="Show plans">
-              {DASHBOARD_TABS.map((item) => {
-                const Icon = TAB_ICONS[item.id];
-                const plansIn = payload ? count(item.id) : null;
-                return (
-                  <Tooltip key={item.id}>
-                    <TooltipTrigger
-                      render={
-                        <button
-                          type="button"
-                          className="dash-tab"
-                          data-filter={item.id}
-                          aria-label={plansIn === null ? item.label : `${item.label} ${plansIn}`}
-                          aria-pressed={filter === item.id}
-                          onClick={() => chooseFilter(item.id)}
-                        />
-                      }
-                    >
-                      <Icon aria-hidden="true" />
-                      {plansIn === null ? null : <span>{plansIn}</span>}
-                    </TooltipTrigger>
-                    <TooltipContent side="bottom">{item.label}</TooltipContent>
-                  </Tooltip>
-                );
-              })}
-            </div>
-          }
-          viewOptions={
-            <fieldset>
-              <legend>View</legend>
-              <label className="dash-option">
-                <input
-                  type="checkbox"
-                  checked={grouping.on}
-                  onChange={(event) => {
-                    setShift("swap");
-                    chooseGrouping({ ...grouping, on: event.target.checked });
-                  }}
-                />
-                Group by project
-              </label>
-              <button type="button" className="dash-menu-item" disabled={offline} onClick={() => manageProjects({ view: "list" })}>
-                <Folder aria-hidden="true" />
-                Manage projects
-              </button>
-              <button type="button" className="dash-menu-item" disabled={offline || searching || selecting || rows.length === 0} onClick={startSelection}>
-                <ListChecks aria-hidden="true" />
-                Select plans
-              </button>
-            </fieldset>
-          }
-        />
-        <section
-          ref={listArea}
-          data-selecting={selecting ? "" : undefined}
-          className="dash-list"
-          aria-label="Plans"
-          hidden={searching}
-          aria-busy={loading || undefined}
-          data-shift={shift}
-        >
-          {notice ? (
-            <p className="dash-notice" role="status">
-              {notice}
-            </p>
-          ) : null}
-          {loading ? (
-            <ul className="dash-rows">
-              <RowSkeletons />
-            </ul>
-          ) : !payload ? (
-            <div className="dash-empty">
-              <p>Could not read your plans.</p>
-              <Button type="button" variant="secondary" onClick={() => void refresh()}>
-                Try again
+    <ProjectLooksContext value={looks}>
+      <div className="progress-page">
+        {bar(controls)}
+        {styles}
+        <main className="dashboard">
+          <DashboardSearch
+            offline={offline}
+            api={source.api}
+            onActiveChange={setSearching}
+            views={views}
+            tabs={
+              <div className="dash-tabs" role="group" aria-label="Show plans">
+                {DASHBOARD_TABS.map((item) => {
+                  const Icon = TAB_ICONS[item.id];
+                  const plansIn = payload ? count(item.id) : null;
+                  return (
+                    <Tooltip key={item.id}>
+                      <TooltipTrigger
+                        render={
+                          <button
+                            type="button"
+                            className="dash-tab"
+                            data-filter={item.id}
+                            aria-label={plansIn === null ? item.label : `${item.label} ${plansIn}`}
+                            aria-pressed={filter === item.id}
+                            onClick={() => chooseFilter(item.id)}
+                          />
+                        }
+                      >
+                        <Icon aria-hidden="true" />
+                        {plansIn === null ? null : <span>{plansIn}</span>}
+                      </TooltipTrigger>
+                      <TooltipContent side="bottom">{item.label}</TooltipContent>
+                    </Tooltip>
+                  );
+                })}
+              </div>
+            }
+            viewOptions={
+              <fieldset>
+                <legend>View</legend>
+                <label className="dash-option">
+                  <input
+                    type="checkbox"
+                    checked={grouping.on}
+                    onChange={(event) => {
+                      setShift("swap");
+                      chooseGrouping({ ...grouping, on: event.target.checked });
+                    }}
+                  />
+                  Group by project
+                </label>
+                <button type="button" className="dash-menu-item" disabled={offline} onClick={() => manageProjects({ view: "list" })}>
+                  <Folder aria-hidden="true" />
+                  Manage projects
+                </button>
+                <button type="button" className="dash-menu-item" disabled={offline || searching || selecting || rows.length === 0} onClick={startSelection}>
+                  <ListChecks aria-hidden="true" />
+                  Select plans
+                </button>
+              </fieldset>
+            }
+          />
+          <section
+            ref={listArea}
+            data-selecting={selecting ? "" : undefined}
+            className="dash-list"
+            aria-label="Plans"
+            hidden={searching}
+            aria-busy={loading || undefined}
+            data-shift={shift}
+          >
+            {notice ? (
+              <p className="dash-notice" role="status">
+                {notice}
+              </p>
+            ) : null}
+            {loading ? (
+              <ul className="dash-rows">
+                <RowSkeletons />
+              </ul>
+            ) : !payload ? (
+              <div className="dash-empty">
+                <p>Could not read your plans.</p>
+                <Button type="button" variant="secondary" onClick={() => void refresh()}>
+                  Try again
+                </Button>
+              </div>
+            ) : rows.length === 0 && groups.length === 0 ? (
+              empty
+            ) : grouped ? (
+              <ul className="dash-rows" data-grouped="" key={`${filter}:${filterKey}`} ref={listRef}>
+                {groups.flatMap(groupItems)}
+              </ul>
+            ) : (
+              <>
+                {/* Keyed by tab and filter so each one in a quick run fades its own rows in. */}
+                <ul className="dash-rows" key={`${filter}:${filterKey}`} ref={listRef}>
+                  {shown.map(planRow)}
+                </ul>
+                {hidden > 0 ? (
+                  <Button type="button" variant="secondary" className="dash-more" onClick={() => setShowAll(true)}>
+                    Show {hidden} more
+                  </Button>
+                ) : null}
+              </>
+            )}
+            {plans.length > 0 && range === "all" && (filter === "all" || filter === "finished") ? <p className="dash-footnote">Finished plans stay here for 30 days.</p> : null}
+          </section>
+          {selecting && !searching ? (
+            <div className="dash-selection" role="group" aria-label="Selected plans">
+              <p role="status">{selected.length} selected</p>
+              <Button type="button" variant="secondary" onClick={endSelection}>
+                Cancel
+              </Button>
+              <Button type="button" variant="primary" disabled={offline || selected.length === 0} onClick={() => setAsked(selected)}>
+                Move to project
               </Button>
             </div>
-          ) : rows.length === 0 && groups.length === 0 ? (
-            empty
-          ) : grouped ? (
-            <ul className="dash-rows" data-grouped="" key={`${filter}:${filterKey}`} ref={listRef}>
-              {groups.flatMap(groupItems)}
-            </ul>
-          ) : (
-            <>
-              {/* Keyed by tab and filter so each one in a quick run fades its own rows in. */}
-              <ul className="dash-rows" key={`${filter}:${filterKey}`} ref={listRef}>
-                {shown.map(planRow)}
-              </ul>
-              {hidden > 0 ? (
-                <Button type="button" variant="secondary" className="dash-more" onClick={() => setShowAll(true)}>
-                  Show {hidden} more
-                </Button>
-              ) : null}
-            </>
-          )}
-          {plans.length > 0 && range === "all" && (filter === "all" || filter === "finished") ? <p className="dash-footnote">Finished plans stay here for 30 days.</p> : null}
-        </section>
-        {selecting && !searching ? (
-          <div className="dash-selection" role="group" aria-label="Selected plans">
-            <p role="status">{selected.length} selected</p>
-            <Button type="button" variant="secondary" onClick={endSelection}>
-              Cancel
-            </Button>
-            <Button type="button" variant="primary" disabled={offline || selected.length === 0} onClick={() => setAsked(selected)}>
-              Move to project
-            </Button>
-          </div>
+          ) : null}
+          <p className="dash-toast" role="status">
+            {toast}
+          </p>
+        </main>
+        {managing ? (
+          <ManageProjects
+            api={`${source.api}/projects`}
+            start={managing}
+            onChanged={projectChanged}
+            onCreated={projectCreated}
+            onClose={() => setManaging(null)}
+            finalFocus={() =>
+              (managedProject.current
+                ? document.querySelector<HTMLElement>(`[data-project="${CSS.escape(managedProject.current.toLowerCase())}"] .dash-group-menu`)
+                : null) ?? optionsButton()
+            }
+          />
         ) : null}
-        <p className="dash-toast" role="status">
-          {toast}
-        </p>
-      </main>
-      {managing ? (
-        <ManageProjects
-          api={`${source.api}/projects`}
-          start={managing}
-          onChanged={projectChanged}
-          onCreated={projectCreated}
-          onClose={() => setManaging(null)}
-          finalFocus={() =>
-            (managedProject.current
-              ? document.querySelector<HTMLElement>(`[data-project="${CSS.escape(managedProject.current.toLowerCase())}"] .dash-group-menu`)
-              : null) ?? optionsButton()
-          }
-        />
-      ) : null}
-      {asked ? (
-        <MoveToProject
-          key={asked.join()}
-          title={nameOf(asked)}
-          several={asked.length > 1}
-          current={sharedProject(plansOf(asked))}
-          projects={projects}
-          onMove={(project) => moveToProject(asked, project)}
-          onClose={() => setAsked(null)}
-          finalFocus={() => {
-            const row = document.querySelector(`[data-plan="${CSS.escape(asked[0] ?? "")}"]`);
-            // The row's own button when it is open. Otherwise what is always on the row.
-            return row?.querySelector<HTMLElement>('[aria-label="Move to project"]') ?? row?.querySelector<HTMLElement>(".dash-check input, .dash-chevron") ?? optionsButton();
-          }}
-        />
-      ) : null}
-    </div>
+        {asked ? (
+          <MoveToProject
+            key={asked.join()}
+            title={nameOf(asked)}
+            several={asked.length > 1}
+            current={sharedProject(plansOf(asked))}
+            projects={projects}
+            onMove={(project) => moveToProject(asked, project)}
+            onClose={() => setAsked(null)}
+            finalFocus={() => {
+              const row = document.querySelector(`[data-plan="${CSS.escape(asked[0] ?? "")}"]`);
+              // The row's own button when it is open. Otherwise what is always on the row.
+              return row?.querySelector<HTMLElement>('[aria-label="Move to project"]') ?? row?.querySelector<HTMLElement>(".dash-check input, .dash-chevron") ?? optionsButton();
+            }}
+          />
+        ) : null}
+      </div>
+    </ProjectLooksContext>
   );
 }
 
@@ -971,12 +1007,16 @@ function GroupHead({
   onToggle,
   offline,
   onManage,
+  looks,
+  onLook,
 }: {
   group: PlanGroup<ProgressPlan>;
   open: boolean;
   onToggle: () => void;
   offline: boolean;
   onManage: (view: ProjectsView) => void;
+  looks: ProjectLooks;
+  onLook: (look: ProjectLook) => void;
 }) {
   return (
     <li className="dash-group" data-menu={group.key ? "" : undefined} data-project={group.key}>
@@ -989,6 +1029,7 @@ function GroupHead({
             if (!event.defaultPrevented) onToggle();
           }}
         >
+          {group.key ? null : <ProjectTile project="" />}
           <span className="dash-group-name">{group.name}</span>
           <span className="dash-group-count" aria-hidden="true">
             {group.plans.length}
@@ -1000,13 +1041,14 @@ function GroupHead({
           </span>
         </button>
       </h2>
+      {group.key ? <LookButton project={group.name} looks={looks} disabled={offline} onChange={onLook} /> : null}
       {group.key ? (
         <DropdownMenu>
           <DropdownMenuTrigger className="dash-group-menu" aria-label={`Menu for ${group.name}`} disabled={offline}>
             <Ellipsis aria-hidden="true" />
           </DropdownMenuTrigger>
           <DropdownMenuContent className="dash-project-menu" sideOffset={4}>
-            <DropdownMenuItem onClick={() => onManage({ view: "edit", project: group.name })}>Rename project</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onManage({ view: "edit", project: group.name })}>Edit project</DropdownMenuItem>
             <DropdownMenuItem onClick={() => onManage({ view: "remove", project: group.name })}>Remove project</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

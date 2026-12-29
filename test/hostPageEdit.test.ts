@@ -202,6 +202,26 @@ test('an account renames, merges, and removes its projects, and keeps the rename
   assert.deepEqual(await list(), [['Spring market', 0], 3])
   assert.equal((await call('projects', { project: 'Spring market', name: null })).status, 200)
   assert.deepEqual(await list(), [3])
+
+  // A look is kept beside the names. A rename keeps it or brings a new one, a merge keeps the other's, and a removal drops it.
+  const looks = async () => JSON.parse((await db.prepare(`SELECT meta FROM user_settings WHERE user_id = 'owner'`).bind().first<{ meta: string }>())?.meta ?? '{}').projectLooks
+  const post = (body: unknown) => app.fetch(new Request(`${BASE}/api/account/projects`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }))
+  const [tent, fish] = [{ color: 'green', icon: 'tent' }, { color: 'blue', icon: 'fish' }]
+  assert.equal((await post({ name: 'Camp', look: { color: 'green', icon: 'nothing' } })).status, 400)
+  assert.equal((await post({ name: 'Camp', look: tent })).status, 201)
+  assert.equal((await post({ name: 'Lake' })).status, 201)
+  assert.equal((await call('projects', { project: 'Lake', look: { color: '__proto__', icon: 'fish' } })).status, 400)
+  assert.equal((await call('projects', { project: 'Nowhere', look: fish })).status, 404)
+  assert.deepEqual(await (await call('projects', { project: 'LAKE', look: fish })).json(), { ok: true, name: 'Lake' })
+  assert.deepEqual(await looks(), { camp: tent, lake: fish })
+  assert.equal((await call('projects', { project: 'Camp', name: 'Base camp' })).status, 200)
+  assert.deepEqual(await looks(), { lake: fish, 'base camp': tent })
+  assert.equal((await call('projects', { project: 'Lake', name: 'Pond', look: tent })).status, 200)
+  assert.equal((await call('projects', { project: 'Pond', look: fish })).status, 200)
+  assert.equal((await call('projects', { project: 'Base camp', name: 'Pond', merge: true })).status, 200)
+  assert.deepEqual(await looks(), { pond: fish })
+  assert.equal((await call('projects', { project: 'Pond', name: null })).status, 200)
+  assert.deepEqual(await looks(), {})
 })
 
 test('another account and a signed-out page cannot publish an edit', async () => {
