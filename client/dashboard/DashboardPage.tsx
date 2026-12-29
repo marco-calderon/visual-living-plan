@@ -31,7 +31,7 @@ import {
   type PlanGroup,
 } from "../../src/dashboardFormat.ts";
 import { dashboardLoadingCss, ROW_SKELETON_WIDTHS } from "../../src/dashboardLoading.ts";
-import { foldSection, reducedMotion, type SectionFold } from "../../src/dashboardMotion.ts";
+import { foldSection, reducedMotion, type SectionFold, zoomToView } from "../../src/dashboardMotion.ts";
 import { dashboardRowsCss, GROUP_ROWS_SHOWN, keepDismissOffRows, rowClicks, ROWS_SHOWN, rowsStill } from "../../src/dashboardRows.ts";
 import type { ProgressPlan } from "../../src/planSteps.ts";
 import { dashboardOf, withoutPlan, withPlansMoved, withProjectCreated, withProjectRenamed, type PlanCopy } from "../../src/planSync.ts";
@@ -293,15 +293,26 @@ export function DashboardPage({ source, period, onPeriod, bar }: DashboardPagePr
     toggled.current = false;
   }, [view]);
 
+  /** The view last asked for. It can be ahead of `view`, which changes when the browser has a picture of the old one. */
+  const wanted = useRef<DashboardViewName | null>(null);
   function chooseView(next: DashboardViewName) {
-    if (next === view) return;
-    toggled.current = true;
-    // The canvas has no rows to select, and no search.
-    setSelection(null);
-    setSearching(false);
-    setOpenPlan(null);
-    setView(next);
+    if (next === (wanted.current ?? view)) return;
+    wanted.current = next;
     saveView(next);
+    const show = () =>
+      flushSync(() => {
+        toggled.current = wanted.current !== view;
+        // The canvas has no rows to select, and no search.
+        setSelection(null);
+        setSearching(false);
+        setOpenPlan(null);
+        setView(wanted.current ?? next);
+      });
+    // Without plans both views say the same.
+    if (plans.length === 0) return show();
+    zoomToView(next, show, // The canvas itself says when its code does not arrive.
+      next === "detailed" ? loadDiagrams().catch(() => undefined) : undefined,
+    );
   }
 
   function chooseFilter(next: DashboardFilter) {

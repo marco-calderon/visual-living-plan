@@ -85,3 +85,49 @@ export function foldSection(area: HTMLElement, key: string, opening: boolean, do
   void Promise.allSettled(moves.map((one) => one.finished)).then(end)
   return { key, turn: () => moves.forEach((one) => one.reverse()), end }
 }
+
+/** How long the old view waits for the canvas's code, so that the canvas and not its loading text comes in. */
+const CODE_WAIT_MS = 200
+
+let zooms = 0
+
+/**
+ * Changes the page between General and Detailed: the old view fades out and the new one grows into
+ * place, from the pictures the browser takes of both. The styles are in client/dashboard/dashboard.css,
+ * and `data-zoom` on the root, the view that comes in, turns them on. `show` draws the new view at once.
+ */
+export function zoomToView(view: string, show: () => void, code?: Promise<unknown>): void {
+  if (!document.startViewTransition || reducedMotion()) return show()
+  const root = document.documentElement
+  const zoom = ++zooms
+  root.dataset.zoom = view
+  // The view buttons are pictures of their own only where they are at the same place in both views, with nothing over them.
+  root.toggleAttribute('data-zoom-still', window.scrollY === 0 && !document.querySelector(':popover-open'))
+  const change = document.startViewTransition(async () => {
+    if (code) await Promise.race([code, new Promise((done) => setTimeout(done, CODE_WAIT_MS))])
+    show()
+  })
+  // The browser gives a press on the pictures to the root. It ends the zoom, and goes to what is under it.
+  const pass = (event: MouseEvent) => {
+    if (event.target !== root) return
+    const under = document.elementFromPoint(event.clientX, event.clientY)
+    if (!under || under === root) return
+    under.closest<HTMLElement>('input')?.focus()
+    // The same click, so that Command or Control on a link still opens a tab.
+    under.dispatchEvent(new MouseEvent('click', event))
+  }
+  const press = (event: Event) => {
+    change.skipTransition()
+    if (event.target === root) window.addEventListener('click', pass, { once: true })
+  }
+  window.addEventListener('pointerdown', press)
+  const end = () => {
+    window.removeEventListener('pointerdown', press)
+    if (zoom !== zooms) return
+    delete root.dataset.zoom
+    root.removeAttribute('data-zoom-still')
+  }
+  change.finished.then(end, end)
+  // A second click ends this one early, which is no error.
+  change.ready.catch(() => undefined)
+}

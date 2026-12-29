@@ -23,4 +23,47 @@ body {
   .dash-list[data-shift='swap'] :is(.dash-row, .dash-group) {
     animation: dashboard-fade 150ms var(--ease-out) both;
   }
+
+  /*
+   * General and Detailed change into each other (zoomToView in src/dashboardMotion.ts). Detailed is the
+   * wider view, so the page draws back into it, and comes closer again into General. The title bar and
+   * the view buttons are pictures of their own, which stay, and the ink of the chosen button slides.
+   */
+  @keyframes dashboard-zoom-out {
+    to { opacity: 0; transform: scale(var(--zoom-gone)); }
+  }
+
+  @keyframes dashboard-zoom-in {
+    from { opacity: 0; transform: scale(var(--zoom-from)); }
+  }
+
+  html[data-zoom='detailed'] { --zoom-from: 0.94; --zoom-gone: 1.03; }
+  html[data-zoom='general'] { --zoom-from: 1.04; --zoom-gone: 0.96; }
+
+  html[data-zoom] .titlebar { view-transition-name: dash-titlebar; }
+  html[data-zoom-still] .progress-views { view-transition-name: dash-views; }
+  html[data-zoom-still] .progress-views [aria-pressed='true'] { view-transition-name: dash-view-ink; }
+  html[data-zoom-still] .progress-views button:first-child svg { view-transition-name: dash-view-general; }
+  html[data-zoom-still] .progress-views button:last-child svg { view-transition-name: dash-view-detailed; }
+
+  html[data-zoom]::view-transition { background: var(--canvas); }
+  html[data-zoom]::view-transition-old(root) { animation: dashboard-zoom-out 120ms var(--ease-out) both; }
+  html[data-zoom]::view-transition-new(root) { animation: dashboard-zoom-in 240ms var(--ease-out) both; }
+
+  html[data-zoom]::view-transition-old(dash-titlebar),
+  html[data-zoom]::view-transition-old(dash-views) { display: none; }
+  html[data-zoom]::view-transition-new(dash-titlebar),
+  html[data-zoom]::view-transition-new(dash-views) { animation: none; }
+
+  html[data-zoom]::view-transition-group(*) {
+    animation-duration: 200ms;
+    animation-timing-function: var(--ease-out);
+  }
+  /* The icons are over the ink, which can come after them in the order of the pictures. */
+  html[data-zoom]::view-transition-group(dash-view-general),
+  html[data-zoom]::view-transition-group(dash-view-detailed) { z-index: 1; }
+  html[data-zoom]::view-transition-old(dash-view-ink),
+  html[data-zoom]::view-transition-new(dash-view-ink),
+  html[data-zoom]::view-transition-image-pair(dash-view-general),
+  html[data-zoom]::view-transition-image-pair(dash-view-detailed) { animation-duration: 200ms; }
 }

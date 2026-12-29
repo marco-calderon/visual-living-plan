@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import type { ProgressPayload } from '../src/planSteps'
 import { startHostedServer, type HostedServer } from './fixtures/hostedServer'
@@ -336,6 +336,95 @@ test('the view and status buttons are icons with their names in tooltips', async
     await page.locator('.dash-bar').getByRole('button', { name: new RegExp(`^${name}`) }).hover()
     await expect(page.locator('.plan-tooltip', { hasText: name })).toBeVisible()
   }
+})
+
+test('the views zoom into each other, a quick second click wins, and reduced motion changes at once', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await open(page, SIZES[1]!)
+  /** Clicks the buttons in one go, and says what moves once the last change starts. */
+  const press = (...names: string[]) =>
+    page.evaluate(async (labels) => {
+      const start = document.startViewTransition.bind(document)
+      let last: ViewTransition | undefined
+      document.startViewTransition = (update) => (last = start(update))
+      for (const label of labels) document.querySelector<HTMLElement>(`.progress-views [aria-label="${label}"]`)!.click()
+      document.startViewTransition = start
+      await last?.ready
+      const moves = document.getAnimations().flatMap((move) => (move instanceof CSSAnimation ? [move.animationName] : []))
+      await last?.finished
+      return { moves: moves.filter((name) => name.startsWith('dashboard-zoom')).sort(), zoom: document.documentElement.dataset.zoom ?? null }
+    }, names)
+  const zoomed = { moves: ['dashboard-zoom-in', 'dashboard-zoom-out'], zoom: null }
+
+  expect(await press('Detailed')).toEqual(zoomed)
+  await expect(canvas(page)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Detailed' })).toBeFocused()
+  expect(await press('General')).toEqual(zoomed)
+  await expect(page.locator('.dash-row').first()).toBeVisible()
+  await expect(page.getByRole('button', { name: 'General' })).toBeFocused()
+
+  expect((await press('Detailed', 'General')).zoom).toBeNull()
+  await expect(page.getByRole('button', { name: 'General' })).toHaveAttribute('aria-pressed', 'true')
+  expect((await press('Detailed', 'General', 'Detailed')).zoom).toBeNull()
+  await expect(canvas(page)).toBeVisible()
+
+  // A real click while the pictures move is not lost.
+  const boxes = await Promise.all(['General', 'Detailed'].map((name) => page.getByRole('button', { name }).boundingBox()))
+  const [general, detailed] = boxes.map((box) => ({ x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 }))
+  await page.mouse.click(general!.x, general!.y)
+  await page.waitForFunction(() => document.getAnimations().some((move) => move instanceof CSSAnimation && move.animationName === 'dashboard-zoom-in'))
+  await page.mouse.click(detailed!.x, detailed!.y)
+  await expect(page.getByRole('button', { name: 'Detailed' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(canvas(page)).toBeVisible()
+  await expect(page.locator('html[data-zoom]')).toHaveCount(0)
+
+  // So is one on the search field, on a row, or on a link with Control held.
+  const pressDuringZoom = async (target: Locator, position?: { x: number; y: number }) => {
+    const at = (await target.boundingBox())!
+    await page.mouse.click(detailed!.x, detailed!.y)
+    await expect(canvas(page)).toBeVisible()
+    await expect(page.locator('html[data-zoom]')).toHaveCount(0)
+    await page.mouse.click(general!.x, general!.y)
+    await page.waitForFunction(() => document.getAnimations().some((move) => move instanceof CSSAnimation && move.animationName === 'dashboard-zoom-in'))
+    await page.mouse.click(at.x + (position?.x ?? at.width / 2), at.y + (position?.y ?? at.height / 2))
+  }
+  await page.mouse.click(general!.x, general!.y)
+  await expect(page.locator('.dash-row').first()).toBeVisible()
+  const search = page.getByRole('searchbox')
+  await pressDuringZoom(search)
+  await expect(search).toBeFocused()
+  const row = page.locator('[data-plan="pantry"]')
+  await pressDuringZoom(row, { x: 60, y: (await row.boundingBox())!.height - 4 })
+  await expect(row.locator('[aria-expanded="true"]')).toHaveCount(1)
+  const opened = page.context().waitForEvent('page')
+  await page.keyboard.down('Control')
+  await pressDuringZoom(page.getByRole('link', { name: 'Move the pantry list to tags' }), { x: 20, y: 8 })
+  await page.keyboard.up('Control')
+  await (await opened).close()
+  await expect(page).toHaveURL(`${server.url}/dashboard`)
+  await page.mouse.click(detailed!.x, detailed!.y)
+  await expect(canvas(page)).toBeVisible()
+  await expect(page.locator('html[data-zoom]')).toHaveCount(0)
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  expect(await press('General')).toEqual({ moves: [], zoom: null })
+  await expect(page.locator('.dash-row').first()).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('canvas code that does not arrive is a message on the page, and no error of its own', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.route(/\/assets\/diagrams/, (route) => route.abort())
+  for (const reducedMotion of ['reduce', 'no-preference'] as const) {
+    await page.emulateMedia({ reducedMotion })
+    await open(page, SIZES[1]!)
+    await page.getByRole('button', { name: 'Detailed' }).click()
+    await expect(page.getByText('Could not load the diagram.')).toBeVisible()
+    await page.getByRole('button', { name: 'General' }).click()
+  }
+  expect(errors).toEqual([])
 })
 
 test('a scroll bar that takes room does not move the view buttons', async ({ playwright }) => {
