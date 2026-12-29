@@ -128,11 +128,9 @@ async function open(size: { width: number; height: number }, rows: Row[] = plans
     }
     if (url.pathname === '/api/progress') {
       polls += 1
-      const now = Date.now()
-      const summary = { period: 'day', label: 'Today', from: now - HOUR, to: now, plans: 3, started: 1, running: 4, active: 1, questions: 3, durationMs: HOUR }
       const plans = rows.filter((entry) => !deleted.includes(entry.id))
       return route.fulfill({
-        json: { plans, measuring: 0, created: server.created, projects: server.list().projects, summaries: { day: summary, week: { ...summary, label: 'This week', plans: 9 }, month: summary } },
+        json: { plans, measuring: 0, created: server.created, projects: server.list().projects },
       })
     }
     if (url.pathname === '/api/dashboard/search') {
@@ -347,25 +345,25 @@ for (const size of WIDTHS) {
         assert.equal(await opener.evaluate((node) => node === document.activeElement), true)
       }
 
+      await page.locator('[data-filter="all"]').click()
       const listed = await titles(page)
-      const choosePeriod = async (name: string) => {
+      const used = (count: number) => new RegExp(`Plans used\\s+${count}\\b[^]*Agents connected\\s+1 of 4`)
+      const facts = page.locator('#dash-activity .dash-facts')
+      // The menu, the list, and the numbers count the same plans.
+      for (const name of ['Today', 'This week', 'All']) {
+        await page.getByRole('button', { name: /^Period: / }).click()
+        const item = page.getByRole('menuitemradio', { name: new RegExp(`^${name}`) })
+        const count = Number(await item.locator('.dash-period-count').innerText())
+        await item.click()
+        await page.getByRole('button', { name: `Period: ${name}` }).waitFor()
+        assert.equal((await titles(page)).length, count, name)
+        await page.getByRole('button', { name: 'Activity numbers' }).click()
+        assert.match(await facts.innerText(), used(count), name)
+        const numbers = await page.locator('#dash-activity').boundingBox()
+        assert.ok(numbers && numbers.x >= 0 && numbers.x + numbers.width <= size.width)
         // On a phone the numbers cover the filter.
         await page.keyboard.press('Escape')
-        await page.getByRole('button', { name: /^Period: / }).click()
-        await page.getByRole('menuitemradio', { name: new RegExp(`^${name}`) }).click()
-        await page.getByRole('button', { name: `Period: ${name}` }).waitFor()
-        await page.getByRole('button', { name: 'Activity numbers' }).click()
       }
-      // The numbers of all plans come from the list, and those of a period from the service.
-      await page.getByRole('button', { name: 'Activity numbers' }).click()
-      assert.match(await page.locator('#dash-activity .dash-facts').innerText(), /Plans used\s+5/)
-      await choosePeriod('Today')
-      const numbers = await page.locator('#dash-activity').boundingBox()
-      assert.ok(numbers && numbers.x >= 0 && numbers.x + numbers.width <= size.width)
-      assert.match(await page.locator('#dash-activity .dash-facts').innerText(), /Plans used\s+3[^]*Agents connected\s+1 of 4/)
-      await choosePeriod('This week')
-      assert.match(await page.locator('#dash-activity .dash-facts').innerText(), /Plans used\s+9/)
-      await choosePeriod('All')
       assert.deepEqual(await titles(page), listed)
     } finally {
       await page.close()

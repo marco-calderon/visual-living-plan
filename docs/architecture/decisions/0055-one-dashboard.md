@@ -17,7 +17,7 @@ The dashboard also existed twice. The hosted app had a React page, and the local
 - **The actions are in the open row, below its diagram.** One row is open at a time, as before. The row's phase bar and counts are gone, because the line of steps says the same.
 - **The list does not depend on the period.** It has the open plans and the plans that finished in the last 30 days. *Today*, *Week*, and *Month* change only the activity numbers.
 - **The status choices are gone.** Active, Idle, Executed, and Interrupted repeated the tabs. *Group by project* stays.
-- **The local service sends everything in one answer.** `GET /api/progress` has the plans with their steps, the projects, and the numbers of all three periods. The page reads it every 4 seconds while it is in sight. `GET /api/dashboard` stays for the terminal dashboard.
+- **The local service sends everything in one answer.** `GET /api/progress` has the plans with their steps, the projects, and the numbers of all three periods (not the numbers since ADR 0056). The page reads it every 4 seconds while it is in sight. `GET /api/dashboard` stays for the terminal dashboard.
 
 ## Consequences
 

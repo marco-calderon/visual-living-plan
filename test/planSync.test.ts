@@ -217,6 +217,14 @@ test('the list has open plans and those finished in 30 days, and each period has
   assert.equal(dashboardOf(copy, 'day', now + 5000).plans.find((row) => row.id === 'today')?.durationMs, 65_000)
 })
 
+test('on the 31st the list goes back to the start of the month, so the month and its numbers agree', () => {
+  const last = new Date(2026, 6, 31, 12).getTime()
+  const done = (id: string, date: Date) => plan(id, 0, { status: 'executed', startedAt: date.getTime() - 1000, endedAt: date.getTime() })
+  const view = dashboardOf(copyOf([done('first', new Date(2026, 6, 1, 9)), done('before', new Date(2026, 5, 30, 9))]), 'month', last)
+  assert.deepEqual(plansByRange(view.plans, last).month.map((row) => row.id), ['first'])
+  assert.equal(view.summary.plans, 1)
+})
+
 test('a copy is read in full while plans are measured, and once a day', () => {
   assert.equal(changesPath(null, now), '/api/account/changes')
   assert.equal(changesPath(copyOf([]), now), '/api/account/changes?account=owner&after=4')

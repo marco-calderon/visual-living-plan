@@ -164,7 +164,6 @@ test('the local service answers the same page, also for a plan that is closed', 
     assert.equal(new URL(old.headers.get('location')!, registry.url).pathname, '/dashboard')
     const empty = await read()
     assert.deepEqual([empty.plans, empty.measuring, empty.projects, empty.created], [[], 0, [], []])
-    assert.deepEqual([empty.summaries?.day.plans, empty.summaries?.week.label], [0, 'This week'])
 
     const hosted = await registerHostedPlan(registry.url, registry.token, { planPath, mode: 'watch' })
     await fetch(new URL('api/interactions/fail-mode', hosted.url), {
@@ -174,7 +173,6 @@ test('the local service answers the same page, also for a plan that is closed', 
     })
     const open = await read()
     assert.equal(open.plans.length, 1)
-    assert.deepEqual([open.summaries?.day.running, open.summaries?.month.started], [1, 1])
     assert.deepEqual(open.plans[0]?.steps?.nodes.filter((step) => step.asks).map((step) => step.id), QUESTIONS.slice(1))
 
     await closeHostedPlan(registry.url, registry.token, hosted.id)

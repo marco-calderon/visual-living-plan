@@ -525,4 +525,5 @@ test('the time filter is the same in both views, the tabs, and the numbers, and 
   await expect(page.getByRole('button', { name: 'Detailed' })).toHaveAttribute('aria-pressed', 'true')
   await page.getByRole('button', { name: 'Show all plans' }).last().click()
   await expect(page.locator('.progress-board-plan')).toHaveCount(4)
+  await expect(page.getByRole('button', { name: 'Period: All' })).toBeFocused()
 })

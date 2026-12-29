@@ -62,4 +62,4 @@ Decisions are numbered in the order they were made. Superseded decisions stay he
 | [0055](0055-one-dashboard.md) | 2026-12-28 | Accepted | The General and Detailed views of ADR 0052 replace the dashboard, on both servers, as one React page at `/dashboard`. `/progress` redirects. Plan actions are in the open row, the list has 30 days of finished plans, and the period changes only the activity numbers. It replaces the local dashboard without React |
 | [0056](0056-time-filter.md) | 2026-12-29 | Accepted | One time filter, All, Today, This week, or This month, for General, Detailed, and the activity numbers. It is exact, works in the browser from the plans the page has, and is kept on the device |
 
-Add the next decision as `0056-short-name.md` and link it in this table. Record the date, the status, what was decided, and what it replaced.
+Add the next decision as `0057-short-name.md` and link it in this table. Record the date, the status, what was decided, and what it replaced.

@@ -662,7 +662,11 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
       <p>{emptyPlansText(detailed ? "all" : filter, allPlans.length > 0 ? range : "all")}</p>
       {allPlans.length === 0 ? <p>{EMPTY_PLANS_HINT}</p> : null}
       {allPlans.length > 0 && plans.length === 0 ? (
-        <Button type="button" variant="secondary" onClick={() => chooseRange("all")}>
+        <Button type="button" variant="secondary" onClick={() => {
+            chooseRange("all");
+            // This button goes away.
+            document.querySelector<HTMLElement>(".dash-period")?.focus({ preventScroll: true });
+          }}>
           Show all plans
         </Button>
       ) : null}

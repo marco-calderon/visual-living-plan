@@ -1,4 +1,4 @@
-import { buildDashboard, FINISHED_PLANS_MS, periodRange, usedSince, type DashboardPeriod, type DashboardRange, type DashboardSummary } from './dashboard'
+import { buildDashboard, listedFrom, periodRange, usedSince, type DashboardPeriod, type DashboardRange, type DashboardSummary } from './dashboard'
 import { listProjects, type ProjectSummary } from './planProject'
 import type { ProgressPlan } from './planSteps'
 
@@ -26,7 +26,6 @@ export type PlanCopy = Pick<PlanChanges, 'account' | 'seq' | 'plans' | 'created'
   fullAt: number
   /** The local service counts these itself. It knows every run of a plan, and `plans` has the last one. */
   projects?: ProjectSummary[]
-  summaries?: Record<DashboardPeriod, DashboardSummary>
 }
 
 export type DashboardView = { plans: ProgressPlan[]; summary: DashboardSummary; projects: ProjectSummary[] }
@@ -68,11 +67,13 @@ function plansNow(copy: PlanCopy, now: number): ProgressPlan[] {
 
 /**
  * The dashboard: open plans and those that finished lately, whatever the period, and the activity
- * numbers of one period in this device's time zone. The numbers of `all` are those of the listed plans.
+ * numbers of one period in this device's time zone. The numbers count the listed plans, each once, as the time filter does.
  */
 export function dashboardOf(copy: PlanCopy, range: DashboardRange, now = Date.now()): DashboardView {
-  const all = plansNow(copy, now)
-  const plans = all.filter((plan) => plan.endedAt == null || plan.endedAt >= now - FINISHED_PLANS_MS).sort((left, right) => right.startedAt - left.startedAt)
+  const from = listedFrom(now)
+  const plans = plansNow(copy, now)
+    .filter((plan) => plan.endedAt == null || plan.endedAt >= from)
+    .sort((left, right) => right.startedAt - left.startedAt)
   const listed = () =>
     listProjects(
       copy.plans.map((plan) => ({ id: plan.id, project: plan.project ?? null, usedAt: Math.max(plan.startedAt, plan.lastActiveAt ?? 0) })),
@@ -80,7 +81,7 @@ export function dashboardOf(copy: PlanCopy, range: DashboardRange, now = Date.no
     ).projects
   return {
     plans,
-    summary: range === 'all' ? buildDashboard(plans, range, now).summary : (copy.summaries?.[range] ?? buildDashboard(all, range, now).summary),
+    summary: buildDashboard(plans, range, now).summary,
     projects: copy.projects ?? listed(),
   }
 }

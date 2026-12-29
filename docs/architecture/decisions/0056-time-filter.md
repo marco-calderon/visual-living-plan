@@ -20,5 +20,6 @@
 
 - The page knows only the last use of a plan. A plan used last week and again today is in Today, so a list of an earlier week would not be complete. There is no way back to earlier periods.
 - Search still finds plans of every period.
-- With All, the numbers are those of the listed plans: the open ones, and those finished in the last 30 days.
+- The numbers count the plans of the page, each once, so they agree with the list. `GET /api/progress` no longer sends numbers of its own, which counted every run of a local plan. *Work time* and *Phases done* of a local plan are those of its last run.
+- The list goes back 30 days, or to the start of the month on the 31st.
 - `GET /api/dashboard` and the terminal dashboard keep their period.

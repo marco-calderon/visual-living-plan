@@ -883,7 +883,7 @@ html:has(main.dashboard .progress-views) {
   .dash-period svg:first-child { display: none; }
 }
 
-@media (max-width: 344px) {
+@media (max-width: 354px) {
   .dash-period svg:first-child { display: block; }
   .dash-period > span { display: none; }
 }

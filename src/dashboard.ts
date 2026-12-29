@@ -155,6 +155,11 @@ export function periodRange(period: DashboardRange, now: number, timeZone?: stri
   return { from: start.getTime(), to: now, label: PERIOD_LABEL[period] }
 }
 
+/** The list has the plans that finished after this. On the 31st, the month began before those 30 days. */
+export function listedFrom(now: number): number {
+  return Math.min(now - FINISHED_PLANS_MS, periodRange('month', now).from)
+}
+
 /**
  * When a plan was last used: started, published, answered, or held by an agent. An open plan with an
  * agent on it is in use at `now`. A finished run was last used when it ended.

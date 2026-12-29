@@ -34,7 +34,7 @@ You can filter the dashboard by day, week, and month, in General and in Detailed
 
 ### Improvements
 
-- The activity numbers have no period buttons of their own anymore. They follow the new filter, and with All they count every plan on the page.
+- The activity numbers have no period buttons of their own anymore. They follow the new filter and count the plans on the page. On the local service, a plan that ran several times now counts once.
 
 ### Notes
 
