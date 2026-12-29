@@ -28,11 +28,11 @@ export function warmingAllowed(): boolean {
   return true
 }
 
-/** This device's copy, or null when it has none. */
-export function savedPlans(engine: OfflineHandle | null): PlansRead | null {
+/** This device's copy, or null when it has none. With `account`, also null when it is the copy of someone else. */
+export function savedPlans(engine: OfflineHandle | null, account?: string): PlansRead | null {
   const saved = engine?.dashboard(PLANS_KEY)
   const copy = readPlanCopy(saved?.payload)
-  return saved && copy ? { copy, savedAt: saved.savedAt, offline: !navigator.onLine } : null
+  return saved && copy && (account === undefined || copy.account === account) ? { copy, savedAt: saved.savedAt, offline: !navigator.onLine } : null
 }
 
 /** A browser without a device store keeps the copy until the page closes. */
@@ -44,15 +44,15 @@ let reading: Promise<unknown> = Promise.resolve()
  * a network the answer is the copy. Reads run one after another, so one asked for after a change
  * always sees that change. Throws when the server refuses, or when there is no copy to fall back on.
  */
-export function syncPlans(engine: OfflineHandle | null): Promise<PlansRead> {
-  const read = reading.then(() => readChanges(engine))
+export function syncPlans(engine: OfflineHandle | null, account?: string): Promise<PlansRead> {
+  const read = reading.then(() => readChanges(engine, account))
   reading = read.catch(() => undefined)
   return read
 }
 
-async function readChanges(engine: OfflineHandle | null): Promise<PlansRead> {
+async function readChanges(engine: OfflineHandle | null, account?: string): Promise<PlansRead> {
   const store = engine?.available ? engine : null
-  const saved = store ? savedPlans(store) : unsaved
+  const saved = store ? savedPlans(store, account) : unsaved?.copy.account === (account ?? unsaved?.copy.account) ? unsaved : null
   try {
     const response = await fetch(changesPath(saved?.copy ?? null, Date.now()), { cache: 'no-store', credentials: 'include' })
     if (!response.ok) throw new Error('Could not read your plans.')

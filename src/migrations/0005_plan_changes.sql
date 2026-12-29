@@ -12,6 +12,9 @@ ALTER TABLE plans ADD COLUMN changed_seq INTEGER NOT NULL DEFAULT 0;
 
 CREATE INDEX plans_user_changed ON plans (user_id, changed_seq);
 
+-- Finds the few plans with an agent on them without reading the others.
+CREATE INDEX plans_agent_connected ON plans (user_id) WHERE json_extract(meta, '$.agentConnected') = 1;
+
 CREATE TRIGGER plans_added AFTER INSERT ON plans WHEN NEW.user_id IS NOT NULL
 BEGIN
   INSERT INTO plan_changes (user_id, seq) VALUES (NEW.user_id, 1) ON CONFLICT (user_id) DO UPDATE SET seq = seq + 1;

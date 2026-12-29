@@ -87,6 +87,7 @@ export const Route = createFileRoute("/dashboard")({
 
 function DashboardPage() {
   const account = Route.useLoaderData();
+  const userId = account.user.id;
   const search = Route.useSearch();
   const navigate = useNavigate();
   const period = search.period ?? "day";
@@ -134,7 +135,7 @@ function DashboardPage() {
   // read keeps the last rows.
   const dashboard = useQuery({
     queryKey: PLANS,
-    queryFn: async () => syncPlans(await startOfflineEngine()),
+    queryFn: async () => syncPlans(await startOfflineEngine(), userId),
     // watchAccount reads when someone comes back or the network does.
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
@@ -148,7 +149,7 @@ function DashboardPage() {
     let cancelled = false;
     /** Show this device's saved copy right away, before the network answers. */
     void startOfflineEngine().then((engine) => {
-      const saved = savedPlans(engine);
+      const saved = savedPlans(engine, userId);
       if (cancelled || !saved || queryClient.getQueryData(PLANS)) return;
       // updatedAt 0 keeps it stale, so the network read in flight still replaces it.
       queryClient.setQueryData<PlansRead>(PLANS, saved, { updatedAt: 0 });
@@ -156,7 +157,7 @@ function DashboardPage() {
     return () => {
       cancelled = true;
     };
-  }, [queryClient]);
+  }, [queryClient, userId]);
 
   useEffect(
     () =>
@@ -204,8 +205,8 @@ function DashboardPage() {
 
   // New rows wait until then (see rowsStill).
   const copy = dashboard.data?.copy;
-  // Each minute moves the open plans' time on, and the periods when a new day starts.
-  const latest = useMemo(() => (copy ? dashboardOf(copy, period) : null), [copy, period, minute]);
+  // Every read and every minute count the period again: a new day may have begun.
+  const latest = useMemo(() => (copy ? dashboardOf(copy, period) : null), [copy, period, dashboard.dataUpdatedAt, minute]);
   const still = useRef(latest);
   if (!moving) still.current = latest;
   const payload = moving ? still.current : latest;

@@ -657,6 +657,9 @@ export async function openBrowserStore(signal: AbortSignal, returning = false): 
 
   await Promise.all([plans.preload(), comments.preload(), catalog.preload(), settings.preload(), account.preload(), dashboards.preload(), versions.preload()].map((job) => job.catch(() => undefined)))
   signal.throwIfAborted()
+  // Before 2.56 each period and the Progress page had a copy of their own.
+  const older = ['day', 'week', 'month', 'progress'].filter((id) => dashboards.has(id))
+  if (older.length > 0) writers.dashboards?.({ put: [], drop: older })
   handle.hydrated = true
   seedFromDocument()
   void refreshPlan()

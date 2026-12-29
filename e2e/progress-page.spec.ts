@@ -25,7 +25,7 @@ test.use({ serviceWorkers: 'block' })
 const CHANGES = /\/api\/account\/changes/
 
 /** Every plan of the account, as the host answers a device without a copy. */
-const changes = (payload: ProgressPayload) => ({ account: 'olive', seq: 1, full: true, removed: [], created: [], ...payload })
+const changes = (payload: ProgressPayload) => ({ account: 'olive', seq: 1, full: true, agents: [], removed: [], created: [], ...payload })
 
 const headers = () => ({ origin: server.url })
 
@@ -254,16 +254,15 @@ test('a real hosted plan shows its steps, an answer changes them, and a step ope
   const markdown = await readFile('examples/rate-limit.plan.md', 'utf8')
   const created = await page.context().request.post(`${server.url}/api/plans`, { headers: headers(), data: { title: 'Rate limiting rollout', markdown } })
   expect(created.ok(), await created.text()).toBe(true)
-  const { id } = ((await created.json()) as { plan: { id: string } }).plan
+  const { id, token } = ((await created.json()) as { plan: { id: string; token: string } }).plan
 
-  const reads: Array<{ url: string; plans: number }> = []
+  type Row = { id: string; mode: string; outcome: string | null }
+  const reads: Array<{ url: string; plans: number; row?: Row }> = []
   page.on('response', async (response) => {
     if (!CHANGES.test(response.url())) return
     // A page that is left takes the answer with it.
-    const body = (await response.json().catch(() => null)) as { plans: unknown[] } | null
-    if (!body) return
-    const { plans } = body
-    reads.push({ url: response.url(), plans: plans.length })
+    const body = (await response.json().catch(() => null)) as { plans: Row[] } | null
+    if (body) reads.push({ url: response.url(), plans: body.plans.length, row: body.plans[0] })
   })
   await page.goto(`${server.url}/progress`)
   const row = page.locator('.progress-plan')
@@ -293,11 +292,28 @@ test('a real hosted plan shows its steps, an answer changes them, and a step ope
   await page.goto(`${server.url}/dashboard`)
   await expect(page.getByRole('link', { name: 'Rate limiting rollout' })).toBeVisible()
   await expect.poll(() => reads.length).toBeGreaterThan(refreshed)
-  const opened = reads.length
+  // The page reads once when it opens and once when its live connection does.
+  let opened = -1
+  await expect(async () => {
+    const before = opened
+    opened = reads.length
+    expect(opened).toBe(before)
+  }).toPass({ intervals: [1200] })
   await page.getByRole('button', { name: 'Activity numbers' }).click()
   await page.getByRole('button', { name: 'This month' }).click()
   await expect(page.locator('#dash-activity .status')).toContainText('This month')
   expect(reads.length).toBe(opened)
+
+  // The agent asks for a review, and the person approves. Both reach the open list.
+  const post = async (path: string, data: unknown, extra: Record<string, string> = {}) => {
+    const response = await page.context().request.post(`${server.url}/plans/${id}${path}`, { headers: { ...headers(), ...extra }, data })
+    expect(response.ok(), await response.text()).toBe(true)
+  }
+  const lastChange = () => reads.findLast((read) => read.row)?.row
+  await post('/api/mode', { mode: 'review' }, { authorization: `Bearer ${token}` })
+  await expect.poll(lastChange).toMatchObject({ id, mode: 'review', outcome: null })
+  await post('/api/review', { decision: 'approve' })
+  await expect.poll(lastChange).toMatchObject({ id, mode: 'watch', outcome: 'approve' })
 
   // A plan saved before steps were is measured when the page is read.
   await server.sql(`UPDATE plans SET meta = json_remove(meta, '$.steps') WHERE id = '${id}'`)
