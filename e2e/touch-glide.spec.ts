@@ -2,6 +2,7 @@ import { devices, expect, test, type Page } from '@playwright/test'
 import { startHostedServer, type HostedServer } from './fixtures/hostedServer'
 import { useOwnPlanServer } from './fixtures/ownServer.ts'
 import { progressPayload } from './fixtures/progressPlans'
+import { showAllPlans } from '../test/showAllPlans.ts'
 
 /** After a swipe the canvases move on and slow down, as a native scroll does on a phone. */
 
@@ -62,6 +63,7 @@ test.describe('the Detailed view', () => {
     const payload = progressPayload()
     for (const plan of payload.plans) plan.url = `${server.url}/plans/${plan.id}/`
     await page.route(/\/api\/account\/changes/, (route) => route.fulfill({ json: { account: 'olive', seq: 1, full: true, agents: [], removed: [], created: [], ...payload } }))
+    await showAllPlans(page)
     await page.goto(`${server.url}/dashboard`)
     await expect(page.getByRole('link', { name: 'Trail map offline mode' })).toBeVisible()
     await page.getByRole('button', { name: 'Detailed' }).click()

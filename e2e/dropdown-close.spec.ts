@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { startHostedServer, type HostedServer } from './fixtures/hostedServer'
 import { useOwnPlanServer } from './fixtures/ownServer'
 import { progressPayload } from './fixtures/progressPlans'
+import { showAllPlans } from '../test/showAllPlans.ts'
 
 /**
  * A menu or a popover fades out for 200 ms after it closes. It must stay where it was open until
@@ -76,6 +77,7 @@ test.describe('the dashboard', () => {
       await page.route(/\/api\/account\/changes/, (route) =>
         route.fulfill({ json: { account: 'olive', seq: 1, full: true, agents: [], removed: [], created: [], ...payload } }),
       )
+      await showAllPlans(page)
       await page.goto(`${server.url}/dashboard`)
       await expect(page.getByRole('link', { name: 'Trail map offline mode' })).toBeVisible()
 

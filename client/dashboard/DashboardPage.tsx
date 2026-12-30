@@ -110,7 +110,7 @@ const MEASURING_MS = 1500;
 export function DashboardPage({ source, bar }: DashboardPageProps) {
   const [view, setView] = useState<DashboardViewName>("general");
   /** The filter of both views and of the activity numbers: a period, and the keys of projects. */
-  const [range, setRange] = useState<DashboardRange>("all");
+  const [range, setRange] = useState<DashboardRange>("day");
   const [savedProjects, setSavedProjects] = useState<string[]>([]);
   const lastProjects = useRef<string[]>([]);
   function keepProjects(projects: string[], save = true) {
@@ -419,6 +419,8 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
     void queryClient.invalidateQueries({ queryKey: PLANS });
   }
 
+  /** Projects made since the page opened. They show without plans in every period, so the person sees them. */
+  const [justMade, setJustMade] = useState<string[]>([]);
   async function projectChanged(project: string, name: string | null, look?: ProjectLook) {
     if (name === project) return show((copy) => (look ? withProjectLook(copy, project, look) : copy));
     const from = project.toLowerCase();
@@ -431,6 +433,7 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
       const nothing = name === null && inProjects(allPlans, [from]).length === 0;
       keepProjects(nothing ? savedProjects.filter((key) => key !== from) : withProjectKey(savedProjects, project, name));
     }
+    setJustMade((names) => withProjectKey(names, project, name).filter(Boolean));
     await show((copy) => withProjectRenamed(copy, project, name, look));
   }
 
@@ -438,6 +441,7 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
     chooseGrouping({ on: true, closed: grouping.closed.filter((key) => key !== name.toLowerCase()) });
     // The new project shows also when only some are chosen.
     if (chosen.length > 0) keepProjects([...chosen, name.toLowerCase()]);
+    setJustMade((names) => [...names, name.toLowerCase()]);
     await show((copy) => withProjectCreated(copy, name, look));
   }
 
@@ -559,8 +563,14 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
   /** Projects the person made have a section also without a plan. */
   const made = (payload?.projects ?? []).filter((project) => project.created);
   const grouped = grouping.on && (made.length > 0 || allPlans.some((plan) => plan.project));
-  // An empty project has nothing to wait on, work on, or finish, and was not used in a period, so only All shows it.
-  const groups = grouped ? groupPlans(rows, reader, filter === "all" && range === "all" ? made.map((project) => project.name).filter((name) => chosen.length === 0 || chosen.includes(name.toLowerCase())) : []) : [];
+  // An empty project has nothing to wait on, work on, or finish, and was not used in a period, so only All shows it. Any
+  // period does when the person just made it, or when there is no plan at all.
+  const emptyShown = made
+    // A project just made that got older plans since is out of the period, as they are.
+    .filter((project) => range === "all" || allPlans.length === 0 || (project.plans === 0 && justMade.includes(project.name.toLowerCase())))
+    .map((project) => project.name)
+    .filter((name) => filter === "all" && (chosen.length === 0 || chosen.includes(name.toLowerCase())));
+  const groups = grouped ? groupPlans(rows, reader, emptyShown) : [];
   const limit = showAll ? rows.length : Math.max(ROWS_SHOWN, listPlans(rows, "waiting", reader).length);
   const shown = rows.slice(0, limit);
   const hidden = rows.length - shown.length;

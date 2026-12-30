@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import type { ProgressPayload } from '../src/planSteps'
 import { startHostedServer, type HostedServer } from './fixtures/hostedServer'
 import { progressPayload, progressPlan } from './fixtures/progressPlans'
+import { showAllPlans } from '../test/showAllPlans.ts'
 
 const SIZES = [
   { name: 'phone', width: 390, height: 844 },
@@ -36,7 +37,8 @@ const changes = (payload: ProgressPayload) => ({ account: 'olive', seq: 1, full:
 
 const headers = () => ({ origin: server.url })
 
-async function signUp(page: Page): Promise<void> {
+async function signUp(page: Page, all = true): Promise<void> {
+  if (all) await showAllPlans(page)
   const response = await page.context().request.post(`${server.url}/api/auth/sign-up/email`, {
     headers: headers(),
     data: { name: 'Olive Owner', email: `olive-${Date.now()}@example.com`, password: 'invented-password-1' },
@@ -613,7 +615,7 @@ test('a chosen project that is gone does not come back and hide plans', async ({
   await page.route(CHANGES, (route) => route.fulfill({ json: changes({ measuring: 0, plans }) }))
   const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('living-plan-progress') || '{}').projects)
   await page.goto(`${server.url}/dashboard`)
-  await page.evaluate(() => localStorage.setItem('living-plan-progress', JSON.stringify({ projects: ['trail guide'] })))
+  await page.evaluate(() => localStorage.setItem('living-plan-progress', JSON.stringify({ period: 'all', projects: ['trail guide'] })))
   await page.reload()
   await expect(page.locator('.dash-row')).toHaveCount(2)
   await expect.poll(saved).toEqual([])
@@ -627,9 +629,40 @@ test('a chosen project that is gone does not come back and hide plans', async ({
   await page.getByRole('menuitemcheckbox', { name: /^Trail guide/ }).click()
   await page.keyboard.press('Escape')
   await expect.poll(saved).toEqual(['trail guide'])
-  await page.evaluate(() => localStorage.setItem('living-plan-progress', JSON.stringify({ projects: ['recipe box'] })))
+  await page.evaluate(() => localStorage.setItem('living-plan-progress', JSON.stringify({ period: 'all', projects: ['recipe box'] })))
   plans.pop()
   await page.getByRole('button', { name: 'Refresh' }).click()
   await expect(page.locator('.dash-row')).toHaveCount(2)
   expect(await saved()).toEqual(['recipe box'])
+})
+
+test('the filter starts at Today, and a chosen period stays, All too', async ({ page }) => {
+  await page.clock.setFixedTime(new Date(2026, 5, 17, 12))
+  await signUp(page, false)
+  const steps: Parameters<typeof progressPlan>[4] = [['Draft', 'Phase', 'pending']]
+  const used = (id: string, title: string, date: Date) => {
+    const at = date.getTime()
+    return progressPlan(id, title, 'Garden', 0, steps, { startedAt: at, heartbeatAt: at, agentSeenAt: at, lastActiveAt: at })
+  }
+  const plans = [used('today', 'Trail map', new Date(2026, 5, 17, 9)), used('month', 'Pantry list', new Date(2026, 5, 3)), used('old', 'Compost bay', new Date(2026, 4, 25))]
+  await page.route(CHANGES, (route) => route.fulfill({ json: changes({ measuring: 0, plans }) }))
+  const starts = async (saved: object | null, name: string, count: number) => {
+    await page.evaluate((value) => (value ? localStorage.setItem('living-plan-progress', JSON.stringify(value)) : localStorage.removeItem('living-plan-progress')), saved)
+    await page.reload()
+    await expect(page.getByRole('button', { name: `Filter: ${name}`, exact: true })).toBeVisible()
+    await expect(page.locator('.dash-row')).toHaveCount(count)
+  }
+  await page.goto(`${server.url}/dashboard`)
+  await starts(null, 'Today', 1)
+  // Another choice does not choose a period.
+  await openCanvas(page)
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('living-plan-progress')!))).toEqual({ view: 'detailed' })
+  // Older versions saved All with every choice.
+  await starts({ view: 'general', range: 'all', projects: [] }, 'Today', 1)
+  await starts({ view: 'general', range: 'month' }, 'This month', 2)
+  await choosePeriod(page, 'All')
+  await expect(page.locator('.dash-row')).toHaveCount(3)
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Filter: All', exact: true })).toBeVisible()
+  await expect(page.locator('.dash-row')).toHaveCount(3)
 })

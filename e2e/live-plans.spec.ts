@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { request } from 'node:http'
 import { swipe } from './fixtures/swipe'
 import { startHostedServer, type HostedServer } from './fixtures/hostedServer'
+import { showAllPlans } from '../test/showAllPlans.ts'
 
 let server: HostedServer
 
@@ -20,6 +21,7 @@ test.use({ serviceWorkers: 'block' })
 const CHANGES = /\/api\/account\/changes/
 
 async function signUp(context: BrowserContext, name: string): Promise<void> {
+  await showAllPlans(context)
   const response = await context.request.post(`${server.url}/api/auth/sign-up/email`, {
     headers: { origin: server.url },
     data: { name, email: `${name.toLowerCase()}-${Date.now()}@example.com`, password: 'invented-password-1' },

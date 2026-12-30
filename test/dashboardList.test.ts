@@ -8,6 +8,7 @@ import { chromium, type Browser, type Page } from 'playwright'
 import { loadClientAssets } from '../src/assets.ts'
 import { renderDashboardPage } from '../src/dashboardPage.ts'
 import { checkDelete } from './deletePlanChecks.ts'
+import { showAllPlans } from './showAllPlans.ts'
 import { chain, checkRowClicks, checkRowMotion, checkUpdateMidway, diagramsReady, rowsStill, type RowPlans } from './planRowChecks.ts'
 import {
   checkDrag,
@@ -118,6 +119,7 @@ type Host = ProjectHost & { page: Page; deleted: string[]; polls: () => number; 
 /** The local dashboard with its API answered here. A deleted plan leaves the next answer. */
 async function open(size: { width: number; height: number }, rows: Row[] = plans()): Promise<Host> {
   const page = await browser.newPage({ viewport: size })
+  await showAllPlans(page)
   const deleted: string[] = []
   const server = new ProjectAnswers(rows)
   const errors: string[] = []
