@@ -333,3 +333,46 @@ test('a new day begins on an open dashboard by itself, when no plan changed', as
   await page.clock.fastForward(15 * DAY)
   await expect(page.locator('#dash-plan-podcast')).toHaveCount(0)
 })
+
+/** Make a project in the list of projects. */
+async function makeProject(page: Page, name: string): Promise<void> {
+  await page.getByRole('button', { name: 'View and search options' }).click()
+  await page.getByRole('button', { name: 'Manage projects' }).click()
+  await page.getByRole('button', { name: 'New project' }).click()
+  await page.getByLabel('Name', { exact: true }).fill(name)
+  await page.getByRole('button', { name: 'Create' }).click()
+  await page.getByRole('dialog', { name: 'Projects' }).waitFor()
+  await page.getByRole('dialog', { name: 'Projects' }).getByRole('button', { name: 'Close' }).click()
+}
+
+test('a project just made shows in every period, under its new name too, until it has an older plan', async ({ page }) => {
+  const { rows } = await open(page, { name: 'desktop', width: 1280, height: 900 })
+  await choosePeriod(page, 'Today')
+  const section = (key: string) => page.locator(`[data-project="${key}"]`)
+  await makeProject(page, 'Winter market')
+  await expect(section('winter market')).toBeVisible()
+  await section('winter market').hover()
+  await section('winter market').locator('.dash-group-menu').click()
+  await page.getByRole('menuitem', { name: 'Edit project' }).click()
+  await page.getByLabel('Name', { exact: true }).fill('Summer fair')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(section('summer fair')).toContainText('Summer fair')
+  // The bike plan was last used 5 days ago.
+  rows.find((row) => row.id === 'bike')!.project = 'Summer fair'
+  await page.getByRole('button', { name: 'Refresh' }).click()
+  await expect(section('summer fair')).toHaveCount(0)
+  await choosePeriod(page, 'All')
+  await expect(section('summer fair')).toBeVisible()
+})
+
+test('an account with projects and no plans shows them on Today, after a reload too', async ({ page }) => {
+  await signUp(page)
+  await page.goto(`${server.url}/dashboard`)
+  await expect(page.getByText('No plans yet.')).toBeVisible()
+  await choosePeriod(page, 'Today')
+  await makeProject(page, 'Winter market')
+  await expect(page.locator('[data-project="winter market"]')).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Filter: Today' })).toBeVisible()
+  await expect(page.locator('[data-project="winter market"]')).toBeVisible()
+})

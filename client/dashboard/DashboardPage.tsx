@@ -419,6 +419,8 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
     void queryClient.invalidateQueries({ queryKey: PLANS });
   }
 
+  /** Projects made since the page opened. They show without plans in every period, so the person sees them. */
+  const [justMade, setJustMade] = useState<string[]>([]);
   async function projectChanged(project: string, name: string | null, look?: ProjectLook) {
     if (name === project) return show((copy) => (look ? withProjectLook(copy, project, look) : copy));
     const from = project.toLowerCase();
@@ -431,11 +433,10 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
       const nothing = name === null && inProjects(allPlans, [from]).length === 0;
       keepProjects(nothing ? savedProjects.filter((key) => key !== from) : withProjectKey(savedProjects, project, name));
     }
+    setJustMade((names) => withProjectKey(names, project, name).filter(Boolean));
     await show((copy) => withProjectRenamed(copy, project, name, look));
   }
 
-  /** Projects made since the page opened. They show without plans in every period, so the person sees them. */
-  const [justMade, setJustMade] = useState<string[]>([]);
   async function projectCreated(name: string, look: ProjectLook) {
     chooseGrouping({ on: true, closed: grouping.closed.filter((key) => key !== name.toLowerCase()) });
     // The new project shows also when only some are chosen.
@@ -562,11 +563,13 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
   /** Projects the person made have a section also without a plan. */
   const made = (payload?.projects ?? []).filter((project) => project.created);
   const grouped = grouping.on && (made.length > 0 || allPlans.some((plan) => plan.project));
-  // An empty project has nothing to wait on, work on, or finish, and was not used in a period, so only All shows it, or
-  // any period when the person just made it.
+  // An empty project has nothing to wait on, work on, or finish, and was not used in a period, so only All shows it. Any
+  // period does when the person just made it, or when there is no plan at all.
   const emptyShown = made
+    // A project just made that got older plans since is out of the period, as they are.
+    .filter((project) => range === "all" || allPlans.length === 0 || (project.plans === 0 && justMade.includes(project.name.toLowerCase())))
     .map((project) => project.name)
-    .filter((name) => filter === "all" && (range === "all" || justMade.includes(name.toLowerCase())) && (chosen.length === 0 || chosen.includes(name.toLowerCase())));
+    .filter((name) => filter === "all" && (chosen.length === 0 || chosen.includes(name.toLowerCase())));
   const groups = grouped ? groupPlans(rows, reader, emptyShown) : [];
   const limit = showAll ? rows.length : Math.max(ROWS_SHOWN, listPlans(rows, "waiting", reader).length);
   const shown = rows.slice(0, limit);

@@ -78,7 +78,7 @@ test.describe('the dashboard', () => {
         route.fulfill({ json: { account: 'olive', seq: 1, full: true, agents: [], removed: [], created: [], ...payload } }),
       )
       await showAllPlans(page)
-    await page.goto(`${server.url}/dashboard`)
+      await page.goto(`${server.url}/dashboard`)
       await expect(page.getByRole('link', { name: 'Trail map offline mode' })).toBeVisible()
 
       const menu = page.locator('.plan-menu-popup')
