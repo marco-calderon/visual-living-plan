@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Check, ChevronDown, Funnel } from "lucide-react";
 import type { DashboardRange } from "../../src/dashboard.ts";
 import { DASHBOARD_RANGES, plansText, projectsText, type ProjectChoice } from "../../src/dashboardFormat.ts";
+import { ProjectTile } from "./ProjectTile.tsx";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -57,7 +58,9 @@ export function FilterMenu({
         ) : null}
         <ChevronDown aria-hidden="true" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent className="dash-project-menu dash-period-menu" align={align}>
+      {/* A wide menu on a phone moves in from the screen's edge. It does not change to the other edge of
+          the button, because that one moves with the button's words. */}
+      <DropdownMenuContent className="dash-project-menu dash-period-menu" align={align} collisionAvoidance={{ align: "shift" }}>
         <DropdownMenuRadioGroup aria-label="Period" value={range} onValueChange={(next) => onRange(next as DashboardRange)}>
           {DASHBOARD_RANGES.map((item) => (
             <DropdownMenuRadioItem key={item.id} value={item.id} closeOnClick>
@@ -84,6 +87,7 @@ export function FilterMenu({
                     onCheckedChange={() => onProjects(on ? chosen.filter((key) => key !== project.key) : [...chosen, project.key])}
                   >
                     <span className="dash-period-check">{on ? <Check aria-hidden="true" /> : null}</span>
+                    <ProjectTile project={project.key ? project.name : ""} />
                     <span className="dash-period-project" title={project.name}>
                       {project.name}
                     </span>

@@ -17,7 +17,8 @@ import { acceptClientLog, installServiceLogCapture, readLogs, recordLog, recordU
 import { bindElysia } from './httpServer'
 import { archivePlanFile, archivedPlanPath, isPathInside } from './planArchive'
 import { createPlanHost, type PlanHost } from './planHost'
-import { findProject, listProjects, newProject, planProjectChange, plansMove, projectChange, projectChoice, projectName, reclaimProject } from './planProject'
+import { LOOK_ERROR, lookBeside, lookChange, looksRenamed, withLook } from './projectLook'
+import { findProject, joinsProject, listProjects, newProject, planProjectChange, plansMove, projectChange, projectChoice, projectName, reclaimProject } from './planProject'
 import { registerPlanRoutes } from './planRoutes'
 import { createMcpEndpoint, type McpEndpoint } from './mcp/endpoint'
 import { choosePlanOpen, rememberPageOpened } from './openedPages'
@@ -387,6 +388,7 @@ export async function startRegistryServer(options: {
           plans,
           measuring,
           created: store.createdProjects(),
+          looks: store.projectLooks(),
           projects: projectList().projects,
         }
       })
@@ -446,10 +448,16 @@ export async function startRegistryServer(options: {
         return projectList()
       })
       .post('/api/dashboard/projects', async ({ request, set }) => {
-        const asked = newProject(await request.json().catch(() => null))
+        const body = await request.json().catch(() => null)
+        const asked = newProject(body)
         if ('error' in asked) {
           set.status = 400
           return asked
+        }
+        const look = lookBeside(body)
+        if (look === null) {
+          set.status = 400
+          return { error: LOOK_ERROR }
         }
         const taken = findProject(asked.name, projectList().projects)
         if (taken) {
@@ -458,6 +466,7 @@ export async function startRegistryServer(options: {
         }
         endRename(asked.name)
         store.saveCreatedProjects([...store.createdProjects(), asked.name])
+        if (look) store.saveProjectLooks(withLook(store.projectLooks(), asked.name, look))
         set.status = 201
         return { ok: true, name: asked.name }
       }, { parse: 'none' })
@@ -475,14 +484,35 @@ export async function startRegistryServer(options: {
         return { ok: true, project: move.choice || null, plans }
       }, { parse: 'none' })
       .put('/api/dashboard/projects', async ({ request, set }) => {
-        const change = projectChange(await request.json().catch(() => null))
+        const body = await request.json().catch(() => null)
+        const looking = lookChange(body)
+        if (looking) {
+          if ('error' in looking) {
+            set.status = 400
+            return looking
+          }
+          const found = findProject(looking.project, projectList().projects)
+          if (!found) {
+            set.status = 404
+            return { error: 'Project not found' }
+          }
+          store.saveProjectLooks(withLook(store.projectLooks(), looking.project, looking.look))
+          return { ok: true, name: found.name }
+        }
+        const change = projectChange(body)
         if ('error' in change) {
           set.status = 400
           return change
         }
+        const look = lookBeside(body)
+        if (look === null) {
+          set.status = 400
+          return { error: LOOK_ERROR }
+        }
         const listed = projectPlans()
         const created = store.createdProjects()
-        const planned = planProjectChange(change, listProjects(listed, created).projects, store.projectRenames(), created)
+        const { projects } = listProjects(listed, created)
+        const planned = planProjectChange(change, projects, store.projectRenames(), created)
         if (planned.status === 'missing') {
           set.status = 404
           return { error: 'Project not found' }
@@ -492,7 +522,10 @@ export async function startRegistryServer(options: {
           return { error: 'Another project has this name', name: planned.name }
         }
         const moved = listed.filter((plan) => plan.project?.toLowerCase() === planned.key)
-        store.pinProject(planned.key, planned.choice, moved.filter((plan) => plan.open).map((plan) => plan.id), planned)
+        store.pinProject(planned.key, planned.choice, moved.filter((plan) => plan.open).map((plan) => plan.id), {
+          ...planned,
+          looks: looksRenamed(store.projectLooks(), change.project, planned.choice || null, joinsProject(change, projects), look),
+        })
         return { ok: true, name: planned.choice || null, plans: new Set(moved.map((plan) => plan.id)).size }
       }, { parse: 'none' })
       .get('/api/plans', () => {

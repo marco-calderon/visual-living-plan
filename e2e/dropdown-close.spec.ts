@@ -97,6 +97,12 @@ test.describe('the dashboard', () => {
         await page.locator('.dash-group-menu').first().click()
         await staysInPlace(menu, escape(page))
       })
+      // On a phone the colors and icons are in a drawer, which slides out.
+      if (size.name === 'desktop')
+        await test.step('color and icon of a project', async () => {
+          await page.getByRole('button', { name: /^Color and icon of / }).first().click()
+          await staysInPlace(page.locator('.look-popover'), escape(page))
+        })
       await test.step('account', async () => {
         await page.getByRole('button', { name: 'Account menu' }).click()
         await staysInPlace(menu, escape(page))

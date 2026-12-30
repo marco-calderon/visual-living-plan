@@ -3,6 +3,7 @@ import { Maximize, Minus, Plus } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent } from 'react'
 import type { PlanGroup } from '../../src/dashboardFormat.ts'
 import type { ProgressPlan } from '../../src/planSteps.ts'
+import { ProjectTile } from '../dashboard/ProjectTile.tsx'
 import { glideAfterSwipe } from '../execution-canvas/adapters/reactFlow/touchGlide.ts'
 import { holdView, layoutBoard, leastZoom, MOST_ZOOM, PLAN_HEAD, viewOf, widestBoard, zoomBy, type Board, type BoardFrame, type BoardPlan, type Size, type View } from './boardLayout.ts'
 import { diagramElements, linkEdgeTypes, openStep, READ_ONLY_FLOW, stepNodeTypes } from './flowParts.tsx'
@@ -28,6 +29,7 @@ function ProjectNode({ data: { frame } }: NodeProps<FrameNodeType>) {
   return (
     <div className="progress-frame">
       <h2>
+        <ProjectTile project={frame.key ? frame.name : ''} />
         {frame.name} <small>{frame.plans.length}</small>
       </h2>
     </div>
@@ -170,7 +172,8 @@ function Stage({ groups, stage }: { groups: PlanGroup<ProgressPlan>[]; stage: Si
       <nav className="progress-projects" aria-label="Projects">
         {board.frames.map((frame) => (
           <button key={frame.key} type="button" onClick={() => show(viewOf(frame, board, stage, phone ? PHONE_ZOOM : 0))}>
-            {frame.name}
+            <ProjectTile project={frame.key ? frame.name : ''} />
+            <span>{frame.name}</span>
           </button>
         ))}
       </nav>

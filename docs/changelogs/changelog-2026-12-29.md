@@ -94,3 +94,25 @@ The dashboard's filter menu and the comment popover stay as they are while they 
 ### Notes
 
 Local plans need the service to run this version.
+
+## 2.64.0
+
+**PR:** [#261](https://github.com/marco-calderon/visual-living-plan/pull/261)
+
+**Bump:** minor
+
+### Summary
+
+Each project can have its own color and icon.
+
+### New features
+
+- Choose from 7 colors and 126 icons for each project. Click or tap the icon beside the project's name, or use *Edit project* in its menu. A new project can have them from the start. The icon shows in General, Detailed, the filter, and the project lists.
+
+### Improvements
+
+- *Rename project* is now *Edit project*, because it also changes the color and the icon.
+
+### Notes
+
+A project has a gray folder until you choose. Local plans need the service to run this version.

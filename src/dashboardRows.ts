@@ -390,6 +390,7 @@ export function dashboardRowsCss(): string {
     .dash-group-toggle[aria-expanded="true"] .dash-group-chevron { transform: rotate(180deg); }
     /* The project's menu lies over the line, left of the chevron, which leaves it room. */
     .dash-group { position: relative; }
+    .dash-group[data-menu] .dash-group-toggle { padding-left: 36px; }
     .dash-group[data-menu] .dash-group-count { margin-right: 38px; }
     .dash-group[data-menu] .dash-ask { margin-right: 38px; }
     .dash-group[data-menu] .dash-ask + .dash-group-chevron { margin-left: 0; }
@@ -460,7 +461,8 @@ export function dashboardRowsCss(): string {
     }
     .dash-move-list button:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
     .dash-move-list button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-    .dash-move-list button svg { flex: none; width: 18px; height: 18px; }
+    .dash-move-list button > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .dash-move-list button > svg { flex: none; width: 18px; height: 18px; }
     .dash-move form { margin: var(--space-sm) 0 0; padding-top: var(--space-md); border-top: 1px solid var(--line); }
     .dash-move label { display: block; margin-bottom: var(--space-xs); font-size: 14px; font-weight: 500; }
     /* Under 16px, iOS zooms the page when the field takes focus. */
@@ -495,10 +497,10 @@ export function dashboardRowsCss(): string {
       cursor: pointer;
     }
     .dash-projects button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-    .dash-projects button > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .dash-projects button > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
     .dash-projects strong { display: block; font-size: 16px; font-weight: 500; line-height: 1.4; }
     .dash-projects small { color: var(--muted); font-size: 13px; line-height: 1.4; }
-    .dash-projects svg { display: block; flex: none; width: 18px; height: 18px; color: var(--muted); }
+    .dash-projects button > svg { display: block; flex: none; width: 18px; height: 18px; color: var(--muted); }
     /* A plan: its name and its steps on one line. A click anywhere but on the title opens the diagram, the details, and the actions under it. */
     .dash-row { border-bottom: 1px solid var(--line); cursor: pointer; -webkit-tap-highlight-color: transparent; }
     .dash-row-head {

@@ -15,7 +15,7 @@ const SOURCE: DashboardSource = {
   async read() {
     const response = await fetch('/api/progress', { cache: 'no-store' })
     if (!response.ok) throw new Error('Could not read the plans.')
-    const answer = (await response.json()) as Pick<PlanCopy, 'plans' | 'measuring' | 'created' | 'projects'>
+    const answer = (await response.json()) as Pick<PlanCopy, 'plans' | 'measuring' | 'created' | 'looks' | 'projects'>
     const now = Date.now()
     return { copy: { ...answer, account: 'local', seq: 0, fullAt: now }, savedAt: now, offline: false }
   },

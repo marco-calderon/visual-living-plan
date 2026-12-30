@@ -271,11 +271,11 @@ async function accountChangesApi(request: Request, env: HostEnv, auth: ReturnTyp
   const asked = Number(params.get('after'))
   const known = params.get('account') === userId && Number.isSafeInteger(asked) && asked > 0 ? asked : 0
   let changed: ChangedRows
-  let created: string[]
+  let settings: Awaited<ReturnType<typeof readProjectSettings>>
   let agents: string[] | null
   try {
     changed = await listChangedPlanRows(env, userId, known)
-    created = (await readProjectSettings(env.DB, userId)).created
+    settings = await readProjectSettings(env.DB, userId)
     agents = changed.full ? null : await connectedPlans(env.DB, userId)
   } catch (error) {
     reportError('Plan changes read failed', error)
@@ -291,7 +291,8 @@ async function accountChangesApi(request: Request, env: HostEnv, auth: ReturnTyp
     plans,
     agents: agents ?? plans.filter((plan) => plan.agentConnected).map((plan) => plan.id),
     removed: changed.full ? [] : changed.rows.filter((row) => hostedDeleted(row.meta)).map((row) => row.id),
-    created,
+    created: settings.created,
+    looks: settings.looks,
     measuring: stepsDue(rows).length,
   }
   return Response.json(body, { headers: { 'cache-control': 'no-store' } })

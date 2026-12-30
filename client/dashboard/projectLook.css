@@ -1,0 +1,290 @@
+/* A project's color. --look is the icon, --look-tint the tile under it: at least 4.5:1 in both themes. */
+.project-tile,
+.look-picker,
+.look-color {
+  --look: #52525b;
+  --look-tint: #ececee;
+  --on-look: #ffffff;
+}
+
+[data-color='red'] { --look: #c0271f; --look-tint: #fde7e3; }
+[data-color='orange'] { --look: #a34a07; --look-tint: #fdeed3; }
+[data-color='green'] { --look: #0a7a38; --look-tint: #dcf5e2; }
+[data-color='blue'] { --look: #1d4ed8; --look-tint: #dbeafe; }
+[data-color='purple'] { --look: #6d3fd6; --look-tint: #ebe4fd; }
+[data-color='pink'] { --look: #be185d; --look-tint: #fce2ee; }
+
+@media (prefers-color-scheme: dark) {
+  .project-tile,
+  .look-picker,
+  .look-color {
+    --look: #b4b4bb;
+    --look-tint: #2c2c2f;
+    --on-look: #171717;
+  }
+
+  [data-color='red'] { --look: #ff8a7a; --look-tint: #3a1612; }
+  [data-color='orange'] { --look: #fdba74; --look-tint: #3a240c; }
+  [data-color='green'] { --look: #4ade80; --look-tint: #0f2e1b; }
+  [data-color='blue'] { --look: #8bbcff; --look-tint: #12294a; }
+  [data-color='purple'] { --look: #bda5ff; --look-tint: #2b1f4d; }
+  [data-color='pink'] { --look: #ff93c2; --look-tint: #3d142a; }
+}
+
+.project-tile {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--look-tint);
+  color: var(--look);
+}
+
+.project-tile svg {
+  display: block;
+  width: 17px;
+  height: 17px;
+  color: inherit;
+}
+
+.project-tile[data-color='none'] {
+  background: none;
+  color: var(--muted);
+}
+
+/* The icon in a section's head lies over the line, whose name leaves it room. It is a control of its own. */
+.look-button {
+  position: absolute;
+  bottom: 0;
+  left: -8px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 45px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.look-button:disabled {
+  cursor: default;
+}
+
+.look-button:not(:disabled):hover .project-tile,
+.look-button[aria-expanded='true'] .project-tile {
+  box-shadow: 0 0 0 1.5px var(--look);
+}
+
+.look-button:focus-visible {
+  outline: 0;
+}
+
+.look-button:focus-visible .project-tile {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.plan-popover-positioner:has(> .look-popover) {
+  z-index: 40;
+}
+
+.look-popover {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 338px;
+  max-width: var(--available-width);
+  max-height: var(--available-height);
+  padding: 2px 14px 0;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  outline: 0;
+  background: var(--canvas);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
+  color: var(--ink);
+  overscroll-behavior: contain;
+  transform-origin: var(--transform-origin);
+  transition:
+    opacity 150ms var(--ease-out),
+    transform 150ms var(--ease-out);
+}
+
+.look-popover[data-starting-style],
+.look-popover[data-ending-style] {
+  opacity: 0;
+  transform: scale(0.97);
+}
+
+.look-picker p {
+  margin: 0;
+}
+
+.look-label {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.look-picker > .look-label {
+  margin-top: 12px;
+}
+
+/* Match COLUMNS in LookPicker.tsx. */
+.look-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.look-color,
+.look-icon {
+  display: grid;
+  place-items: center;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.look-color span {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--look);
+  color: var(--on-look);
+}
+
+.look-color svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.look-icon svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+}
+
+@media (hover: hover) {
+  .look-color:hover span { box-shadow: 0 0 0 2px var(--canvas), 0 0 0 3.5px var(--look); }
+  .look-icon:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+}
+
+.look-icon[aria-pressed='true'] {
+  background: var(--look-tint);
+  box-shadow: inset 0 0 0 2px var(--look);
+  color: var(--look);
+}
+
+.look-color:focus-visible,
+.look-icon:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.look-search {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  margin: 6px 0;
+}
+
+.look-search span {
+  position: relative;
+  flex: 0 1 200px;
+}
+
+.look-search svg {
+  position: absolute;
+  top: 14px;
+  left: 12px;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+/* Under 16px, iOS zooms the page when the field takes focus. */
+.look-search input,
+.dash-move .look-search input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  padding: 0 8px 0 36px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 8px;
+  background: var(--canvas);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+}
+
+.look-search input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* A search keeps the height, so nothing under the list moves. */
+.look-icons {
+  position: relative;
+  height: clamp(132px, calc(100dvh - 520px), 268px);
+  overflow-y: auto;
+  border-top: 1px solid var(--line);
+  overscroll-behavior: contain;
+}
+
+.look-group {
+  padding: 10px 0 2px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.look-none {
+  padding: var(--space-md) 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.look-name {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.look-name .project-tile {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+}
+
+.look-name .project-tile svg {
+  width: 24px;
+  height: 24px;
+}
+
+.look-name input {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .look-popover {
+    transition: none;
+  }
+}

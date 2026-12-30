@@ -1,5 +1,6 @@
 import { buildDashboard, listedFrom, periodRange, usedSince, type DashboardPeriod, type DashboardRange, type DashboardSummary } from './dashboard'
 import { inProjects, listProjects, type ProjectSummary } from './planProject'
+import { looksRenamed, withLook, type ProjectLook, type ProjectLooks } from './projectLook'
 import type { ProgressPlan } from './planSteps'
 
 /** What `GET /api/account/changes` answers. */
@@ -16,12 +17,14 @@ export type PlanChanges = {
   removed: string[]
   /** Projects the person made. They stay without a plan. */
   created: string[]
+  /** The colors and icons of projects. A host from before 2.64 does not send them. */
+  looks?: ProjectLooks
   /** Plans whose steps are not measured yet. */
   measuring: number
 }
 
 /** The one copy of the account's plans a device keeps. The dashboard reads it. */
-export type PlanCopy = Pick<PlanChanges, 'account' | 'seq' | 'plans' | 'created' | 'measuring'> & {
+export type PlanCopy = Pick<PlanChanges, 'account' | 'seq' | 'plans' | 'created' | 'looks' | 'measuring'> & {
   /** When every plan was last read. */
   fullAt: number
   /** The local service counts these itself. It knows every run of a plan, and `plans` has the last one. */
@@ -40,8 +43,8 @@ export function changesPath(copy: PlanCopy | null, now: number): string {
 }
 
 export function applyChanges(copy: PlanCopy | null, changes: PlanChanges, now: number): PlanCopy {
-  const { account, seq, created, measuring } = changes
-  if (changes.full || !copy || copy.account !== account) return { account, seq, created, measuring, plans: changes.plans, fullAt: now }
+  const { account, seq, created, looks, measuring } = changes
+  if (changes.full || !copy || copy.account !== account) return { account, seq, created, looks, measuring, plans: changes.plans, fullAt: now }
   const gone = new Set([...changes.removed, ...changes.plans.map((plan) => plan.id)])
   const kept = gone.size > 0 ? copy.plans.filter((plan) => !gone.has(plan.id)) : copy.plans
   const agents = new Set(changes.agents)
@@ -49,7 +52,7 @@ export function applyChanges(copy: PlanCopy | null, changes: PlanChanges, now: n
     const agentConnected = agents.has(plan.id)
     return Boolean(plan.agentConnected) === agentConnected ? plan : { ...plan, agentConnected }
   })
-  return { account, seq, created, measuring, plans, fullAt: copy.fullAt }
+  return { account, seq, created, looks, measuring, plans, fullAt: copy.fullAt }
 }
 
 /** A stored copy, or null for anything else. */
@@ -107,8 +110,9 @@ export function withPlansMoved(copy: PlanCopy, ids: string[], project: string | 
   return { ...copy, projects: undefined, plans: copy.plans.map((plan) => (ids.includes(plan.id) ? { ...plan, project } : plan)) }
 }
 
-/** `name` null removes the project from its plans. */
-export function withProjectRenamed(copy: PlanCopy, project: string, name: string | null): PlanCopy {
+/** `name` null removes the project from its plans. `look` is the one the project got with its new name. */
+export function withProjectRenamed(copy: PlanCopy, project: string, name: string | null, look?: ProjectLook): PlanCopy {
+  const merged = name !== null && !same(name, project) && (copy.created.some((made) => same(made, name)) || copy.plans.some((plan) => same(plan.project, name)))
   const created = copy.created.filter((made) => !same(made, project))
   const keeps = name !== null && created.length < copy.created.length && !created.some((made) => same(made, name))
   return {
@@ -116,11 +120,16 @@ export function withProjectRenamed(copy: PlanCopy, project: string, name: string
     projects: undefined,
     plans: copy.plans.map((plan) => (same(plan.project, project) ? { ...plan, project: name } : plan)),
     created: keeps ? [...created, name] : created,
+    looks: looksRenamed(copy.looks ?? {}, project, name, merged, look),
   }
 }
 
-export function withProjectCreated(copy: PlanCopy, name: string): PlanCopy {
-  return { ...copy, projects: undefined, created: [...copy.created, name] }
+export function withProjectCreated(copy: PlanCopy, name: string, look?: ProjectLook): PlanCopy {
+  return { ...copy, projects: undefined, created: [...copy.created, name], looks: look ? withLook(copy.looks ?? {}, name, look) : copy.looks }
+}
+
+export function withProjectLook(copy: PlanCopy, project: string, look: ProjectLook): PlanCopy {
+  return { ...copy, looks: withLook(copy.looks ?? {}, project, look) }
 }
 
 export function withoutPlan(copy: PlanCopy, id: string): PlanCopy {

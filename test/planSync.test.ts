@@ -182,9 +182,14 @@ test('projects follow moves, renames, and new names, and a page can leave the pl
   await call('PUT', '/api/account/projects/plans', { plans: ['before-0001'], project: 'Trail guide' })
   assert.deepEqual(ids(await sync()), ['before-0001'])
   assert.deepEqual(names(), [['Trail guide', 1]])
+  // A look reaches the device also when no plan changed, and goes with the new name.
+  await call('PUT', '/api/account/projects', { project: 'Trail guide', look: { color: 'purple', icon: 'map' } })
+  assert.deepEqual(ids(await sync()), [])
+  assert.deepEqual(copy().looks, { 'trail guide': { color: 'purple', icon: 'map' } })
   await call('PUT', '/api/account/projects', { project: 'Trail guide', name: 'Maps' })
   await sync()
   assert.deepEqual(names(), [['Maps', 1]])
+  assert.deepEqual(copy().looks, { maps: { color: 'purple', icon: 'map' } })
 
   const plans = async (path: string) => ((await (await call('GET', path)).json()) as { plans?: unknown[] }).plans?.length
   assert.deepEqual([await plans('/api/account'), await plans('/api/account?plans=none')], [1, undefined])

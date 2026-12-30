@@ -153,6 +153,11 @@ export function planProjectChange(change: ProjectChange, projects: ProjectSummar
   return { status: 'ok', key, choice: name, renames, created: wasCreated && !others.some((kept) => keyOf(kept) === target) ? [...others, name] : others }
 }
 
+/** True when a rename makes the project part of another one that exists. */
+export function joinsProject(change: ProjectChange, projects: ProjectSummary[]): boolean {
+  return change.name !== null && keyOf(change.name) !== keyOf(change.project) && findProject(change.name, projects) !== undefined
+}
+
 /** The name in a request to create a project, or what is wrong with it. */
 export function newProject(body: unknown): { name: string } | { error: string } {
   const raw = body && typeof body === 'object' && 'name' in body ? body.name : null
