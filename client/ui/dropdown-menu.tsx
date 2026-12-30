@@ -9,13 +9,14 @@ export function DropdownMenuTrigger(props: MenuPrimitive.Trigger.Props) {
 }
 
 type DropdownMenuContentProps = MenuPrimitive.Popup.Props &
-  Pick<MenuPrimitive.Positioner.Props, 'align' | 'alignOffset' | 'side' | 'sideOffset'>
+  Pick<MenuPrimitive.Positioner.Props, 'align' | 'alignOffset' | 'collisionAvoidance' | 'side' | 'sideOffset'>
 
 export function DropdownMenuContent({
   align = 'end',
   alignOffset = 0,
   side = 'bottom',
   sideOffset = 8,
+  collisionAvoidance,
   className,
   ...props
 }: DropdownMenuContentProps) {
@@ -27,6 +28,7 @@ export function DropdownMenuContent({
         alignOffset={alignOffset}
         side={side}
         sideOffset={sideOffset}
+        collisionAvoidance={collisionAvoidance}
         positionMethod="fixed"
       >
         <MenuPrimitive.Popup

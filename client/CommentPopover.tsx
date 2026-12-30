@@ -108,18 +108,24 @@ function CommentList({ comments, freshReplyIds, openingReplyId, onAddress, onRep
 export function CommentPopover({
   open,
   anchor,
-  title,
-  excerpt,
-  comments,
+  title: currentTitle,
+  excerpt: currentExcerpt,
+  comments: currentComments,
   sending,
   error,
   freshReplyIds,
-  openingReplyId,
+  openingReplyId: currentReplyId,
   onOpenChange,
   onSend,
   onAddress,
   onReplySettled,
 }: CommentPopoverProps) {
+  // The part is let go as the popover closes. Its thread stays until the popover has faded out, or it would shrink on the way.
+  const shown = useRef({ title: currentTitle, excerpt: currentExcerpt, comments: currentComments, openingReplyId: currentReplyId })
+  if (open) {
+    shown.current = { title: currentTitle, excerpt: currentExcerpt, comments: currentComments, openingReplyId: currentReplyId }
+  }
+  const { title, excerpt, comments, openingReplyId } = shown.current
   const [draft, setDraft] = useState('')
   const follow = useRef<(() => void) | null>(null)
   const list = useRef<HTMLDivElement>(null)
