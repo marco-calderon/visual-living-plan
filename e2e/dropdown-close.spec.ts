@@ -17,6 +17,8 @@ async function staysInPlace(popup: Locator, close: () => Promise<void>): Promise
   await expect(popup).toBeVisible()
   await popup.evaluate(async (element) => {
     await Promise.all(element.getAnimations().map((animation) => animation.finished.catch(() => undefined)))
+    // A slow computer draws only a few frames in 200 ms.
+    ;(element as HTMLElement).style.transitionDuration = '800ms'
     // The positioner has no transition, so its box is the place of the popup without the scale.
     const positioner = element.parentElement as HTMLElement
     const recording = { frames: [] as Box[], done: false }
