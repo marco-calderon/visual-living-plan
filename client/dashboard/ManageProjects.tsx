@@ -18,6 +18,7 @@ export type ProjectsView = { view: 'list' } | { view: 'new' } | { view: 'edit' |
 export function ManageProjects({
   api,
   start,
+  looksSaved,
   onChanged,
   onCreated,
   onClose,
@@ -26,6 +27,8 @@ export function ManageProjects({
   /** The address of the projects. */
   api: string
   start: ProjectsView
+  /** Done when the choices made in a section are saved. A change here goes after them. */
+  looksSaved: () => Promise<void>
   /** The project has a new name, or none when it was removed. `look` is there when that changed. */
   onChanged: (project: string, name: string | null, look?: ProjectLook) => Promise<void>
   onCreated: (name: string, look: ProjectLook) => Promise<void>
@@ -38,7 +41,9 @@ export function ManageProjects({
   const [unread, setUnread] = useState(false)
   const [name, setName] = useState('project' in start ? start.project : '')
   const looks = useContext(ProjectLooksContext)
-  const [look, setLook] = useState<ProjectLook>('project' in start ? lookOf(looks, start.project) : DEFAULT_LOOK)
+  /** The look picked in this dialog. Without one the project's own shows, also when that changes on another page. */
+  const [picked, setPicked] = useState<ProjectLook | null>(null)
+  const look = picked ?? ('project' in at ? lookOf(looks, at.project) : DEFAULT_LOOK)
   const [pending, setPending] = useState(false)
   /** The change itself is on its way. The list that is read after it does not keep the dialog open. */
   const sending = useRef(false)
@@ -74,11 +79,11 @@ export function ManageProjects({
     setError('')
     if (next.view === 'edit' && at.view !== 'remove') {
       setName(next.project)
-      setLook(lookOf(looks, next.project))
+      setPicked(null)
     }
     if (next.view === 'new') {
       setName('')
-      setLook(DEFAULT_LOOK)
+      setPicked(null)
     }
     setAt(next)
   }
@@ -95,6 +100,7 @@ export function ManageProjects({
     setPending(true)
     sending.current = true
     setError('')
+    await looksSaved()
     const response = await fetch(api, {
       method: 'PUT',
       credentials: 'include',
@@ -243,7 +249,7 @@ export function ManageProjects({
         <p className="dash-move-note" id="project-dialog-note">
           {NEW_PROJECT_TEXT}
         </p>
-        <LookPicker look={look} onChange={setLook} />
+        <LookPicker look={look} onChange={setPicked} />
         {error ? (
           <p className="dash-move-error" role="alert">
             {error}
@@ -294,7 +300,7 @@ export function ManageProjects({
         list?.projects.find((entry) => entry.name.toLowerCase() === typed.toLowerCase() && entry.name.toLowerCase() !== project.toLowerCase())?.name ??
         (taken?.typed === typed ? taken.name : null)
       const renamed = typed !== project
-      const newLook = sameLook(look, lookOf(looks, project)) ? undefined : look
+      const newLook = picked && !sameLook(picked, lookOf(looks, project)) ? picked : undefined
       const submit = (event: FormEvent) => {
         event.preventDefault()
         // After a merge the other project keeps its own look.
@@ -310,7 +316,7 @@ export function ManageProjects({
           <p className="dash-move-plan">{plans === null ? project : `${project}, ${plansText(plans)}`}</p>
           <label htmlFor="project-dialog-name">Name</label>
           <div className="look-name">
-            <ProjectTile project={name} look={look} />
+            <ProjectTile project={name} look={other ? lookOf(looks, other) : look} />
             <input
               ref={field}
               id="project-dialog-name"
@@ -328,7 +334,7 @@ export function ManageProjects({
           <p className="dash-move-note" id="project-dialog-note" aria-live="polite">
             {renamed ? renameProjectText(project, plans, other) : null}
           </p>
-          <LookPicker look={look} onChange={setLook} />
+          {other ? null : <LookPicker look={look} onChange={setPicked} />}
           {error ? (
             <p className="dash-move-error" role="alert">
               {error}

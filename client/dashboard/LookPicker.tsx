@@ -29,8 +29,11 @@ export function LookPicker({ look, onChange }: { look: ProjectLook; onChange: (l
   const list = useRef<HTMLDivElement>(null)
   const found = findProjectIcons(typed)
   const searching = typed.trim() !== ''
+  /** The color or the icon with the focus. It is then the one that Tab leaves its group from. */
+  const [focused, setFocused] = useState<string | null>(null)
+  const colorStop = focused && Object.hasOwn(PROJECT_COLORS, focused) ? focused : look.color
   /** The one icon that Tab reaches. */
-  const stop = found.some((choice) => choice.icon === look.icon) ? look.icon : found[0]?.icon
+  const stop = focused && found.some((choice) => choice.icon === focused) ? focused : found.some((choice) => choice.icon === look.icon) ? look.icon : found[0]?.icon
 
   // It opens at the chosen icon, and goes back there after a search.
   useLayoutEffect(() => {
@@ -53,6 +56,8 @@ export function LookPicker({ look, onChange }: { look: ProjectLook; onChange: (l
             title={name}
             aria-pressed={icon === look.icon}
             tabIndex={icon === stop ? 0 : -1}
+            onFocus={() => setFocused(icon)}
+            onBlur={() => setFocused(null)}
             onClick={() => onChange({ ...look, icon })}
           >
             <Icon aria-hidden="true" />
@@ -77,7 +82,9 @@ export function LookPicker({ look, onChange }: { look: ProjectLook; onChange: (l
             aria-label={name}
             title={name}
             aria-pressed={color === look.color}
-            tabIndex={color === look.color ? 0 : -1}
+            tabIndex={color === colorStop ? 0 : -1}
+            onFocus={() => setFocused(color)}
+            onBlur={() => setFocused(null)}
             onClick={() => onChange({ ...look, color })}
           >
             <span>{color === look.color ? <Check aria-hidden="true" /> : null}</span>

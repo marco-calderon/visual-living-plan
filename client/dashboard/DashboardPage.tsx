@@ -53,7 +53,7 @@ import { DashboardSearch } from "./DashboardSearch.tsx";
 import { ManageProjects, type ProjectsView } from "./ManageProjects.tsx";
 import { MoveToProject } from "./MoveToProject.tsx";
 import { FilterMenu } from "./FilterMenu.tsx";
-import { LookButton } from "./LookButton.tsx";
+import { LOOK_FAILED, LookButton } from "./LookButton.tsx";
 import { PlanRow } from "./PlanRow.tsx";
 import { ProjectLooksContext, ProjectTile } from "./ProjectTile.tsx";
 import "../execution.css";
@@ -445,14 +445,14 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
   const lookRequests = useRef(Promise.resolve());
   const lastLooks = useRef(new Map<string, ProjectLook>());
 
-  /** Shows a project's new look at once, and saves it. */
-  function chooseLook(project: string, look: ProjectLook) {
+  /** Shows a project's new look at once, and saves it. False when that failed. */
+  function chooseLook(project: string, look: ProjectLook): Promise<boolean> {
     const key = project.toLowerCase();
     lastLooks.current.set(key, look);
     setNewLooks((current) => [...current.filter((other) => other.project !== key), { project: key, look }]);
-    lookRequests.current = lookRequests.current.then(async () => {
+    const saved = lookRequests.current.then(async () => {
       // A newer choice is waiting.
-      if (lastLooks.current.get(key) !== look) return;
+      if (lastLooks.current.get(key) !== look) return true;
       const response = await fetch(`${source.api}/projects`, {
         method: "PUT",
         credentials: "include",
@@ -461,9 +461,16 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
         signal: AbortSignal.timeout(20_000),
       }).catch(() => null);
       if (response?.ok) await show((copy) => withProjectLook(copy, project, look));
-      else if (lastLooks.current.get(key) === look) setToast("Could not save the color and icon. Try again.");
+      const failed = !response?.ok && lastLooks.current.get(key) === look;
+      if (failed) setToast(LOOK_FAILED);
       setNewLooks((current) => current.filter((other) => other.look !== look));
+      return !failed;
     });
+    lookRequests.current = saved.then(
+      () => undefined,
+      () => undefined,
+    );
+    return saved;
   }
 
   /** Show where plans go, also when that section is collapsed or cut short. */
@@ -938,6 +945,7 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
           <ManageProjects
             api={`${source.api}/projects`}
             start={managing}
+            looksSaved={() => lookRequests.current}
             onChanged={projectChanged}
             onCreated={projectCreated}
             onClose={() => setManaging(null)}
@@ -1016,7 +1024,7 @@ function GroupHead({
   offline: boolean;
   onManage: (view: ProjectsView) => void;
   looks: ProjectLooks;
-  onLook: (look: ProjectLook) => void;
+  onLook: (look: ProjectLook) => Promise<boolean>;
 }) {
   return (
     <li className="dash-group" data-menu={group.key ? "" : undefined} data-project={group.key}>

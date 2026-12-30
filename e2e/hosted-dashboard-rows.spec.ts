@@ -11,6 +11,7 @@ import {
   checkMove,
   checkLookButton,
   checkLookDialog,
+  checkLookOrder,
   checkNewProject,
   checkPressDuringRefresh,
   checkSectionMenu,
@@ -274,6 +275,7 @@ for (const size of SIZES) {
     ['a project is created before a plan uses it', checkNewProject],
     ['the icon of a section changes its color and icon', checkLookButton],
     ['the project dialogs change the color and the icon', checkLookDialog],
+    ['a color choice on its way is not lost to the dialog', checkLookOrder],
     ...(size.name === 'phone'
       ? ([
           ['a swipe down closes a drawer', checkSwipe],

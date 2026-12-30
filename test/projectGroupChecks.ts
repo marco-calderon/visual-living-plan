@@ -1145,13 +1145,24 @@ export async function checkLookButton({ page, server }: ProjectHost) {
   await page.keyboard.press('ArrowDown')
   await focusOn(page, 'Tent')
   assert.equal(server.lookChanges.length, 2)
+  // Tab leaves the colors from the one with the focus, not from the chosen one after it.
+  await picker.getByRole('button', { name: 'Purple', exact: true }).focus()
+  await page.keyboard.press('ArrowLeft')
+  await focusOn(page, 'Blue')
+  await page.keyboard.press('Tab')
+  await focusOn(page, 'Search icons')
 
   // A choice the server refuses goes back.
   server.failing = true
   await picker.getByRole('button', { name: 'Red', exact: true }).click()
   await toasted(page, 'Could not save the color and icon. Try again.')
   await page.waitForFunction(() => document.querySelector('[data-project="trail guide"] .project-tile')?.getAttribute('data-color') === 'purple')
+  // The drawer covers the page's message, so it has its own.
+  if (isPhone(page)) await anyDialog(page).getByRole('alert').getByText('Could not save the color and icon. Try again.').waitFor()
   server.failing = false
+  await picker.getByRole('button', { name: 'Blue', exact: true }).click()
+  await until(() => server.looks['trail guide']?.color === 'blue')
+  if (isPhone(page)) assert.equal(await anyDialog(page).getByRole('alert').count(), 0)
   if (isPhone(page)) await page.getByRole('button', { name: 'Done' }).click()
   else await page.keyboard.press('Escape')
   await picker.waitFor({ state: 'detached' })
@@ -1195,6 +1206,69 @@ export async function checkLookDialog({ page, server }: ProjectHost) {
   await listed(page).filter({ hasText: 'Winter market' }).waitFor()
   assert.equal(await listed(page).filter({ hasText: 'Winter market' }).locator('.project-tile').getAttribute('data-color'), 'blue')
   assert.deepEqual(server.looks['winter market'], { color: 'blue', icon: 'folder' })
+}
+
+/** Choices that are still on their way, or were made on another page, are not lost to the dialog. */
+export async function checkLookOrder({ page, server }: ProjectHost) {
+  await head(page, 'Recipe box').waitFor()
+  // A choice in a section takes a moment to reach the server.
+  await page.route('**/projects', async (route) => {
+    const body = route.request().postData() ?? ''
+    if (body.includes('look') && !body.includes('name')) await new Promise((resolve) => setTimeout(resolve, 900))
+    await route.fallback()
+  })
+  const choose = async (project: string, color: string) => {
+    await page.getByRole('button', { name: `Color and icon of ${project}` }).click()
+    await page.locator('.look-picker').getByRole('button', { name: color, exact: true }).click()
+    if (isPhone(page)) await page.getByRole('button', { name: 'Done' }).click()
+    else await page.keyboard.press('Escape')
+    await page.locator('.look-picker').waitFor({ state: 'detached' })
+  }
+  const edit = async (project: string) => {
+    await page.getByRole('button', { name: `Menu for ${project}` }).click()
+    await page.getByRole('menuitem', { name: 'Edit project' }).click()
+    await anyDialog(page).waitFor()
+  }
+  const press = (name: string) => anyDialog(page).getByRole('button', { name, exact: true }).click()
+
+  // The newer choice is the one that stays.
+  await choose('Recipe box', 'Red')
+  await edit('Recipe box')
+  await press('Blue')
+  await press('Save')
+  await closed(page)
+  assert.equal(server.looks['recipe box']?.color, 'blue')
+  assert.equal(await color(page, 'Recipe box'), 'blue')
+
+  // A rename takes a choice along that was still on its way.
+  await choose('Recipe box', 'Purple')
+  await edit('Recipe box')
+  await anyDialog(page).getByLabel('Name', { exact: true }).fill('Cook book')
+  await press('Save')
+  await closed(page)
+  assert.deepEqual(server.looks, { 'cook book': { color: 'purple', icon: 'folder' } })
+  assert.equal(await color(page, 'Cook book'), 'purple')
+
+  // Another page changes the look while the dialog is open. A rename here does not bring the old one back.
+  await edit('Cook book')
+  server.looks = { 'cook book': { color: 'green', icon: 'leaf' }, 'trail guide': { color: 'pink', icon: 'map' } }
+  await page.getByRole('button', { name: 'Refresh', includeHidden: true }).first().dispatchEvent('click')
+  await anyDialog(page).locator('.look-name .project-tile[data-color="green"]').waitFor()
+  await anyDialog(page).getByLabel('Name', { exact: true }).fill('Recipes')
+  await press('Save')
+  await closed(page)
+  assert.deepEqual(server.looks.recipes, { color: 'green', icon: 'leaf' })
+
+  // In a merge the other project keeps its look, so the dialog shows that one and has nothing to pick.
+  await edit('Recipes')
+  await press('Red')
+  await anyDialog(page).getByLabel('Name', { exact: true }).fill('Trail guide')
+  await anyDialog(page).getByRole('button', { name: 'Merge' }).waitFor()
+  assert.equal(await page.locator('.look-picker').count(), 0)
+  assert.equal(await anyDialog(page).locator('.look-name .project-tile').getAttribute('data-color'), 'pink')
+  await press('Merge')
+  await closed(page)
+  assert.deepEqual(server.looks, { 'trail guide': { color: 'pink', icon: 'map' } })
 }
 
 async function until(done: () => boolean) {
