@@ -110,7 +110,7 @@ const MEASURING_MS = 1500;
 export function DashboardPage({ source, bar }: DashboardPageProps) {
   const [view, setView] = useState<DashboardViewName>("general");
   /** The filter of both views and of the activity numbers: a period, and the keys of projects. */
-  const [range, setRange] = useState<DashboardRange>("all");
+  const [range, setRange] = useState<DashboardRange>("day");
   const [savedProjects, setSavedProjects] = useState<string[]>([]);
   const lastProjects = useRef<string[]>([]);
   function keepProjects(projects: string[], save = true) {
@@ -434,10 +434,13 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
     await show((copy) => withProjectRenamed(copy, project, name, look));
   }
 
+  /** Projects made since the page opened. They show without plans in every period, so the person sees them. */
+  const [justMade, setJustMade] = useState<string[]>([]);
   async function projectCreated(name: string, look: ProjectLook) {
     chooseGrouping({ on: true, closed: grouping.closed.filter((key) => key !== name.toLowerCase()) });
     // The new project shows also when only some are chosen.
     if (chosen.length > 0) keepProjects([...chosen, name.toLowerCase()]);
+    setJustMade((names) => [...names, name.toLowerCase()]);
     await show((copy) => withProjectCreated(copy, name, look));
   }
 
@@ -559,8 +562,12 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
   /** Projects the person made have a section also without a plan. */
   const made = (payload?.projects ?? []).filter((project) => project.created);
   const grouped = grouping.on && (made.length > 0 || allPlans.some((plan) => plan.project));
-  // An empty project has nothing to wait on, work on, or finish, and was not used in a period, so only All shows it.
-  const groups = grouped ? groupPlans(rows, reader, filter === "all" && range === "all" ? made.map((project) => project.name).filter((name) => chosen.length === 0 || chosen.includes(name.toLowerCase())) : []) : [];
+  // An empty project has nothing to wait on, work on, or finish, and was not used in a period, so only All shows it, or
+  // any period when the person just made it.
+  const emptyShown = made
+    .map((project) => project.name)
+    .filter((name) => filter === "all" && (range === "all" || justMade.includes(name.toLowerCase())) && (chosen.length === 0 || chosen.includes(name.toLowerCase())));
+  const groups = grouped ? groupPlans(rows, reader, emptyShown) : [];
   const limit = showAll ? rows.length : Math.max(ROWS_SHOWN, listPlans(rows, "waiting", reader).length);
   const shown = rows.slice(0, limit);
   const hidden = rows.length - shown.length;

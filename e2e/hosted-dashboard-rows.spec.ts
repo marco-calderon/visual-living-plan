@@ -28,6 +28,7 @@ import {
   type ProjectHost,
 } from '../test/projectGroupChecks.ts'
 import { startHostedServer, type HostedServer } from './fixtures/hostedServer'
+import { showAllPlans } from '../test/showAllPlans.ts'
 
 const HOUR = 3_600_000
 const DAY = 24 * HOUR
@@ -87,6 +88,7 @@ test.afterAll(async () => {
 })
 
 async function signUp(page: Page): Promise<void> {
+  await showAllPlans(page)
   const response = await page.context().request.post(`${server.url}/api/auth/sign-up/email`, {
     headers: { origin: server.url },
     data: { name: 'Olive Owner', email: `olive-${Date.now()}@example.com`, password: 'invented-password-1' },

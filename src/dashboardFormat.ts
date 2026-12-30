@@ -283,27 +283,36 @@ export const EMPTY_PLANS_HINT = 'When an agent serves a plan, it shows up here. 
 /** A line of steps for each plan, or all the diagrams on one canvas. */
 export type DashboardViewName = 'general' | 'detailed'
 
-/** What this device showed last: the view, the period, and the keys of the chosen projects. The first visit is General with all plans. */
+/** What this device showed last: the view, the period, and the keys of the chosen projects. The first visit is General with today's plans. */
 export type DashboardChoice = { view: DashboardViewName; range: DashboardRange; projects: string[] }
 
-export function readDashboardChoice(): DashboardChoice {
-  let saved: Partial<Record<keyof DashboardChoice, unknown>> | null = null
+const DASHBOARD_CHOICE = 'living-plan-progress'
+
+function savedChoice(): Record<string, unknown> {
   try {
-    saved = JSON.parse(window.localStorage.getItem('living-plan-progress') || '{}')
+    const saved: unknown = JSON.parse(window.localStorage.getItem(DASHBOARD_CHOICE) || '{}')
+    return saved && typeof saved === 'object' ? (saved as Record<string, unknown>) : {}
   } catch {
     // Nothing usable is saved.
-  }
-  return {
-    view: saved?.view === 'detailed' ? 'detailed' : 'general',
-    range: DASHBOARD_RANGES.find((item) => item.id === saved?.range)?.id ?? 'all',
-    projects: Array.isArray(saved?.projects) ? saved.projects.filter((key: unknown) => typeof key === 'string') : [],
+    return {}
   }
 }
 
-/** Saves a part of it. A browser that refuses storage keeps the choice until the page closes. */
-export function saveDashboardChoice(choice: Partial<DashboardChoice>): void {
+export function readDashboardChoice(): DashboardChoice {
+  const saved = savedChoice()
+  // Until 2.64.0 the period was `range`, and any choice saved "all" there, also when nobody chose it.
+  const period = saved.period ?? (saved.range === 'all' ? undefined : saved.range)
+  return {
+    view: saved.view === 'detailed' ? 'detailed' : 'general',
+    range: DASHBOARD_RANGES.find((item) => item.id === period)?.id ?? 'day',
+    projects: Array.isArray(saved.projects) ? saved.projects.filter((key: unknown) => typeof key === 'string') : [],
+  }
+}
+
+/** Saves a part of it, and leaves out what nobody chose. A browser that refuses storage keeps the choice until the page closes. */
+export function saveDashboardChoice({ range, ...choice }: Partial<DashboardChoice>): void {
   try {
-    window.localStorage.setItem('living-plan-progress', JSON.stringify({ ...readDashboardChoice(), ...choice }))
+    window.localStorage.setItem(DASHBOARD_CHOICE, JSON.stringify({ ...savedChoice(), ...choice, ...(range && { period: range }) }))
   } catch {
     // Nothing to save to.
   }

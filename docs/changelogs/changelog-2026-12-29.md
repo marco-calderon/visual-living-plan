@@ -116,3 +116,22 @@ Each project can have its own color and icon.
 ### Notes
 
 A project has a gray folder until you choose. Local plans need the service to run this version.
+
+## 2.65.0
+
+**PR:** [#262](https://github.com/marco-calderon/visual-living-plan/pull/262)
+
+**Bump:** minor
+
+### Summary
+
+The dashboard starts with the plans of today.
+
+### Improvements
+
+- When you did not choose a period, the filter shows Today, not All. A period that you choose stays on your device, All too.
+- A project that you make shows at once, also when the filter is on a period.
+
+### Notes
+
+If you had chosen All before this version, choose it one more time. An older plan that waits for your answer is hidden while the filter is on Today. Local plans need the service to run this version.
