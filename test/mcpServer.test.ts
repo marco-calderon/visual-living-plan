@@ -208,7 +208,8 @@ test('MCP endpoint refuses a request without a token and points to its metadata'
   }
 })
 
-test('an agent signs in with OAuth and drives a plan with the plan tools over MCP 2026-07-28', async () => {
+// Three of its waits run to their one-second end, so on a busy computer it needs more than the usual 5 seconds.
+test('an agent signs in with OAuth and drives a plan with the plan tools over MCP 2026-07-28', { timeout: 30_000 }, async () => {
   const service = await startService()
   const endpoint = new URL(`${service.registry.url}/mcp`)
   const auth = new TestAuthProvider()
@@ -348,8 +349,7 @@ test('an agent signs in with OAuth and drives a plan with the plan tools over MC
   } finally {
     await stopService(service)
   }
-  // Three of its waits run to their one-second end, so a busy computer passes the usual 5 seconds.
-}, 20_000)
+})
 
 test('a denied consent returns access_denied and issues no code', async () => {
   const service = await startService()
