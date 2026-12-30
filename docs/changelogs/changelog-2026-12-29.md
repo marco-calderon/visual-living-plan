@@ -75,3 +75,22 @@ The dashboard's filter menu also has your projects.
 ### Notes
 
 Search still finds plans of every project. Local plans need the service to run this version.
+
+## 2.63.1
+
+**PR:** [#260](https://github.com/marco-calderon/visual-living-plan/pull/260)
+
+**Bump:** patch
+
+### Summary
+
+The dashboard's filter menu and the comment popover stay as they are while they close.
+
+### Bugs fixed
+
+- The dashboard's filter menu moved to the right for a moment when it closed on a wide window. Now it fades out in its place.
+- The comment popover on a plan lost its title and its comments, and became shorter, while it faded out. Now it keeps them until it is gone.
+
+### Notes
+
+Local plans need the service to run this version.
