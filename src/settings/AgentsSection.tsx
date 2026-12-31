@@ -65,8 +65,8 @@ function lastUsed(at: number): string {
 }
 
 /**
- * Connect an agent: the MCP server first, with steps for each harness and the agents signed in to
- * this account, then the command line as the other way.
+ * Connect an agent: the MCP server, with steps for each harness, and the agents signed in to this
+ * account.
  */
 export function AgentsSection() {
   const queryClient = useQueryClient()
@@ -157,18 +157,6 @@ export function AgentsSection() {
         ) : null}
       </section>
 
-      <section className="settings-group" aria-labelledby="settings-cli">
-        <h3 id="settings-cli">Command line</h3>
-        <p className="settings-copy">
-          For an agent without MCP, the <code>live-plan</code> command does the same from a terminal. Sign the terminal
-          in once, then serve with <code>--cloud</code>.
-        </p>
-        <CopyLine code={`live-plan account login --url ${url.replace(/\/mcp$/, '')}`} label="the sign-in command" />
-        <CopyLine code="live-plan serve path/to/work.plan.md --cloud" label="the serve command" />
-        <p className="settings-meta">
-          The live-plan skill teaches an agent the plan format and both ways in: <code>live-plan skills install</code>.
-        </p>
-      </section>
     </>
   )
 }

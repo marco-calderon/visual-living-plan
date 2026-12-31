@@ -1,6 +1,6 @@
 /**
  * Sends errors on the hosted pages to PostHog (ADR 0047). Only `src/client.tsx` starts it, so the local
- * service and the CLI never do.
+ * service never does.
  *
  * It listens itself instead of turning on PostHog's own capture, which loads more code from PostHog
  * and can be switched on from its dashboard. PostHog loads after the page, and the errors thrown

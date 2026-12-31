@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
 import { copyFile, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -7,7 +6,7 @@ import { test } from 'node:test'
 import { Database } from 'bun:sqlite'
 import { accountSearch } from '../src/host/accountSearch.ts'
 import { publishPlanVersion } from '../src/host/planVersions.ts'
-import { formatDashboardSearch, highlightParts, searchSummary, throttle } from '../src/dashboardSearchView.ts'
+import { highlightParts, searchSummary, throttle } from '../src/dashboardSearchView.ts'
 import {
   dashboardSearchParams,
   parseSearchFuzzy,
@@ -109,7 +108,6 @@ test('a dashboard search matches plan titles and lists a title-only match', () =
   assert.equal(result.plans[1]?.openUrl, '/plans/aaaa1111/')
   assert.deepEqual(result.plans[1]?.titleMatched, [])
   assert.match(searchSummary(result), /^2 matches in 2 plans/)
-  assert.match(formatDashboardSearch(result), /^ {2}title {2}redis$/m)
 })
 
 test('terms in a plan title count toward every block of that plan', () => {
@@ -197,43 +195,6 @@ test('the local dashboard endpoint searches fuzzily when asked', async () => {
     await rm(home, { recursive: true, force: true })
   }
 })
-
-test('live-plan search --fuzzy finds a typo the exact search misses', { timeout: 30_000 }, async () => {
-  const home = await mkdtemp(join(tmpdir(), 'live-plan-fuzzy-cli-'))
-  const previousHome = process.env.LIVE_PLAN_HOME
-  process.env.LIVE_PLAN_HOME = home
-  const registry = await startRegistryServer({ home, port: 0, token: 'test-token-value' })
-  try {
-    const hosted = await registerHostedPlan(registry.url, registry.token, { planPath: examplePath, mode: 'watch', cwd: process.cwd() })
-    assert.equal((await runCli(home, ['search', '--url', hosted.url, '--query', 'reids'])).status, 2)
-    const fuzzy = await runCli(home, ['search', '--url', hosted.url, '--query', 'reids', '--fuzzy', '--json'])
-    assert.equal(fuzzy.status, 0, fuzzy.stderr)
-    const parsed = JSON.parse(fuzzy.stdout) as { fuzzy: boolean; versions: Array<{ hits: Array<{ blockId?: string }> }> }
-    assert.equal(parsed.fuzzy, true)
-    assert.ok(parsed.versions[0]?.hits.some((hit) => hit.blockId === 'fail-mode'))
-  } finally {
-    await registry.close()
-    if (previousHome === undefined) delete process.env.LIVE_PLAN_HOME
-    else process.env.LIVE_PLAN_HOME = previousHome
-    await rm(home, { recursive: true, force: true })
-  }
-})
-
-function runCli(home: string, args: string[]): Promise<{ status: number | null; stdout: string; stderr: string }> {
-  return new Promise((done, fail) => {
-    const child = spawn(process.execPath, ['src/cli.ts', ...args], {
-      cwd: resolve('.'),
-      env: { ...process.env, LIVE_PLAN_HOME: home },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    })
-    let stdout = ''
-    let stderr = ''
-    child.stdout.setEncoding('utf8').on('data', (chunk: string) => (stdout += chunk))
-    child.stderr.setEncoding('utf8').on('data', (chunk: string) => (stderr += chunk))
-    child.on('error', fail)
-    child.on('close', (status) => done({ status, stdout, stderr }))
-  })
-}
 
 test('the hosted dashboard endpoint runs the fuzzy search on the Worker', async () => {
   const db = new Database(':memory:')

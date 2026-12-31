@@ -1,5 +1,5 @@
 /**
- * Install the `live-plan` skill where coding agents look for skills (`live-plan skills install`).
+ * Install the `live-plan` skill where coding agents look for skills (`skills install` of the private entry).
  *
  * The skill ships in the package as `skills/live-plan`, beside `dist/`. Each harness reads skills
  * from a folder under the home directory, one folder per skill with a `SKILL.md`. An install

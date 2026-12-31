@@ -388,25 +388,6 @@ export function searchPlans(input: {
   }
 }
 
-/** Text listing for the CLI: one heading per version, one line per hit. */
-export function formatSearchResponse(result: SearchResponse): string {
-  const total = result.versions.reduce((sum, entry) => sum + entry.hits.length, 0)
-  const searched = result.versions.map((entry) => (entry.seq === 'live' ? 'live' : `v${entry.seq}`)).join(', ') || 'nothing'
-  if (total === 0) return `No matches for ${result.terms.map((term) => JSON.stringify(term)).join(' ')} in ${searched}.`
-  const lines: string[] = []
-  for (const entry of result.versions) {
-    if (entry.hits.length === 0) continue
-    const label = entry.seq === 'live' ? 'live' : `v${entry.seq}`
-    lines.push(`${label}  ${entry.title}${entry.parsed ? '' : '  (searched line by line: this version does not parse)'}`)
-    for (const hit of entry.hits) {
-      const where = [hit.type, hit.blockId ?? hit.title].filter(Boolean).join('  ')
-      lines.push(`  ${where}  L${hit.line}  ${hit.snippet}`)
-    }
-  }
-  lines.push(`${total} ${total === 1 ? 'match' : 'matches'} in ${searched}.${result.truncated ? ' More were left out.' : ''}`)
-  return lines.join('\n')
-}
-
 function planUnits(source: string): Unit[] | null {
   let body: string
   let blocks: PlanBlock[]

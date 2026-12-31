@@ -474,11 +474,6 @@ function DesktopAppGroup() {
           Install skills
         </Button>
       </SettingsRow>
-      <SettingsRow title="Command line tool" description="Put live-plan on your PATH, running the copy inside the app.">
-        <Button nativeButton={false} render={<a href="living-plan://setup/cli" />}>
-          Install
-        </Button>
-      </SettingsRow>
       <SettingsRow
         title="Updates"
         description="The app installs new versions by itself and shows the download in the window. Check now to see if one is out."
@@ -510,8 +505,7 @@ function AccountSection({ account, errorCode }: { account: AccountPayload; error
           title="Connect an agent"
           description={
             <>
-              Agents publish plans here through the MCP server, or from a terminal with{' '}
-              <code>live-plan serve path/to/work.plan.md --cloud</code>. Settings, Agents, has the steps. Loopback plans
+              Agents publish plans here through the MCP server. Settings, Agents, has the steps. Plans on your own computer
               stay separate and do not require this account.
             </>
           }

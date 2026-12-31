@@ -1,6 +1,5 @@
 import './logHome.ts'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -22,7 +21,6 @@ import { startRegistryServer } from '../src/registryService.ts'
 import { startLivingPlanServer } from '../src/server.ts'
 
 const fixture = join(import.meta.dir, '..', 'examples', 'rate-limit.plan.md')
-const repoRoot = join(import.meta.dir, '..')
 
 test('the client log script parses and names no page control', () => {
   const script = clientLogScript('/plans/abc/api/logs')
@@ -161,70 +159,6 @@ test('a broken fence and a missing day file are readable from disk', async () =>
   assert.equal(logs[0]?.level, 'log')
   assert.equal(logs[0]?.message, 'kept-from-file')
   assert.equal((await listLogs()).some((entry) => entry.message === 'kept-from-file'), false)
-  await clearLogs()
-})
-
-test('live-plan logs reads the files without a running service', async () => {
-  await clearLogs()
-  const home = appLogHome()
-  await recordLog({
-    level: 'error',
-    message: 'from-disk',
-    source: 'plan',
-    planId: 'abcd1234',
-    echo: false,
-  })
-  const cli = [join(repoRoot, 'src', 'cli.ts')]
-  const env = { ...process.env, LIVE_PLAN_LOG_HOME: home }
-  const listed = spawnSync(process.execPath, [...cli, 'logs', '--level', 'error'], {
-    cwd: repoRoot,
-    env,
-    encoding: 'utf8',
-    timeout: 20_000,
-  })
-  assert.equal(listed.status, 0, listed.stderr)
-  assert.match(listed.stdout, /from-disk/)
-
-  const plan = spawnSync(process.execPath, [...cli, 'logs', '--url', 'http://127.0.0.1:9/plans/abcd1234/', '--day', '2020-01-02'], {
-    cwd: repoRoot,
-    env,
-    encoding: 'utf8',
-    timeout: 20_000,
-  })
-  assert.equal(plan.status, 0, plan.stderr)
-  assert.match(plan.stdout, /from-disk/)
-
-  const missingUrl = spawnSync(process.execPath, [...cli, 'logs', '--url', 'http://127.0.0.1:9/'], {
-    cwd: repoRoot,
-    env,
-    encoding: 'utf8',
-    timeout: 20_000,
-  })
-  assert.equal(missingUrl.status, 1)
-  assert.match(missingUrl.stderr, /Omit --url/)
-
-  const badDay = spawnSync(process.execPath, [...cli, 'logs', '--day', '2026-13-40'], {
-    cwd: repoRoot,
-    env,
-    encoding: 'utf8',
-    timeout: 20_000,
-  })
-  assert.equal(badDay.status, 1)
-  assert.match(badDay.stderr, /YYYY-MM-DD/)
-
-  const empty = await mkdtemp(join(tmpdir(), 'live-plan-empty-logs-'))
-  try {
-    const none = spawnSync(process.execPath, [...cli, 'logs'], {
-      cwd: repoRoot,
-      env: { ...process.env, LIVE_PLAN_LOG_HOME: empty },
-      encoding: 'utf8',
-      timeout: 20_000,
-    })
-    assert.equal(none.status, 0, none.stderr)
-    assert.match(none.stdout, /No logs\./)
-  } finally {
-    await rm(empty, { recursive: true, force: true })
-  }
   await clearLogs()
 })
 

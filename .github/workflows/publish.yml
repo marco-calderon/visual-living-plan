@@ -1,27 +1,18 @@
 name: Publish
 
-# Publishes visual-living-plan to npm, and builds the Mac app, for each release.
-# Uses npm trusted publishing (OIDC), so no NPM_TOKEN is stored in the repo.
-# Requires id-token: write, npm >= 11.5.1, and a trusted publisher on npm for
-# the visual-living-plan package pointing at this workflow (publish.yml).
+# Makes the GitHub release, and builds the Mac app for it.
 #
-# Two ways to release:
-# - Push to (or merge a pull request into) the `releases` branch, for example
-#   `git push origin main:releases`. The version is package.json's at the pushed commit.
-#   After the tests pass, the release job publishes GitHub release vX.Y.Z at that commit,
-#   titled "Living Plan X.Y.Z", with that version's section of docs/changelogs/ as its text.
-#   A pushed commit that already has tag vX.Y.Z is not released again. A version whose tag
-#   is on another commit stops the run: bump the version first.
-# - Publish a GitHub release by hand (tag "v0.1.0" or "0.1.0"). desktop.yml runs on its own.
+# Push to (or merge a pull request into) the `releases` branch, for example
+# `git push origin main:releases`. The version is package.json's at the pushed commit. After the unit
+# and e2e tests pass, the release job publishes GitHub release vX.Y.Z at that commit, titled
+# "Living Plan X.Y.Z", with that version's section of docs/changelogs/ as its text. A pushed commit
+# that already has tag vX.Y.Z is not released again. A version whose tag is on another commit stops
+# the run: bump the version first.
 #
-# A release that a workflow creates with the default GITHUB_TOKEN does not start other
-# workflows, so on a push this workflow calls desktop.yml itself (workflow_call). The npm
-# publish stays in this file, because npm checks the trusted publisher against the workflow
-# that starts the run, not one it calls.
-# The unit and e2e tests in test.yml run first. A failure stops the release.
+# A release that a workflow creates with the default GITHUB_TOKEN does not start other workflows, so
+# this workflow calls desktop.yml itself (workflow_call). A release published by hand starts
+# desktop.yml on its own, and does not need this workflow.
 on:
-  release:
-    types: [published]
   push:
     branches: [releases]
 
@@ -48,22 +39,15 @@ jobs:
       tag: ${{ steps.tag.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
-        if: github.event_name == 'push'
         with:
           fetch-depth: 0
           fetch-tags: true
 
-      # A published release: its own tag. A push: v + package.json's version, released here.
+      # v + package.json's version.
       - name: Tag
         id: tag
-        env:
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
-          if [ "$GITHUB_EVENT_NAME" = release ]; then
-            echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
           version="$(jq -r .version package.json)"
           tag="v$version"
           if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
@@ -80,7 +64,7 @@ jobs:
       # The release text is this version's section of docs/changelogs/, without its Bump line.
       # Without one, GitHub writes notes from the merged pull requests.
       - name: Publish the GitHub release
-        if: github.event_name == 'push' && steps.tag.outputs.tag != ''
+        if: steps.tag.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.tag.outputs.tag }}
@@ -106,49 +90,9 @@ jobs:
           fi
           echo "Published: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
 
-  publish:
-    needs: release
-    if: needs.release.outputs.tag != ''
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          registry-url: https://registry.npmjs.org
-
-      # prepack runs `npm run build`, and scripts/build-cli.mjs bundles with `bun build`.
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: package.json
-
-      # Trusted publishing needs npm >= 11.5.1.
-      - run: npm install -g npm@latest
-
-      - run: npm ci
-      - run: npm run typecheck
-
-      - name: Set version from the release tag
-        env:
-          TAG: ${{ needs.release.outputs.tag }}
-        run: npm version "${TAG#v}" --no-git-tag-version --allow-same-version
-
-      # Stops the release when dist/ imports a package that is only a devDependency.
-      - name: Run the packed CLI with production dependencies only
-        run: npm run check:packed
-
-      # prepack compiles dist/cli.js and the workflow client into the tarball.
-      - name: Publish to npm
-        run: npm publish --access public
-
-  # A published release starts desktop.yml by itself. A release made above does not, so call it.
   desktop:
     needs: release
-    if: github.event_name == 'push' && needs.release.outputs.tag != ''
+    if: needs.release.outputs.tag != ''
     permissions:
       contents: write
     uses: ./.github/workflows/desktop.yml

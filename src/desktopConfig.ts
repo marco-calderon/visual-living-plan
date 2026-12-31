@@ -4,7 +4,7 @@
  * version whose release notes were last seen ([ADR 0042]).
  *
  * The file is `desktop.json` in the config home, beside `cloud.json`. The app reads and writes it
- * through `live-plan desktop state` and `live-plan desktop configure`. The CLI reads it to know
+ * through `desktop state` and `desktop configure` of the private entry. The service reads it to know
  * which hosted pages the app can show (`src/desktopApp.ts`).
  *
  * [ADR 0038]: ../docs/architecture/decisions/0038-desktop-setup-and-cloud.md
@@ -135,7 +135,7 @@ export async function writeDesktopConfig(config: DesktopConfig, home = defaultRe
 }
 
 /**
- * Apply a change from the setup screen. `fallbackCloudUrl` is the host the CLI is signed in to, used
+ * Apply a change from the setup screen. `fallbackCloudUrl` is the host a version before 3.0 signed in to, used
  * when cloud is chosen and the config names no host. `version` is the running app's, recorded as
  * `notesSeen` when setup finishes the first time. Throws when a value is not one the app accepts.
  */

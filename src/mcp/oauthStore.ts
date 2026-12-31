@@ -25,7 +25,7 @@ const MAX_PENDING = 100
 
 export type GrantSummary = OAuthClient & { lastIssuedAt: number | null; live: boolean }
 
-/** The store on this machine. It also lists and signs out agents for `live-plan mcp`. */
+/** The store on this machine. It also lists and signs out agents for the Settings tab. */
 export type LocalOAuthStore = OAuthStore & {
   /** Agents that were allowed, newest first. */
   listGrants(now?: number): GrantSummary[]

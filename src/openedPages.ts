@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path'
 import { defaultRegistryHome } from './configHome'
 
 /**
- * Plan pages the CLI has already opened in a browser.
+ * Plan pages the service has already opened in a browser.
  * `serve` and `review` open a plan page only the first time, so stopping and
  * resuming an agent does not pile up tabs.
  */

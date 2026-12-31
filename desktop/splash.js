@@ -4,7 +4,7 @@
 // The fragment says what to do:
 //   (none)          setup if it never ran, else open the saved mode
 //   #setup          the setup screen
-//   #setup=skills   the setup screen at one section: mode, look, cli, or skills
+//   #setup=skills   the setup screen at one section: mode, look, or skills
 //   #mode=cloud     switch to that mode (local or cloud), remember it, and open it
 const invoke = window.__TAURI__?.core?.invoke
 const $ = (id) => document.getElementById(id)
@@ -16,7 +16,7 @@ const useLocal = $('use-local')
 const openSetup = $('open-setup')
 const setup = $('setup')
 
-/** What `live-plan desktop state` last printed. */
+/** What `desktop state` last printed. */
 let state = null
 /** The mode chosen on the setup screen, saved when it is finished. */
 let chosenMode = 'local'
@@ -156,35 +156,6 @@ function buildLook() {
   )
 }
 
-function paintCli() {
-  const cli = state.cli
-  const install = $('cli-install')
-  const hint = $('cli-hint')
-  $('cli-detail').textContent = cli.other ?? cli.path
-  hint.hidden = true
-  install.hidden = false
-  install.textContent = 'Install'
-  if (cli.other) {
-    $('cli-status').textContent = 'live-plan is already installed by something else'
-    install.hidden = true
-  } else if (cli.installed) {
-    $('cli-status').textContent = 'Installed'
-    install.textContent = 'Reinstall'
-  } else if (cli.stale) {
-    $('cli-status').textContent = 'Installed, but it runs another copy of the app'
-    install.textContent = 'Update'
-  } else if (cli.present) {
-    $('cli-status').textContent = 'Installed, but that folder is not on your PATH'
-    install.textContent = 'Reinstall'
-  } else {
-    $('cli-status').textContent = 'Not installed'
-  }
-  if (cli.hint && (cli.present || cli.stale)) {
-    hint.hidden = false
-    hint.textContent = `Add this line to your shell profile, such as ~/.zshrc:\n${cli.hint}`
-  }
-}
-
 function harnessRow(harness) {
   const item = document.createElement('li')
   const row = document.createElement('div')
@@ -235,23 +206,9 @@ async function installSkills(harnesses, button) {
   }
 }
 
-async function installCli() {
-  const error = $('cli-error')
-  const button = $('cli-install')
-  error.textContent = ''
-  button.disabled = true
-  try {
-    state.cli = await invoke('install_cli')
-    paintCli()
-  } catch (problem) {
-    error.textContent = message(problem)
-  }
-  button.disabled = false
-}
-
 // ---- Steps ----------------------------------------------------------------------------------
 
-const STEPS = ['mode', 'look', 'cli', 'skills']
+const STEPS = ['mode', 'look', 'skills']
 let step = 0
 
 function paintStep() {
@@ -305,12 +262,11 @@ function showSetup({ section, mode, problem } = {}) {
   chosenMode = mode ?? state.config.mode
   $('mode-title').textContent = state.config.setupDone ? 'Where your plans run' : 'Welcome to Living Plan'
   $('cloud-url').value = state.cloudUrl ?? ''
-  for (const id of ['mode-error', 'look-error', 'cli-error', 'skills-error']) $(id).textContent = ''
+  for (const id of ['mode-error', 'look-error', 'skills-error']) $(id).textContent = ''
   if (problem) $('mode-error').textContent = problem
   buildLook()
   paintMode()
   paintLook()
-  paintCli()
   paintSkills()
   step = Math.max(0, STEPS.indexOf(section))
   paintStep()
@@ -373,7 +329,6 @@ for (const button of document.querySelectorAll('[data-color-mode]')) {
     if (await save({ colorMode: button.dataset.colorMode }, 'look-error')) paintLook()
   })
 }
-$('cli-install').addEventListener('click', installCli)
 $('skills-all').addEventListener('click', (event) => installSkills([], event.currentTarget))
 $('next').addEventListener('click', next)
 $('back').addEventListener('click', () => goTo(step - 1))

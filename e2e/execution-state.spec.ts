@@ -66,7 +66,7 @@ test('a page follows the plan again after its service restarts', async ({ page }
   await execution(page, 'start', { step: 'Before the restart' })
   await expect(status(page)).toHaveAttribute('data-plan-status', 'executing')
 
-  // The service goes away, the way it does when the CLI restarts it for a new version.
+  // The service goes away, the way it does when the app restarts it for a new version.
   await server.stop()
   await expect(status(page)).toHaveAttribute('data-plan-connection', 'reconnecting')
   // A drop longer than a moment says so, because the status shown may be out of date.

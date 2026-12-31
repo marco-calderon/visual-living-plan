@@ -7,8 +7,8 @@
 //! `living-plan://` link asked for. Pages on those two hosts stay in app windows; other links open
 //! in the default browser.
 //!
-//! The app keeps no settings logic. Its commands run the CLI it ships (`live-plan desktop ...`,
-//! `live-plan skills ...`) and hand the answer to the setup screen.
+//! The app keeps no settings logic. Its commands run the service entry it ships (`cli.js desktop ...`,
+//! `skills ...`) and hand the answer to the setup screen.
 //!
 //! It updates itself from GitHub releases (ADR 0041, `update.rs`). What it has to say about that, and
 //! the release notes of a newer minor version, show in the page as the app's own notices (ADR 0042):
@@ -210,7 +210,7 @@ async fn cli_json(
     .map_err(|error| error.to_string())?
 }
 
-/// The app's config and what setup can offer: `live-plan desktop state`.
+/// The app's config and what setup can offer: `desktop state`.
 #[tauri::command]
 async fn desktop_state(app: AppHandle) -> Result<Value, String> {
     let state = cli_json(
@@ -223,7 +223,7 @@ async fn desktop_state(app: AppHandle) -> Result<Value, String> {
     Ok(state)
 }
 
-/// Change the config: `live-plan desktop configure`. Answers with the new state.
+/// Change the config: `desktop configure`. Answers with the new state.
 #[tauri::command]
 async fn configure(app: AppHandle, patch: Value) -> Result<Value, String> {
     let state = cli_json(
@@ -241,18 +241,7 @@ async fn configure(app: AppHandle, patch: Value) -> Result<Value, String> {
     Ok(state)
 }
 
-/// Put `live-plan` on the PATH, running the CLI in this app: `live-plan desktop install-cli`.
-#[tauri::command]
-async fn install_cli(app: AppHandle) -> Result<Value, String> {
-    cli_json(
-        app,
-        vec!["desktop".into(), "install-cli".into(), "--json".into()],
-        "Could not install the command line tool",
-    )
-    .await
-}
-
-/// Copy the live-plan skill into agent harnesses: `live-plan skills install`.
+/// Copy the live-plan skill into agent harnesses: `skills install`.
 #[tauri::command]
 async fn install_skills(app: AppHandle, harnesses: Vec<String>) -> Result<Value, String> {
     let mut args: Vec<String> = vec!["skills".into(), "install".into(), "--json".into()];
@@ -454,7 +443,7 @@ async fn open_page(app: AppHandle, host: Host, page: Page) {
     }
 }
 
-/// Links the system hands over, from the CLI or any other program. Only links that open a page
+/// Links the system hands over, from the plan service or any other program. Only links that open a page
 /// count here. A link that changes what the app does must come from a page in an app window.
 fn open_links(app: &AppHandle, urls: Vec<Url>) {
     for link in urls.iter().filter_map(AppLink::parse) {
@@ -847,7 +836,6 @@ pub fn run() {
             connect,
             desktop_state,
             configure,
-            install_cli,
             install_skills
         ])
         .setup(|app| {

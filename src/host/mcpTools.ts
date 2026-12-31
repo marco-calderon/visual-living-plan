@@ -25,7 +25,7 @@ const MAX_SOURCE_CHARS = 1_000_000
 export const HOSTED_SERVER_INSTRUCTIONS = `Living Plan shows a plan you write as a page a person reads and answers, on their Living Plan account.
 
 1. Call plan_format once to learn the format, unless you have the live-plan skill. Write the plan in that .plan.md format.
-2. Name the project in the frontmatter, as \`project: <repository or product name>\`: the dashboard groups plans by it. When list_projects has a name that fits, use exactly that name. Call serve_plan with the source. A plan with an error is refused with what to fix; fix it and call again. Otherwise it returns the plan id and the page URL. Give the URL to the person. This server cannot open it on their computer. When you run on that computer and can run commands, open it once after the first serve_plan, and again when the person asks: \`bunx visual-living-plan@latest open <url>\`. It opens in the Living Plan desktop app when installed, else in the installed web app, else in a browser tab. Without the CLI on macOS, run \`open "living-plan://cloud/plans/<id>"\`, and \`open <url>\` for a browser tab when that fails. Do not open it again to show a change: the open page follows each serve_plan.
+2. Name the project in the frontmatter, as \`project: <repository or product name>\`: the dashboard groups plans by it. When list_projects has a name that fits, use exactly that name. Call serve_plan with the source. A plan with an error is refused with what to fix; fix it and call again. Otherwise it returns the plan id and the page URL. Give the URL to the person. This server cannot open it on their computer. When you run on that computer and can run commands, open it once after the first serve_plan, and again when the person asks. On macOS, run \`open "living-plan://cloud/plans/<id>"\`, which opens the Living Plan desktop app; when that fails, run \`open <url>\` for a browser tab. On Linux, run \`xdg-open <url>\`. On Windows, run \`start "" <url>\`. Do not open it again to show a change: the open page follows each serve_plan.
 3. Call wait_for_events with the plan id, again and again. Each call returns what the person submitted: answers (interaction), comments (comment), verdicts (review), and their own edits to the plan (edit, with the new source). An empty list means nothing came in yet; call it again. A client that speaks the MCP tasks extension gets a task back at once and polls it, so the wait does not hold up the agent.
 4. Answer each comment with reply_to_comment. To show progress, call serve_plan again with the plan id and the new source.
 5. Call set_mode with review when you need the person to approve, deny, or ask for another iteration. After an iterate verdict, update the plan and call it again. The person can comment at any time, without a mode change.
@@ -145,7 +145,7 @@ type AgentSocket = {
 }
 
 /**
- * Listen on the plan object's agent socket, as `events --cloud` does, until the person submits
+ * Listen on the plan object's agent socket, until the person submits
  * something, the timeout passes, or the call is cancelled. The open socket is what shows the agent
  * connected on the page. Submissions that reach a call still open are acked; a cancelled call leaves
  * them queued for the next one.

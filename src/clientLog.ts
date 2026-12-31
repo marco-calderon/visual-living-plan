@@ -1,6 +1,6 @@
 /**
  * Invisible capture for development. The page does not render these messages.
- * `live-plan logs` reads what this posts.
+ * `src/serviceLog.ts` saves what this posts.
  */
 export function clientLogScript(endpoint: string): string {
   const target = JSON.stringify(endpoint)

@@ -177,8 +177,3 @@ export async function lanOff(entryFile: string, home = defaultRegistryHome()): P
   console.log(formatLanReport(await describeLan(home)))
   return 0
 }
-
-export async function lanStatus(home = defaultRegistryHome()): Promise<number> {
-  console.log(formatLanReport(await describeLan(home)))
-  return 0
-}

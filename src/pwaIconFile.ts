@@ -7,7 +7,7 @@ import { pwaIconName } from './pwaIcons'
  * Disk reads for the local plan service. The hosted Worker serves the same
  * files as static assets, and the browser only needs the paths in `pwaIcons.ts`.
  *
- * Look beside this module (`dist/icons/` after the CLI build) and then in
+ * Look beside this module (`dist/icons/` after the build) and then in
  * `public/icons/` when the service runs from source.
  */
 

@@ -11,7 +11,7 @@
  *   src-tauri/web/        notices.js: src/desktopNotices.ts as one script, which the app runs in every
  *                         window for the update notice and What's new (ADR 0042). The app compiles it in.
  *
- * The app runs `living-plan-bun service/dist/cli.js dashboard --json --any-version`, so it needs
+ * The app runs `living-plan-bun service/dist/cli.js dashboard --json --keep-newer`, so it needs
  * neither Bun nor the npm package on the machine.
  *
  * --skip-build      Reuse dist/ from an earlier `bun run build`.
@@ -35,7 +35,7 @@ export const SERVICE_ASSETS: ReadonlyArray<readonly [string, string]> = [
   ['dist/planPage.css', 'dist/planPage.css'],
   ['dist/shellWorker.js', 'dist/shellWorker.js'],
   ['docs/changelogs', 'docs/changelogs'],
-  // `live-plan skills install` copies this into agent harnesses (`src/agentSkills.ts`).
+  // `skills install` copies this into agent harnesses (`src/agentSkills.ts`).
   ['skills/live-plan', 'skills/live-plan'],
   // `src/elkRuntime.node.ts` evaluates elk's worker from disk, so the bundle cannot inline it.
   ['node_modules/elkjs/package.json', 'node_modules/elkjs/package.json'],

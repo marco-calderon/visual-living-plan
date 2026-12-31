@@ -20,8 +20,8 @@ behavior or packaging change.
 | Change | Bump |
 |---|---|
 | Bug fix, small UX tweak, install/script clarity, skill or guideline for this repo | **patch** (`0.2.1` → `0.2.2`) |
-| New feature, new CLI command/flag, notable UX, additive package surface | **minor** (`0.2.1` → `0.3.0`) |
-| Breaking CLI, API, plan schema, or install contract | **major** (`0.2.1` → `1.0.0`) |
+| New feature, new MCP tool or argument, notable UX | **minor** (`0.2.1` → `0.3.0`) |
+| Breaking MCP tool, API, plan schema, or install contract | **major** (`0.2.1` → `1.0.0`) |
 
 Bump once per PR. Prefer the highest tier that applies. Keep the version in
 `package-lock.json` in sync (`npm version <patch|minor|major> --no-git-tag-version`

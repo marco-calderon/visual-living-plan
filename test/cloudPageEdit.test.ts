@@ -1,14 +1,8 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { test } from 'node:test'
 import { Database } from 'bun:sqlite'
 import { allows } from '../src/host/access.ts'
 import { editSource, initPlan, pendingEvents, planView, putExecution, putSource, StaleRevision, type PlanSql } from '../src/host/planRoom.ts'
-import { uploadSource } from '../src/cloudClient.ts'
-import { readCloudFile, writeCloudFile } from '../src/cloudStore.ts'
-import { pullPageEdit } from '../src/pageEditPull.ts'
 
 function sqlOf(db: Database): PlanSql {
   return {
@@ -76,37 +70,4 @@ test('an agent upload that missed a page edit is refused instead of overwriting 
   assert.equal(putSource(sql, { markdown: '# Page\n', revision: 0 }).revision, 1)
   // After that, a normal upload goes through.
   assert.equal(putSource(sql, { markdown: '# Agent\n', revision: 1 }).revision, 2)
-})
-
-test('the CLI does not retry an upload over a page edit', async () => {
-  let calls = 0
-  const fetchImpl: typeof fetch = async () => {
-    calls += 1
-    return Response.json({ revision: 3, pageEdit: true }, { status: 409 })
-  }
-  await assert.rejects(
-    () => uploadSource({ planUrl: 'https://plans.example/plans/abc12345/', token: 't', markdown: '# A\n', revision: 1, fetchImpl }),
-    /edited this plan on the page/,
-  )
-  assert.equal(calls, 1)
-})
-
-test('events writes a hosted page edit into the plan file and remembers its revision', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'live-plan-pull-'))
-  try {
-    const planPath = join(home, 'demo.plan.md')
-    await writeFile(planPath, '# Old\n')
-    await writeCloudFile(
-      { plans: { abc12345: { id: 'abc12345', url: 'https://plans.example/plans/abc12345/', token: 't', planPath, revision: 1 } } },
-      home,
-    )
-    const written = await pullPageEdit('https://plans.example/plans/abc12345', { source: '# New\n', revision: 4 }, home)
-    assert.equal(written, planPath)
-    assert.equal(await readFile(planPath, 'utf8'), '# New\n')
-    assert.equal((await readCloudFile(home)).plans.abc12345?.revision, 4)
-    // A local plan's edit has no source; the service already wrote the file.
-    assert.equal(await pullPageEdit('https://plans.example/plans/abc12345/', { by: 'page' }, home), null)
-  } finally {
-    await rm(home, { recursive: true, force: true })
-  }
 })

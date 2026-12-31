@@ -1,9 +1,8 @@
-//! Find the plan service on this machine, or start it, with the CLI bundled in the app.
+//! Find the plan service on this machine, or start it, with the service bundled in the app.
 //!
-//! The app runs `living-plan-bun service/dist/cli.js dashboard --json --any-version`. That command
-//! returns a running service whatever its version, so the app never restarts one that agents
-//! started with another CLI version. When none is running it starts this app's copy, detached like
-//! any CLI start, so the service outlives the window as it outlives `live-plan dashboard`.
+//! The app runs `living-plan-bun service/dist/cli.js dashboard --json --keep-newer`. That command
+//! returns the running service, and replaces one that is older than the app, which is how an app
+//! update reaches the service. When none is running it starts this app's copy, detached, so the service outlives the window as the MCP server for agents.
 
 use std::io::Read;
 use std::path::PathBuf;
@@ -74,13 +73,13 @@ fn web_url(raw: &str) -> Result<Url, String> {
 pub fn start(app: &AppHandle) -> Result<Service, String> {
     let stdout = run_cli(
         app,
-        &["dashboard", "--json", "--any-version"],
+        &["dashboard", "--json", "--keep-newer"],
         "The plan service did not start",
     )?;
     parse_dashboard_output(&stdout)
 }
 
-/// Run the CLI shipped in the app and return what it printed. `failure` opens the error message
+/// Run the service entry shipped in the app and return what it printed. `failure` opens the error message
 /// when the command exits non-zero, followed by the end of what it wrote to stderr.
 pub fn run_cli(app: &AppHandle, args: &[&str], failure: &str) -> Result<String, String> {
     let runtime = runtime_path()?;

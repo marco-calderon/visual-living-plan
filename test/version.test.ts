@@ -25,10 +25,19 @@ function run(args: string[]) {
 
 test('--version and -v print the package version and exit', async () => {
   const version = await packageVersion()
-  for (const args of [['--version'], ['-v'], ['serve', '--version']]) {
+  for (const args of [['--version'], ['-v']]) {
     const result = run(args)
     assert.equal(result.status, 0, result.stderr)
     assert.equal(result.stdout, `${version}\n`)
     assert.equal(result.stderr, '')
+  }
+})
+
+test('the private entry has no plan commands and points to the MCP server', () => {
+  for (const args of [[], ['serve', 'examples/rate-limit.plan.md'], ['--help'], ['lan', 'status']]) {
+    const result = run(args)
+    assert.equal(result.status, 1, args.join(' '))
+    assert.equal(result.stdout, '')
+    assert.match(result.stderr, /Agents use the MCP server/)
   }
 })

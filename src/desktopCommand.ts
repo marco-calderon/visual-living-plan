@@ -1,20 +1,19 @@
 /**
- * `live-plan desktop` and `live-plan skills`: what the desktop app's setup screen runs ([ADR 0038]).
+ * `desktop` and `skills` of the private entry (`src/cli.ts`): what the desktop app's setup screen runs ([ADR 0038]).
  *
  *   desktop state                 one JSON line: the app's config, what setup can offer, and the
  *                                 release notes to show when this is a newer minor ([ADR 0042])
  *   desktop configure --json {}   change the config, then print the same line
- *   desktop install-cli           put `live-plan` on the PATH, running this install
  *   skills list                   where the live-plan skill is and is not installed
  *   skills install                copy the skill into agent harnesses
  *
- * The app keeps no logic of its own for these. It runs the CLI it ships and shows the answer.
+ * The app keeps no logic of its own for these. It runs the entry it ships and shows the answer.
  *
  * [ADR 0038]: ../docs/architecture/decisions/0038-desktop-setup-and-cloud.md
  * [ADR 0042]: ../docs/architecture/decisions/0042-update-notices-and-whats-new.md
  */
 import { AGENT_HARNESSES, harnessStatuses, installSkill, type HarnessStatus } from './agentSkills'
-import { currentLauncherEnv, installLauncher, launcherStatus, type LauncherStatus, type LauncherTarget } from './cliLauncher'
+import { removeOldLaunchers } from './oldLaunchers'
 import { loadVersionNotes } from './changelog'
 import { readCloudFile } from './cloudStore'
 import { globalThemeConfigPath } from './configHome'
@@ -32,11 +31,10 @@ import { ACCENT_PRESETS, loadThemeConfig, saveThemeConfig } from './theme'
 export type DesktopState = {
   version: string
   config: DesktopConfig
-  /** The hosted app the window opens in cloud mode: the configured host, else the one the CLI is signed in to. */
+  /** The hosted app the window opens in cloud mode: the configured host, else the one an older command line tool signed in to. */
   cloudUrl: string | null
   /** The look plans on this machine start with. */
   theme: { accent: string; diffsTheme: string }
-  cli: LauncherStatus
   harnesses: HarnessStatus[]
   accents: Array<{ label: string; accent: string }>
   syntaxThemes: Array<{ id: string; label: string; description: string; light: DiffsThemeSample; dark: DiffsThemeSample }>
@@ -46,7 +44,6 @@ export type DesktopState = {
 
 export type DesktopCommandContext = {
   version: string
-  target: LauncherTarget
   /** The `docs/changelogs` directory beside this install. What's new reads it. */
   changelogs?: string
 }
@@ -63,11 +60,10 @@ async function signedInCloudUrl(): Promise<string | null> {
 }
 
 export async function desktopState(context: DesktopCommandContext): Promise<DesktopState> {
-  const [config, signedIn, theme, env, harnesses] = await Promise.all([
+  const [config, signedIn, theme, harnesses] = await Promise.all([
     readDesktopConfig(),
     signedInCloudUrl(),
     loadThemeConfig(globalThemeConfigPath()),
-    currentLauncherEnv(),
     harnessStatuses(),
   ])
   return {
@@ -75,7 +71,6 @@ export async function desktopState(context: DesktopCommandContext): Promise<Desk
     config,
     cloudUrl: config.cloudUrl ?? signedIn,
     theme: { accent: theme.accent, diffsTheme: theme.diffsTheme },
-    cli: launcherStatus(context.target, env),
     harnesses,
     accents: ACCENT_PRESETS.map((preset) => ({ label: preset.label, accent: preset.accent })),
     syntaxThemes: DIFFS_THEME_PRESETS.map((preset) => ({
@@ -115,12 +110,14 @@ function fail(error: unknown): number {
   return 1
 }
 
-const DESKTOP_USAGE = `Usage: live-plan desktop <state | configure --json '{"mode":"cloud"}' | install-cli>`
+const DESKTOP_USAGE = `Usage: desktop <state | configure --json '{"mode":"cloud"}'>`
 
 export async function cmdDesktop(args: string[], context: DesktopCommandContext): Promise<number> {
   const action = args[0]
   try {
     if (action === 'state') {
+      // An older app put a `live-plan` launcher on the PATH. It would run this private entry now.
+      await removeOldLaunchers()
       console.log(JSON.stringify(await desktopState(context)))
       return 0
     }
@@ -145,15 +142,6 @@ export async function cmdDesktop(args: string[], context: DesktopCommandContext)
       console.log(JSON.stringify(await desktopState(context)))
       return 0
     }
-    if (action === 'install-cli') {
-      const status = await installLauncher(context.target, await currentLauncherEnv())
-      if (args.includes('--json')) console.log(JSON.stringify(status))
-      else {
-        console.log(`Installed live-plan to ${status.path}`)
-        if (status.hint) console.log(`That folder is not on your PATH. Add this line to your shell profile:\n  ${status.hint}`)
-      }
-      return 0
-    }
   } catch (error) {
     return fail(error)
   }
@@ -161,7 +149,7 @@ export async function cmdDesktop(args: string[], context: DesktopCommandContext)
   return 1
 }
 
-const SKILLS_USAGE = `Usage: live-plan skills <list | install [--harness <id>]... [--all]> [--json]
+const SKILLS_USAGE = `Usage: skills <list | install [--harness <id>]... [--all]> [--json]
 Harnesses: ${AGENT_HARNESSES.map((harness) => harness.id).join(', ')}
 install with no --harness copies the skill into every harness found on this machine.`
 
