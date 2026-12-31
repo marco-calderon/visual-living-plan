@@ -10,6 +10,8 @@ export type PlanDragOptions = {
   home: (ids: string[]) => string | null
   /** A press on a row, which can become a drag. New rows wait from here on. */
   onPress?: () => void
+  /** A drag begins. Rows that still move must be at their places when this returns. */
+  onLift?: () => void
   /** Dropped on the section of a project, or of "No project" (empty). It draws the plans there before it returns, so they can glide to it. */
   onDrop: (ids: string[], project: string) => void
 }
@@ -79,6 +81,7 @@ export function dragPlans(area: HTMLElement, options: PlanDragOptions): () => vo
     if (!press) return
     window.clearTimeout(press.timer)
     settle?.()
+    options.onLift?.()
     const { row, y } = press
     const ids = options.plansWith(press.id)
     const box = row.getBoundingClientRect()

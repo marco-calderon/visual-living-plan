@@ -33,6 +33,15 @@ export class Motion {
     })
   }
 
+  /** Everything stops where it is, until `resume`. */
+  pause(): void {
+    for (const one of this.moves) if (one.playState === 'running') one.pause()
+  }
+
+  resume(): void {
+    for (const one of this.moves) if (one.playState === 'paused') one.play()
+  }
+
   /** Puts everything at its place now. */
   end(): void {
     const { moves, leftovers } = this

@@ -233,3 +233,69 @@ test('a filter, a change of view, and reduced motion show changes at once', asyn
   await expect(page.locator('[data-plan="trail"]')).toContainText('3 of 7')
   await expectRest(page)
 })
+
+test('General: a change of order does not scroll the page', async ({ page }) => {
+  const { plan, push } = await open(page, 'General')
+  await page.setViewportSize({ width: 1280, height: 500 })
+  await page.evaluate(() => window.scrollTo(0, 120))
+  await page.waitForTimeout(100)
+  ask(plan('watering'))
+  await push()
+  await expectRest(page)
+  expect(await page.evaluate(() => window.scrollY)).toBe(120)
+})
+
+test('General: a click on a row that moves opens it', async ({ page }) => {
+  const { plan, push, speed } = await open(page, 'General')
+  await speed(0.05)
+  ask(plan('watering'))
+  await push()
+  await page.waitForTimeout(1200)
+  // The plan that moves to the top goes over the others.
+  const box = (await page.locator('[data-plan="watering"] .progress-steps').boundingBox())!
+  await page.mouse.move(box.x + 4, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.waitForTimeout(300)
+  await page.mouse.up()
+  await expect(page.locator('[data-plan="watering"] .dash-chevron')).toHaveAttribute('aria-expanded', 'true')
+  await speed(1)
+  await expectRest(page)
+})
+
+test('a read without news lets the movement go on', async ({ page }) => {
+  const { payload, plan, push, speed } = await open(page, 'General')
+  await speed(0)
+  payload.plans.splice(payload.plans.indexOf(plan('photos')), 1)
+  await push()
+  await expect(page.locator('.dash-leaving')).toHaveCount(1)
+  await push()
+  await expect(page.locator('.dash-leaving')).toHaveCount(1)
+  await speed(1)
+  await expectRest(page)
+})
+
+test('Detailed: a second change during the movement keeps the lines at their cards, and a zoom button works at once', async ({ page }) => {
+  const { payload, plan, push, speed } = await open(page, 'Detailed')
+  const gap = () =>
+    page.evaluate(() => {
+      const card = document.querySelector('[data-id="compost/s0"]')!.getBoundingClientRect()
+      const line = document.querySelector('.react-flow__edge[data-id^="compost/"] path')!.getBoundingClientRect()
+      return Math.round(line.x - card.right)
+    })
+  const rest = await gap()
+  await speed(0.1)
+  ask(plan('watering'))
+  await push()
+  await page.waitForTimeout(1200)
+  finishStep(plan('trail'), 2)
+  await push()
+  expect(Math.abs((await gap()) - rest)).toBeLessThanOrEqual(3)
+  await speed(1)
+  await expectRest(page)
+
+  await speed(0)
+  payload.plans.splice(payload.plans.indexOf(plan('photos')), 1)
+  await push()
+  await page.getByRole('button', { name: 'Zoom in' }).click()
+  expect(await page.locator('.react-flow__viewport').evaluate((view) => view.getAnimations().length)).toBe(0)
+})

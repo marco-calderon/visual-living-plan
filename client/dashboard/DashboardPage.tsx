@@ -318,7 +318,7 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
   }, [dashboard.dataUpdatedAt, moving]);
 
   // This device's copy can be days old. What the first read changes in it is not live.
-  const fresh = dashboard.dataUpdatedAt > 0;
+  const fresh = dashboard.dataUpdatedAt > 0 && !dashboard.data?.offline;
   const [live, setLive] = useState(false);
   useEffect(() => {
     if (!fresh) return;
@@ -577,7 +577,6 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
   const detailed = view === "detailed" && allPlans.length > 0;
   /** Only the plans changed in it, so what is another now is a live change. */
   const place = [filter, filterKey, grouping.on, searching, detailed, live && shift === "quiet"].join("|");
-  const drawn = useMemo(() => ({ plans, place }), [plans, place]);
   const count = (id: DashboardFilter) => listPlans(plans, id, reader).length;
   const rows = listPlans(plans, filter, reader);
   // Without a project on any plan there is nothing to group.
@@ -592,6 +591,9 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
     .map((project) => project.name)
     .filter((name) => filter === "all" && (chosen.length === 0 || chosen.includes(name.toLowerCase())));
   const groups = grouped ? groupPlans(rows, reader, emptyShown) : [];
+  /** The rows in their order. A read that changes neither it nor a step lets a movement go on. */
+  const order = grouped ? groups.map((group) => [group.key, ...group.plans.map((plan) => plan.id)].join(" ")).join("|") : rows.map((plan) => plan.id).join(" ");
+  const drawn = useMemo(() => ({ plans, place, order }), [plans, place, order]);
   const limit = showAll ? rows.length : Math.max(ROWS_SHOWN, listPlans(rows, "waiting", reader).length);
   const shown = rows.slice(0, limit);
   const hidden = rows.length - shown.length;
@@ -640,10 +642,8 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
     enabled: () => !offline && !asked && !managing,
     plansWith: (id) => (selected.includes(id) ? selected : [id]),
     home: (ids) => sharedProject(plansOf(ids)),
-    onPress: () => {
-      listMotion.end();
-      setMoving(true);
-    },
+    onPress: () => setMoving(true),
+    onLift: () => listMotion.end(),
     onDrop: (ids, project) => {
       const drop = { ids, project };
       // Drawn now, not after the answer, so the rows glide from where they were let go.
@@ -663,15 +663,21 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
   useEffect(() => {
     const now = () => dragging.current!;
     if (!listArea.current) return;
-    return dragPlans(listArea.current, {
+    const stopHolding = listMotion.holdForPress(listArea.current);
+    const stopDragging = dragPlans(listArea.current, {
       enabled: () => now().enabled(),
       plansWith: (id) => now().plansWith(id),
       home: (ids) => now().home(ids),
       onPress: () => now().onPress?.(),
+      onLift: () => now().onLift?.(),
       onDrop: (ids, project) => now().onDrop(ids, project),
     });
+    return () => {
+      stopHolding();
+      stopDragging();
+    };
     // The list is not there while the canvas is.
-  }, [detailed]);
+  }, [detailed, listMotion]);
 
   function clickRow(event: MouseEvent<HTMLLIElement>, id: string) {
     if (event.defaultPrevented) return;
@@ -866,7 +872,10 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
           before={(last, next) => {
             const area = listArea.current;
             if (!area) return null;
-            if (last.place === next.place && next.place.endsWith("true")) return listMotion.before(area, planChanges(last.plans, next.plans));
+            if (last.place === next.place && next.place.endsWith("true")) {
+              const changes = planChanges(last.plans, next.plans);
+              return changes.size === 0 && last.order === next.order ? null : listMotion.before(area, changes);
+            }
             listMotion.end();
             return null;
           }}

@@ -3,7 +3,14 @@ import type { PlanChange } from '../../src/liveChanges.ts'
 import { copyIcon, DRAW, highlight, LEAVE_MS, Motion, MOVE, type OldIcon } from '../../src/liveMotion.ts'
 
 type Place = { transform: string; width: string; height: string }
-type Line = { svg: SVGSVGElement; path: string; stroke: string; marker: string | null }
+type Line = {
+  svg: SVGSVGElement
+  /** How far a movement has it from its place now. */
+  off: { x: number; y: number }
+  path: string
+  stroke: string
+  marker: string | null
+}
 
 /** How the diagrams looked before a live change. */
 type FlowPicture = {
@@ -53,6 +60,7 @@ export class FlowMotion {
     const nodes = new Map(Array.from(host.querySelectorAll<HTMLElement>('.react-flow__node[data-id]'), (node) => [node.dataset.id!, { node, at: placeOf(node) }]))
     const viewport = host.querySelector('.react-flow__viewport')
     const view = viewport ? getComputedStyle(viewport).transform : ''
+    const lines = this.lines(host)
     this.end()
     if (reducedMotion() || nodes.size === 0) return null
     const icons = new Map<string, OldIcon>()
@@ -62,7 +70,7 @@ export class FlowMotion {
         if (icon) icons.set(`${plan}/${step}`, copyIcon(icon))
       }
     }
-    return { changes, nodes, lines: this.lines(host), icons, view }
+    return { changes, nodes, lines, icons, view }
   }
 
   private lines(host: HTMLElement): Map<string, Line> {
@@ -70,7 +78,9 @@ export class FlowMotion {
     for (const edge of host.querySelectorAll<SVGGElement>('.react-flow__edge[data-id]')) {
       const path = edge.querySelector<SVGPathElement>('.react-flow__edge-path')
       const svg = edge.ownerSVGElement
-      if (path && svg) lines.set(edge.dataset.id!, { svg, path: path.getAttribute('d') ?? '', stroke: path.style.stroke, marker: path.getAttribute('marker-end') })
+      if (!path || !svg) continue
+      const { e: x, f: y } = new DOMMatrixReadOnly(getComputedStyle(svg).transform)
+      lines.set(edge.dataset.id!, { svg, off: { x, y }, path: path.getAttribute('d') ?? '', stroke: path.style.stroke, marker: path.getAttribute('marker-end') })
     }
     return lines
   }
@@ -136,7 +146,8 @@ export class FlowMotion {
 
     for (const [id, line] of lines) {
       const old = oldLines.get(id)
-      const shift = old && shiftOf(old.path, line.path)
+      const between = old && shiftOf(old.path, line.path)
+      const shift = between && { x: between.x + old.off.x, y: between.y + old.off.y }
       if (!old || !shift) {
         this.showLine(line.svg)
         continue

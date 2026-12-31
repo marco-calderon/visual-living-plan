@@ -11,8 +11,8 @@ export type ListPicture = {
   rings: Map<string, string>
   /** The columns of steps the green line had reached. */
   reached: Set<Element>
-  /** The row that keeps its place in the window when rows above it come or go. */
-  anchor: HTMLElement | null
+  /** The page is scrolled, and what the person reads keeps its place when rows above it come or go. */
+  holds: boolean
   /** A menu is open on a project or a plan. It must not lag behind its button, so nothing moves. */
   still: boolean
 }
@@ -55,18 +55,19 @@ export class ListMotion {
     }
     // The browser would do this after the rows are measured. Safari does not do it at all, and a scroll from here stops its swipe.
     const holds = window.scrollY > 0 && CSS.supports('overflow-anchor', 'none')
-    const top = document.querySelector('.titlebar')?.getBoundingClientRect().bottom ?? 0
-    const anchor = holds ? items.find((item) => item.matches('li') && !changes.has(item.dataset.plan ?? '') && boxes.get(item)!.top >= top) : undefined
     if (holds) area.dataset.live = ''
-    return { changes, boxes, icons, rings, reached, anchor: anchor ?? null, still: area.querySelector('[data-popup-open]') !== null }
+    return { changes, boxes, icons, rings, reached, holds, still: area.querySelector('[data-popup-open]') !== null }
   }
 
   /** After the change is drawn, before it is painted. */
-  after(area: HTMLElement, { changes, boxes, icons, rings, reached, anchor, still }: ListPicture): void {
+  after(area: HTMLElement, { changes, boxes, icons, rings, reached, holds, still }: ListPicture): void {
     const { motion } = this
     motion.after(() => delete area.dataset.live)
-    if (anchor?.isConnected) {
-      const by = anchor.getBoundingClientRect().top - boxes.get(anchor)!.top
+    if (holds) {
+      const top = document.querySelector('.titlebar')?.getBoundingClientRect().bottom ?? 0
+      // Rows above that came or went push all the others alike. After a change of order some rows still are where they were, and the page stays there.
+      const pushes = Array.from(boxes).flatMap(([item, box]) => (item.isConnected && item.matches('li') && box.top >= top && !changes.has(item.dataset.plan ?? '') ? [item.getBoundingClientRect().top - box.top] : []))
+      const by = pushes.reduce((least, push) => (Math.abs(push) < Math.abs(least) ? push : least), pushes[0] ?? 0)
       if (Math.abs(by) >= 1) window.scrollBy({ top: by, behavior: 'instant' })
     }
     const inSight = (box: DOMRect) => box.bottom > 0 && box.top < window.innerHeight
@@ -134,6 +135,27 @@ export class ListMotion {
     area.after(list)
     this.motion.after(() => list.remove())
     this.motion.move(list, { opacity: [1, 0] }, { duration: 150 })
+  }
+
+  /** Rows wait while the mouse or a finger is down, so that a click ends on the row where it began. Returns a function that stops this. */
+  holdForPress(area: HTMLElement): () => void {
+    const resume = () => {
+      window.removeEventListener('pointerup', later)
+      window.removeEventListener('pointercancel', later)
+      this.motion.resume()
+    }
+    // The click comes after the release.
+    const later = () => window.setTimeout(resume)
+    const press = () => {
+      this.motion.pause()
+      window.addEventListener('pointerup', later)
+      window.addEventListener('pointercancel', later)
+    }
+    area.addEventListener('pointerdown', press, true)
+    return () => {
+      area.removeEventListener('pointerdown', press, true)
+      resume()
+    }
   }
 
   end(): void {

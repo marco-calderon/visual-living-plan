@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useState, type RefObject } from 'react'
+import { useContext, useEffect, useLayoutEffect, useMemo, useState, type RefObject } from 'react'
 import { planChanges } from '../../src/liveChanges.ts'
 import type { ProgressPlan } from '../../src/planSteps.ts'
 import { BeforeCommit } from '../BeforeCommit.tsx'
@@ -27,7 +27,14 @@ export function FlowChanges({
 }) {
   const live = useContext(LiveContext)
   const [motion] = useState(() => new FlowMotion())
-  const value = useMemo(() => ({ plans, place, live }), [plans, place, live])
+  /** What decides where the cards and lines are. A read that changes neither it nor a step lets a movement go on. */
+  const shape = useMemo(() => JSON.stringify([sections, plans.map(({ id, steps }) => [id, steps?.nodes.map((step) => step.id), steps?.links])]), [plans, sections])
+  const value = useMemo(() => ({ plans, shape, place, live }), [plans, shape, place, live])
+
+  // The zoom buttons and the keyboard choose a view too, and they move the canvas themselves.
+  useLayoutEffect(() => {
+    if (!moveView) motion.end()
+  }, [motion, moveView])
 
   // A touch of the diagram ends the movement: the person moves it now.
   useEffect(() => {
@@ -53,7 +60,8 @@ export function FlowChanges({
           motion.end()
           return null
         }
-        return motion.before(host.current, planChanges(last.plans, next.plans))
+        const changes = planChanges(last.plans, next.plans)
+        return changes.size === 0 && last.shape === next.shape ? null : motion.before(host.current, changes)
       }}
       after={(picture) => host.current && motion.after(host.current, picture, sections, moveView)}
     />

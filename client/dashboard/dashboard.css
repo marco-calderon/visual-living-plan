@@ -81,8 +81,12 @@ body {
   z-index: 2;
 }
 
-.dash-rows > li[data-moving]:not([data-selected]) {
+.dash-rows > li[data-moving] {
   background: var(--canvas);
+}
+
+.dash-rows > li[data-moving][data-selected] {
+  background: color-mix(in srgb, var(--accent) 8%, var(--canvas));
 }
 
 .dash-row[data-changed] {
