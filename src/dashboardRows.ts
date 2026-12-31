@@ -645,6 +645,9 @@ ${dashboardDragCss()}
       /* The bar has no room for it beside the tools. The logo opens the same page. */
       .dash-tools ~ .titlebar-action[href="/"] { display: none; }
     }
+    @media (max-width: 349px) {
+      .dash-tools ~ .titlebar-action[href="/agents"] { display: none; }
+    }
     @media (prefers-reduced-motion: reduce) {
       .dash-chevron svg, .dash-group-chevron, .dash-row-fold, .dash-row-clip { transition: none; }
       .dash-icon-btn[aria-busy="true"] svg { animation-duration: 1.6s; }

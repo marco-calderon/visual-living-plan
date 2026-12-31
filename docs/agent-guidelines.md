@@ -34,7 +34,7 @@ Claude on the web, desktop, and mobile adds the account server as a custom conne
 | `reply_to_comment` | Writes a reply and marks the comment answered. `outcome: open` keeps it open | `comment_id`, `text`, `outcome` |
 | `close_plan` | Drops the plan from the service | none |
 
-The server on this computer opens a new plan's page itself, and `serve_plan` returns `opened` (`app`, `web-app`, or `browser`) when it did. The account server cannot open a page on the person's computer. After the first `serve_plan` of a new plan, and when the person asks to see the page, an agent that runs on that computer opens it: on macOS `open "living-plan://cloud/plans/<id>"`, and `open <url>` when the app is not installed; on Linux `xdg-open <url>`; on Windows `explorer "<url>"`. Do not open the page to show a change: the open page follows each publish.
+The server on this computer opens a new plan's page itself, and `serve_plan` returns `opened` (`app`, `web-app`, or `browser`) when it did. The account server cannot open a page on the person's computer. After the first `serve_plan` of a new plan, and when the person asks to see the page, an agent that runs on that computer opens it: on macOS `open "living-plan://cloud/plans/<id>"`, and `open <url>` when the app is not installed; on Linux `xdg-open <url>`; on Windows `explorer "<url>"` (ignore its exit code). Do not open the page to show a change: the open page follows each publish.
 
 ## When to use it
 
