@@ -1,0 +1,23 @@
+# Changelog — 2026-12-30
+
+## 2.66.0
+
+**PR:** pending
+
+**Bump:** minor
+
+### Summary
+
+The dashboard shows you what changed when an agent works on a plan.
+
+### New features
+
+- In General and in Detailed, a live change now moves. The line draws to the next step, plans and projects move to their new places, a new plan fades in, and a deleted plan fades out. The plan or step that changed is light blue for a moment.
+
+### Bugs fixed
+
+- In Detailed, all lines between the steps disappeared for a moment when a plan changed.
+
+### Notes
+
+With reduced motion set on your device, changes show at once. Local plans need the service to run this version.

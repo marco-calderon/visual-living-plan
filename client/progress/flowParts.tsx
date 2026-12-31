@@ -64,6 +64,8 @@ export function diagramElements(plan: ProgressPlan, diagram: Diagram, x = 0, y =
       type: 'executionStep',
       position: { x: x + at.x, y: y + at.y },
       ...CARD,
+      // React Flow then keeps the lines while it draws a card again, and does not measure the card first.
+      measured: CARD,
       data: {
         label: step.label,
         detail: step.detail,

@@ -277,7 +277,8 @@
 }
 
 .progress-steps li[data-reached]::before {
-  background: var(--dash-done);
+  /* A picture and not the color, so that it can grow over the line (src/listMotion.ts). */
+  background: linear-gradient(var(--dash-done), var(--dash-done)) no-repeat var(--dash-track);
 }
 
 .progress-step-more {
@@ -954,6 +955,24 @@ html:has(main.dashboard .progress-views) {
   .progress-more {
     display: none;
   }
+}
+
+/* A step that just changed (flowMotion.ts). */
+.progress-flow .rf-step {
+  transition: border-color 200ms ease, background-color 200ms ease, box-shadow 200ms ease;
+}
+
+.progress-flow .react-flow__node[data-changed]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--dash-on) 24%, transparent);
+  pointer-events: none;
+}
+
+.progress-canvas .react-flow__node[data-changed]::after {
+  box-shadow: 0 0 0 14px color-mix(in srgb, var(--dash-on) 20%, transparent);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import type { ProgressPlan, PlanSteps } from '../../src/planSteps.ts'
 import { CARD, layoutDiagram } from './diagramLayout.ts'
+import { FlowChanges } from './FlowChanges.tsx'
 import { diagramElements, linkEdgeTypes, openStep, READ_ONLY_FLOW, stepNodeTypes } from './flowParts.tsx'
 import { currentStep } from './stepLine.ts'
 
@@ -16,6 +17,8 @@ const LEAD = 96
 export function PlanDiagram({ plan, steps }: { plan: ProgressPlan; steps: PlanSteps }) {
   const diagram = useMemo(() => layoutDiagram(steps), [steps])
   const { nodes, edges } = useMemo(() => diagramElements(plan, diagram), [plan, diagram])
+  const plans = useMemo(() => [plan], [plan])
+  const flow = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const [more, setMore] = useState({ left: false, right: false })
   /** Set while the mouse drags the diagram, and until the click that ends the drag has passed. */
@@ -92,7 +95,7 @@ export function PlanDiagram({ plan, steps }: { plan: ProgressPlan; steps: PlanSt
           event.stopPropagation()
         }}
       >
-        <div className="progress-flow" style={{ width: diagram.width, height: diagram.height }}>
+        <div className="progress-flow" ref={flow} style={{ width: diagram.width, height: diagram.height }}>
           <ReactFlow
             {...READ_ONLY_FLOW}
             id={`progress-${plan.id}`}
@@ -109,6 +112,7 @@ export function PlanDiagram({ plan, steps }: { plan: ProgressPlan; steps: PlanSt
           />
         </div>
       </div>
+      <FlowChanges host={flow} plans={plans} />
       {more.left ? (
         <button type="button" className="progress-more" data-side="left" aria-label="Earlier steps" onClick={() => move(-1)}>
           <ChevronLeft aria-hidden="true" />

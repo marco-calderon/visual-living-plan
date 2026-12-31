@@ -344,7 +344,7 @@ export function dashboardDragCss(): string {
     }
     .dash-ghost .dash-row { border-bottom: 0; }
     /* A dropped row on its way to its place looks like the lifted one, over the other rows and under the title bar. */
-    .dash-list[data-landing] { overflow-anchor: none; }
+    .dash-list:is([data-landing], [data-live]) { overflow-anchor: none; }
     .dash-list .dash-row[data-landed] { position: relative; z-index: 3; margin: 0 -10px; padding: 0 10px; border-bottom-color: transparent; border-radius: 12px; background: var(--canvas); }
     .dash-list .dash-row[data-landed="first"] { z-index: 4; }
     .dash-ghost-count { position: absolute; top: -10px; left: -4px; display: grid; place-items: center; box-sizing: border-box; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 999px; background: var(--primary); color: var(--on-primary); font-size: 13px; font-weight: 700; }
