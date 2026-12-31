@@ -70,3 +70,41 @@ body {
   html[data-zoom]::view-transition-image-pair(dash-view-general),
   html[data-zoom]::view-transition-image-pair(dash-view-detailed) { animation-duration: 200ms; }
 }
+
+/* Live changes in the list (src/listMotion.ts). What changed is light blue for a moment, over the page's color, so rows can cross. */
+.dash-rows > li[data-moving] {
+  position: relative;
+  z-index: 1;
+}
+
+.dash-rows > li[data-moving='over'] {
+  z-index: 2;
+}
+
+.dash-rows > li[data-moving] {
+  background: var(--canvas);
+}
+
+.dash-rows > li[data-moving][data-selected] {
+  background: color-mix(in srgb, var(--accent) 8%, var(--canvas));
+}
+
+.dash-row[data-changed] {
+  position: relative;
+  isolation: isolate;
+}
+
+.dash-row[data-changed]::before {
+  content: '';
+  position: absolute;
+  inset: 0 -12px;
+  z-index: -1;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--dash-on) 12%, transparent);
+}
+
+.dash-leaving {
+  position: fixed;
+  z-index: 0;
+  pointer-events: none;
+}

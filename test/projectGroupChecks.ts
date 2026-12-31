@@ -86,7 +86,8 @@ export const projectPlans = (row: (id: string, title: string, ago: number, extra
   row('loose', 'Plan the closing party', HOUR),
 ]
 
-const heads = (page: Page) => page.locator('.dash-group-name').allTextContents()
+/** Without the copy of a section that fades out. */
+const heads = (page: Page) => page.locator('.dash-rows:not(.dash-leaving) .dash-group-name').allTextContents()
 const head = (page: Page, name: string) => page.locator('.dash-group-toggle', { hasText: name })
 const dialog = (page: Page) => page.getByRole('dialog', { name: 'Move to project' })
 

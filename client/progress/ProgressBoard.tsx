@@ -6,6 +6,7 @@ import type { ProgressPlan } from '../../src/planSteps.ts'
 import { ProjectTile } from '../dashboard/ProjectTile.tsx'
 import { glideAfterSwipe } from '../execution-canvas/adapters/reactFlow/touchGlide.ts'
 import { holdView, layoutBoard, leastZoom, MOST_ZOOM, PLAN_HEAD, viewOf, widestBoard, zoomBy, type Board, type BoardFrame, type BoardPlan, type Size, type View } from './boardLayout.ts'
+import { FlowChanges } from './FlowChanges.tsx'
 import { diagramElements, linkEdgeTypes, openStep, READ_ONLY_FLOW, stepNodeTypes } from './flowParts.tsx'
 import { PlanName, PlanQuestions, PlanRing } from './PlanName.tsx'
 import { stepsDone } from './stepLine.ts'
@@ -107,6 +108,8 @@ function Stage({ groups, stage }: { groups: PlanGroup<ProgressPlan>[]; stage: Si
   const phone = stage.width <= PHONE_WIDTH
   const board = useMemo(() => (phone ? layoutBoard(groups, 1) : widestBoard(groups, stage)), [groups, phone, stage])
   const { nodes, edges } = useMemo(() => boardElements(board), [board])
+  const plans = useMemo(() => groups.flatMap((group) => group.plans), [groups])
+  const sections = useMemo(() => board.frames.map((frame) => ({ id: `project:${frame.key}`, plans: frame.plans.map(({ plan }) => plan.id) })), [board])
   /** The view the person chose. Until they choose one, the opening view follows the content and the window. */
   const [chosen, setChosen] = useState<View | null>(null)
   const view = useMemo(() => {
@@ -202,6 +205,7 @@ function Stage({ groups, stage }: { groups: PlanGroup<ProgressPlan>[]; stage: Si
           {phone ? null : <MiniMap pannable zoomable nodeColor={mapColor} nodeBorderRadius={16} ariaLabel="Map of all plans" style={{ width: 180, height: 120 }} />}
         </ReactFlow>
       </div>
+      <FlowChanges host={host} plans={plans} place={stage} sections={sections} moveView={!chosen} />
       <div className="progress-zoom" role="group" aria-label="Zoom">
         <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => show(zoomBy(view, 1.3, board, stage))}>
           <Plus aria-hidden="true" />

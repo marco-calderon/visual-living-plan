@@ -10,6 +10,8 @@ export type PlanDragOptions = {
   home: (ids: string[]) => string | null
   /** A press on a row, which can become a drag. New rows wait from here on. */
   onPress?: () => void
+  /** A drag begins. Rows that still move must be at their places when this returns. */
+  onLift?: () => void
   /** Dropped on the section of a project, or of "No project" (empty). It draws the plans there before it returns, so they can glide to it. */
   onDrop: (ids: string[], project: string) => void
 }
@@ -79,6 +81,7 @@ export function dragPlans(area: HTMLElement, options: PlanDragOptions): () => vo
     if (!press) return
     window.clearTimeout(press.timer)
     settle?.()
+    options.onLift?.()
     const { row, y } = press
     const ids = options.plansWith(press.id)
     const box = row.getBoundingClientRect()
@@ -344,7 +347,7 @@ export function dashboardDragCss(): string {
     }
     .dash-ghost .dash-row { border-bottom: 0; }
     /* A dropped row on its way to its place looks like the lifted one, over the other rows and under the title bar. */
-    .dash-list[data-landing] { overflow-anchor: none; }
+    .dash-list:is([data-landing], [data-live]) { overflow-anchor: none; }
     .dash-list .dash-row[data-landed] { position: relative; z-index: 3; margin: 0 -10px; padding: 0 10px; border-bottom-color: transparent; border-radius: 12px; background: var(--canvas); }
     .dash-list .dash-row[data-landed="first"] { z-index: 4; }
     .dash-ghost-count { position: absolute; top: -10px; left: -4px; display: grid; place-items: center; box-sizing: border-box; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 999px; background: var(--primary); color: var(--on-primary); font-size: 13px; font-weight: 700; }

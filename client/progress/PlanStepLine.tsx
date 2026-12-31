@@ -46,7 +46,7 @@ export function StepLine({ plan, steps }: { plan: ProgressPlan; steps: PlanSteps
             {parts[index]!.shown.map((each) => {
               const asks = stepAsks(each, open)
               return (
-                <span className="progress-step" data-status={asks ? 'asks' : each.status} data-now={each === current ? '' : undefined} key={each.id} title={each.label}>
+                <span className="progress-step" data-status={asks ? 'asks' : each.status} data-step={each.id} data-now={each === current ? '' : undefined} key={each.id} title={each.label}>
                   <StatusIcon status={asks ? 'asks' : each.status} />
                   <span className="progress-step-name">
                     {each.label}

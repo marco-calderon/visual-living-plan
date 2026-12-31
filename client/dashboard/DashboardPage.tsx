@@ -35,6 +35,8 @@ import {
   type PlanGroup,
 } from "../../src/dashboardFormat.ts";
 import { dashboardLoadingCss, ROW_SKELETON_WIDTHS } from "../../src/dashboardLoading.ts";
+import { planChanges } from "../../src/liveChanges.ts";
+import { ListMotion } from "../../src/listMotion.ts";
 import { foldSection, reducedMotion, type SectionFold, zoomToView } from "../../src/dashboardMotion.ts";
 import { dashboardRowsCss, GROUP_ROWS_SHOWN, keepDismissOffRows, rowClicks, ROWS_SHOWN, rowsStill } from "../../src/dashboardRows.ts";
 import { inProjects } from "../../src/planProject.ts";
@@ -42,7 +44,9 @@ import type { ProgressPlan } from "../../src/planSteps.ts";
 import { withLook, type ProjectLook, type ProjectLooks } from "../../src/projectLook.ts";
 import { dashboardOf, plansByRange, withoutPlan, withPlansMoved, withProjectCreated, withProjectLook, withProjectRenamed, type PlanCopy } from "../../src/planSync.ts";
 import type { PlansRead } from "../offline/warmPlans.ts";
+import { LiveContext } from "../progress/LiveContext.ts";
 import { loadDiagrams, ProgressBoard } from "../progress/lazyDiagrams.tsx";
+import { BeforeCommit } from "../BeforeCommit.tsx";
 import { readAgain } from "../queryClient.tsx";
 import { Button } from "../ui/button.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu.tsx";
@@ -102,6 +106,9 @@ const PLANS = ["account-plans"] as const;
 
 /** While plans are measured for the first time, the page reads again this soon. */
 const MEASURING_MS = 1500;
+
+/** The first rows have come in by then, and what changes later is live. */
+const LIVE_AFTER_MS = 300;
 
 /**
  * Every plan, by project: a line of steps for each one (General), or all the diagrams on one canvas
@@ -310,6 +317,17 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
     setShift("swap");
   }, [dashboard.dataUpdatedAt, moving]);
 
+  // This device's copy can be days old. What the first read changes in it is not live.
+  const fresh = dashboard.dataUpdatedAt > 0 && !dashboard.data?.offline;
+  const [live, setLive] = useState(false);
+  useEffect(() => {
+    if (!fresh) return;
+    const timer = window.setTimeout(() => setLive(true), LIVE_AFTER_MS);
+    return () => window.clearTimeout(timer);
+  }, [fresh]);
+  const [listMotion] = useState(() => new ListMotion());
+  useEffect(() => () => listMotion.end(), [listMotion]);
+
   async function refresh() {
     if (refreshing) return;
     setRefreshing(true);
@@ -393,6 +411,7 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
 
   function toggleGroup(key: string) {
     const opening = grouping.closed.includes(key);
+    listMotion.end();
     const turning = fold.current?.key === key;
     if (turning) fold.current?.turn();
     else {
@@ -529,7 +548,6 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
       credentials: "include",
     }).catch(() => null);
     if (!response?.ok) return false;
-    setShift("swap");
     await show((copy) => withoutPlan(copy, plan.id));
     return true;
   }
@@ -557,6 +575,8 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
     return groupPlans(listPlans(plans, "all", read), read);
   }, [plans]);
   const detailed = view === "detailed" && allPlans.length > 0;
+  /** Only the plans changed in it, so what is another now is a live change. */
+  const place = [filter, filterKey, grouping.on, searching, detailed, live && shift === "quiet"].join("|");
   const count = (id: DashboardFilter) => listPlans(plans, id, reader).length;
   const rows = listPlans(plans, filter, reader);
   // Without a project on any plan there is nothing to group.
@@ -571,6 +591,9 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
     .map((project) => project.name)
     .filter((name) => filter === "all" && (chosen.length === 0 || chosen.includes(name.toLowerCase())));
   const groups = grouped ? groupPlans(rows, reader, emptyShown) : [];
+  /** The rows in their order. A read that changes neither it nor a step lets a movement go on. */
+  const order = grouped ? groups.map((group) => [group.key, ...group.plans.map((plan) => plan.id)].join(" ")).join("|") : rows.map((plan) => plan.id).join(" ");
+  const drawn = useMemo(() => ({ plans, place, order }), [plans, place, order]);
   const limit = showAll ? rows.length : Math.max(ROWS_SHOWN, listPlans(rows, "waiting", reader).length);
   const shown = rows.slice(0, limit);
   const hidden = rows.length - shown.length;
@@ -620,6 +643,7 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
     plansWith: (id) => (selected.includes(id) ? selected : [id]),
     home: (ids) => sharedProject(plansOf(ids)),
     onPress: () => setMoving(true),
+    onLift: () => listMotion.end(),
     onDrop: (ids, project) => {
       const drop = { ids, project };
       // Drawn now, not after the answer, so the rows glide from where they were let go.
@@ -639,15 +663,21 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
   useEffect(() => {
     const now = () => dragging.current!;
     if (!listArea.current) return;
-    return dragPlans(listArea.current, {
+    const stopHolding = listMotion.holdForPress(listArea.current);
+    const stopDragging = dragPlans(listArea.current, {
       enabled: () => now().enabled(),
       plansWith: (id) => now().plansWith(id),
       home: (ids) => now().home(ids),
       onPress: () => now().onPress?.(),
+      onLift: () => now().onLift?.(),
       onDrop: (ids, project) => now().onDrop(ids, project),
     });
+    return () => {
+      stopHolding();
+      stopDragging();
+    };
     // The list is not there while the canvas is.
-  }, [detailed]);
+  }, [detailed, listMotion]);
 
   function clickRow(event: MouseEvent<HTMLLIElement>, id: string) {
     if (event.defaultPrevented) return;
@@ -820,7 +850,13 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
               </p>
             ) : null}
             {/* Each filter opens on its own content, not where the last one was moved to. */}
-            {plans.length > 0 ? <ProgressBoard key={filterKey} groups={board} /> : empty}
+            {plans.length > 0 ? (
+              <LiveContext value={live}>
+                <ProgressBoard key={filterKey} groups={board} />
+              </LiveContext>
+            ) : (
+              empty
+            )}
           </main>
         </div>
       </ProjectLooksContext>
@@ -831,6 +867,20 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
       <div className="progress-page">
         {bar(controls)}
         {styles}
+        <BeforeCommit
+          value={drawn}
+          before={(last, next) => {
+            const area = listArea.current;
+            if (!area) return null;
+            if (last.place === next.place && next.place.endsWith("true")) {
+              const changes = planChanges(last.plans, next.plans);
+              return changes.size === 0 && last.order === next.order ? null : listMotion.before(area, changes);
+            }
+            listMotion.end();
+            return null;
+          }}
+          after={(picture) => listArea.current && listMotion.after(listArea.current, picture)}
+        />
         <main className="dashboard">
           <DashboardSearch
             offline={offline}
@@ -919,13 +969,13 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
               empty
             ) : grouped ? (
               <ul className="dash-rows" data-grouped="" key={`${filter}:${filterKey}`} ref={listRef}>
-                {groups.flatMap(groupItems)}
+                <LiveContext value={live}>{groups.flatMap(groupItems)}</LiveContext>
               </ul>
             ) : (
               <>
                 {/* Keyed by tab and filter so each one in a quick run fades its own rows in. */}
                 <ul className="dash-rows" key={`${filter}:${filterKey}`} ref={listRef}>
-                  {shown.map(planRow)}
+                  <LiveContext value={live}>{shown.map(planRow)}</LiveContext>
                 </ul>
                 {hidden > 0 ? (
                   <Button type="button" variant="secondary" className="dash-more" onClick={() => setShowAll(true)}>
