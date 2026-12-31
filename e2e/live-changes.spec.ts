@@ -234,15 +234,49 @@ test('a filter, a change of view, and reduced motion show changes at once', asyn
   await expectRest(page)
 })
 
-test('General: a change of order does not scroll the page', async ({ page }) => {
+for (const last of [false, true]) {
+  test(`General: a change of order does not scroll the page${last ? ', also when the last project comes first' : ''}`, async ({ page }) => {
+    const { payload, plan, push } = await open(page, 'General')
+    if (last) {
+      payload.plans = payload.plans.filter((one) => one.project === 'Recipe box' || one.id === 'watering')
+      await push()
+    }
+    await page.setViewportSize({ width: 1280, height: 300 })
+    await page.evaluate(() => window.scrollTo(0, 120))
+    await page.waitForTimeout(500)
+    ask(plan('watering'))
+    await push()
+    await expectRest(page)
+    expect(await page.evaluate(() => window.scrollY)).toBe(120)
+  })
+}
+
+test('General: a press holds a moving row at once, and rows go on when the release is not heard', async ({ page }) => {
   const { plan, push } = await open(page, 'General')
-  await page.setViewportSize({ width: 1280, height: 500 })
-  await page.evaluate(() => window.scrollTo(0, 120))
-  await page.waitForTimeout(100)
+  await page.evaluate(() => {
+    const row = document.querySelector<HTMLElement>('[data-plan="watering"]')!
+    const drift: number[] = []
+    let from = 0
+    const frame = () => {
+      const [move] = row.getAnimations().filter((one) => (one.effect as KeyframeEffect).pseudoElement === null)
+      const { y } = row.getBoundingClientRect()
+      if (drift.length === 0 && !(move && Number(move.currentTime) > 100)) return requestAnimationFrame(frame)
+      if (drift.length === 0) {
+        from = y
+        row.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, buttons: 1 }))
+      }
+      drift.push(Math.round(y - from))
+      if (drift.length < 6) return requestAnimationFrame(frame)
+      Object.assign(window, { drift })
+      row.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, buttons: 0 }))
+    }
+    requestAnimationFrame(frame)
+  })
   ask(plan('watering'))
   await push()
+  await page.waitForFunction(() => 'drift' in window)
+  expect(await page.evaluate(() => (window as unknown as { drift: number[] }).drift)).toEqual([0, 0, 0, 0, 0, 0])
   await expectRest(page)
-  expect(await page.evaluate(() => window.scrollY)).toBe(120)
 })
 
 test('General: a click on a row that moves opens it', async ({ page }) => {

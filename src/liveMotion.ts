@@ -35,7 +35,13 @@ export class Motion {
 
   /** Everything stops where it is, until `resume`. */
   pause(): void {
-    for (const one of this.moves) if (one.playState === 'running') one.pause()
+    for (const one of this.moves) {
+      if (one.playState !== 'running') continue
+      const { currentTime } = one
+      one.pause()
+      // Without this the pause begins one frame later, and in the fast part a row moves up to 56px in it.
+      if (currentTime !== null) one.currentTime = currentTime
+    }
   }
 
   resume(): void {

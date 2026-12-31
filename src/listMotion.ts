@@ -11,8 +11,8 @@ export type ListPicture = {
   rings: Map<string, string>
   /** The columns of steps the green line had reached. */
   reached: Set<Element>
-  /** The page is scrolled, and what the person reads keeps its place when rows above it come or go. */
-  holds: boolean
+  /** On a scrolled page, the boxes with no movement in them: what the person reads keeps its place when rows above it come or go. */
+  layout: Map<HTMLElement, DOMRect> | null
   /** A menu is open on a project or a plan. It must not lag behind its button, so nothing moves. */
   still: boolean
 }
@@ -26,6 +26,26 @@ function iconsOf(row: HTMLElement): Array<{ key: string; step: HTMLElement; icon
     const icon = step.querySelector<SVGElement>(':scope > svg')
     return icon ? [{ key: iconKey(row.dataset.plan!, step.dataset.step!), step, icon }] : []
   })
+}
+
+/** From the top of an item to the top of the next one. */
+function extents(items: Array<[HTMLElement, DOMRect]>): Map<HTMLElement, number> {
+  return new Map(items.map(([item, box], index) => [item, Math.max(box.height, (items[index + 1]?.[1].top ?? 0) - box.top)]))
+}
+
+/** How much taller the list got above the first line that can be read. A change of order alone is 0: the page stays where it is. */
+function growthAbove(before: Map<HTMLElement, DOMRect>, items: HTMLElement[]): number {
+  const line = document.querySelector('.titlebar')?.getBoundingClientRect().bottom ?? 0
+  const old = extents(Array.from(before))
+  let by = 0
+  for (const [item, box] of before) {
+    if (box.bottom > line + 1) continue
+    by += item.isConnected ? item.getBoundingClientRect().height - box.height : -old.get(item)!
+  }
+  const now = items.map((item): [HTMLElement, DOMRect] => [item, item.getBoundingClientRect()])
+  const extent = extents(now)
+  for (const [item, box] of now) if (!before.has(item) && box.top <= line + by + 1) by += extent.get(item)!
+  return by
 }
 
 const ringOf = (row: Element) => row.querySelector<SVGElement>('.dash-ring [stroke-dasharray]')
@@ -56,18 +76,16 @@ export class ListMotion {
     // The browser would do this after the rows are measured. Safari does not do it at all, and a scroll from here stops its swipe.
     const holds = window.scrollY > 0 && CSS.supports('overflow-anchor', 'none')
     if (holds) area.dataset.live = ''
-    return { changes, boxes, icons, rings, reached, holds, still: area.querySelector('[data-popup-open]') !== null }
+    const layout = holds ? new Map(items.map((item) => [item, item.getBoundingClientRect()])) : null
+    return { changes, boxes, icons, rings, reached, layout, still: area.querySelector('[data-popup-open]') !== null }
   }
 
   /** After the change is drawn, before it is painted. */
-  after(area: HTMLElement, { changes, boxes, icons, rings, reached, holds, still }: ListPicture): void {
+  after(area: HTMLElement, { changes, boxes, icons, rings, reached, layout, still }: ListPicture): void {
     const { motion } = this
     motion.after(() => delete area.dataset.live)
-    if (holds) {
-      const top = document.querySelector('.titlebar')?.getBoundingClientRect().bottom ?? 0
-      // Rows above that came or went push all the others alike. After a change of order some rows still are where they were, and the page stays there.
-      const pushes = Array.from(boxes).flatMap(([item, box]) => (item.isConnected && item.matches('li') && box.top >= top && !changes.has(item.dataset.plan ?? '') ? [item.getBoundingClientRect().top - box.top] : []))
-      const by = pushes.reduce((least, push) => (Math.abs(push) < Math.abs(least) ? push : least), pushes[0] ?? 0)
+    if (layout) {
+      const by = growthAbove(layout, Array.from(area.querySelectorAll<HTMLElement>(ITEMS)))
       if (Math.abs(by) >= 1) window.scrollBy({ top: by, behavior: 'instant' })
     }
     const inSight = (box: DOMRect) => box.bottom > 0 && box.top < window.innerHeight
@@ -142,14 +160,20 @@ export class ListMotion {
     const resume = () => {
       window.removeEventListener('pointerup', later)
       window.removeEventListener('pointercancel', later)
+      window.removeEventListener('pointermove', check)
       this.motion.resume()
     }
     // The click comes after the release.
     const later = () => window.setTimeout(resume)
+    // The button came up where the page could not see it, for example under a context menu.
+    const check = (event: PointerEvent) => {
+      if (event.buttons === 0) resume()
+    }
     const press = () => {
       this.motion.pause()
       window.addEventListener('pointerup', later)
       window.addEventListener('pointercancel', later)
+      window.addEventListener('pointermove', check)
     }
     area.addEventListener('pointerdown', press, true)
     return () => {
