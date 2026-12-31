@@ -234,20 +234,37 @@ test('a filter, a change of view, and reduced motion show changes at once', asyn
   await expectRest(page)
 })
 
-for (const last of [false, true]) {
-  test(`General: a change of order does not scroll the page${last ? ', also when the last project comes first' : ''}`, async ({ page }) => {
+for (const [last, scroll] of [[false, 120], [true, 120], [true, 300]] as const) {
+  test(`General: a change of order does not scroll the page from ${scroll}${last ? ', also when the last project comes first' : ''}`, async ({ page }) => {
     const { payload, plan, push } = await open(page, 'General')
     if (last) {
       payload.plans = payload.plans.filter((one) => one.project === 'Recipe box' || one.id === 'watering')
       await push()
     }
     await page.setViewportSize({ width: 1280, height: 300 })
-    await page.evaluate(() => window.scrollTo(0, 120))
+    await page.evaluate((top) => window.scrollTo(0, top), scroll)
     await page.waitForTimeout(500)
+    expect(await page.evaluate(() => window.scrollY)).toBe(scroll)
     ask(plan('watering'))
     await push()
     await expectRest(page)
-    expect(await page.evaluate(() => window.scrollY)).toBe(120)
+    expect(await page.evaluate(() => window.scrollY)).toBe(scroll)
+  })
+}
+
+for (const [what, gone] of [['a plan', (one: ProgressPlan) => one.id === 'photos'], ['the first project', (one: ProgressPlan) => one.project === 'Recipe box']] as const) {
+  test(`General: at the end of the page, rows keep their places when ${what} above them goes away`, async ({ page }) => {
+    const { payload, push } = await open(page, 'General')
+    await page.setViewportSize({ width: 1280, height: 400 })
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    await page.waitForTimeout(100)
+    const names = Object.entries(await places(page, ROWS)).filter(([, { y }]) => y > 60)
+    payload.plans = payload.plans.filter((one) => !gone(one))
+    await push()
+    await expectRest(page)
+    const now = await places(page, ROWS)
+    expect(names.length).toBeGreaterThan(0)
+    expect(names.map(([name]) => [name, now[name]])).toEqual(names)
   })
 }
 

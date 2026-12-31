@@ -13,6 +13,7 @@ export type ListPicture = {
   reached: Set<Element>
   /** On a scrolled page, the boxes with no movement in them: what the person reads keeps its place when rows above it come or go. */
   layout: Map<HTMLElement, DOMRect> | null
+  scroll: number
   /** A menu is open on a project or a plan. It must not lag behind its button, so nothing moves. */
   still: boolean
 }
@@ -33,18 +34,24 @@ function extents(items: Array<[HTMLElement, DOMRect]>): Map<HTMLElement, number>
   return new Map(items.map(([item, box], index) => [item, Math.max(box.height, (items[index + 1]?.[1].top ?? 0) - box.top)]))
 }
 
-/** How much taller the list got above the first line that can be read. A change of order alone is 0: the page stays where it is. */
-function growthAbove(before: Map<HTMLElement, DOMRect>, items: HTMLElement[]): number {
+/**
+ * How much taller the list got above the first line that can be read. A change of order alone is 0: the page stays
+ * where it is. `scroll` is the scroll position before the change. The browser can have moved it since, when the page got shorter.
+ */
+function growthAbove(before: Map<HTMLElement, DOMRect>, items: HTMLElement[], scroll: number): number {
   const line = document.querySelector('.titlebar')?.getBoundingClientRect().bottom ?? 0
   const old = extents(Array.from(before))
   let by = 0
   for (const [item, box] of before) {
-    if (box.bottom > line + 1) continue
-    by += item.isConnected ? item.getBoundingClientRect().height - box.height : -old.get(item)!
+    // The first section has less space above it. When another one becomes the first, the two headings change by the same amount.
+    const heading = item.matches('.dash-group')
+    if (item.isConnected && (heading || box.bottom <= line + 1)) by += item.getBoundingClientRect().height - box.height
+    else if (!item.isConnected && box.bottom <= line + 1) by -= old.get(item)!
   }
   const now = items.map((item): [HTMLElement, DOMRect] => [item, item.getBoundingClientRect()])
   const extent = extents(now)
-  for (const [item, box] of now) if (!before.has(item) && box.top <= line + by + 1) by += extent.get(item)!
+  const shift = window.scrollY - scroll
+  for (const [item, box] of now) if (!before.has(item) && box.top + shift <= line + by + 1) by += extent.get(item)!
   return by
 }
 
@@ -77,16 +84,16 @@ export class ListMotion {
     const holds = window.scrollY > 0 && CSS.supports('overflow-anchor', 'none')
     if (holds) area.dataset.live = ''
     const layout = holds ? new Map(items.map((item) => [item, item.getBoundingClientRect()])) : null
-    return { changes, boxes, icons, rings, reached, layout, still: area.querySelector('[data-popup-open]') !== null }
+    return { changes, boxes, icons, rings, reached, layout, scroll: window.scrollY, still: area.querySelector('[data-popup-open]') !== null }
   }
 
   /** After the change is drawn, before it is painted. */
-  after(area: HTMLElement, { changes, boxes, icons, rings, reached, layout, still }: ListPicture): void {
+  after(area: HTMLElement, { changes, boxes, icons, rings, reached, layout, scroll, still }: ListPicture): void {
     const { motion } = this
     motion.after(() => delete area.dataset.live)
     if (layout) {
-      const by = growthAbove(layout, Array.from(area.querySelectorAll<HTMLElement>(ITEMS)))
-      if (Math.abs(by) >= 1) window.scrollBy({ top: by, behavior: 'instant' })
+      const top = scroll + growthAbove(layout, Array.from(area.querySelectorAll<HTMLElement>(ITEMS)), scroll)
+      if (Math.abs(top - window.scrollY) >= 1) window.scrollTo({ top, behavior: 'instant' })
     }
     const inSight = (box: DOMRect) => box.bottom > 0 && box.top < window.innerHeight
     const gone = Array.from(boxes).filter(([item, box]) => !item.isConnected && item.matches('.dash-row, .dash-group') && inSight(box))
