@@ -40,18 +40,30 @@ function extents(items: Array<[HTMLElement, DOMRect]>): Map<HTMLElement, number>
  */
 function growthAbove(before: Map<HTMLElement, DOMRect>, items: HTMLElement[], scroll: number): number {
   const line = document.querySelector('.titlebar')?.getBoundingClientRect().bottom ?? 0
-  const old = extents(Array.from(before))
-  let by = 0
-  for (const [item, box] of before) {
-    // The first section has less space above it. When another one becomes the first, the two headings change by the same amount.
-    const heading = item.matches('.dash-group')
-    if (item.isConnected && (heading || box.bottom <= line + 1)) by += item.getBoundingClientRect().height - box.height
-    else if (!item.isConnected && box.bottom <= line + 1) by -= old.get(item)!
-  }
   const now = items.map((item): [HTMLElement, DOMRect] => [item, item.getBoundingClientRect()])
+  const old = extents(Array.from(before))
   const extent = extents(now)
   const shift = window.scrollY - scroll
-  for (const [item, box] of now) if (!before.has(item) && box.top + shift <= line + by + 1) by += extent.get(item)!
+  /** The first project's heading has less space above it, so it changes when another project becomes the first. */
+  const isHeading = ([item]: [HTMLElement, DOMRect]) => item.matches('.dash-group')
+  const oldFirst = Array.from(before).find(isHeading)?.[0]
+  const newFirst = now.find(isHeading)?.[0]
+  const grown = (item: HTMLElement) => item.getBoundingClientRect().height - before.get(item)!.height
+  let by = 0
+  for (const [item, box] of before) {
+    if (!item.isConnected) {
+      if (box.bottom <= line + 1) by -= old.get(item)!
+    } else if (item !== oldFirst && item === newFirst) {
+      // The whole first project went away above the line.
+      if (!oldFirst?.isConnected && box.top <= line + 1) by += grown(item)
+    } else if ((item !== oldFirst || item === newFirst) && box.bottom <= line + 1) by += grown(item)
+  }
+  for (const [item, box] of now) {
+    if (before.has(item) || box.top + shift > line + by + 1) continue
+    by += extent.get(item)!
+    // A new project came in above the line, before the one that was the first.
+    if (item === newFirst && oldFirst?.isConnected) by += grown(oldFirst)
+  }
   return by
 }
 
