@@ -117,7 +117,7 @@ To open the page, use the first step that works:
 
    `open` exits with a non-zero code when the desktop app is not installed. Then go to step 2.
 
-2. Open a browser tab: `open <url>` on macOS, `xdg-open <url>` on Linux, `start "" <url>` on Windows.
+2. Open a browser tab: `open <url>` on macOS, `xdg-open <url>` on Linux, `explorer "<url>"` on Windows.
 
 - Tell the person where the page opened: the Living Plan app, the web app, or a browser tab.
 - Skip all steps when you run where the person cannot see the screen: a cloud agent, a container, a VM, or a remote session. Give the URL only.

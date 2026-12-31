@@ -25,7 +25,7 @@ Connect your agent to one of the two MCP servers. Both have the same tools, and 
 claude mcp add --transport http --scope user living-plan https://plan.logspace.qzz.io/mcp   # Claude Code
 ```
 
-Claude takes the account server as a custom connector. Codex, Cursor, VS Code, Gemini CLI, and Windsurf take either one as a streamable HTTP server. The dashboard shows the steps for each agent under Settings, then Agents. On Linux and Windows, use the server on your account.
+Claude takes the account server as a custom connector. Codex, Cursor, VS Code, Gemini CLI, and Windsurf take either one as a streamable HTTP server. The hosted dashboard shows the steps for each agent under Settings, then Agents, and the local dashboard under **Agents**. On Linux and Windows, use the server on your account.
 
 Then ask the agent for a plan. It publishes the plan and gives you the page's address.
 
@@ -37,7 +37,7 @@ One plan service hosts every plan on the computer, at `127.0.0.1:9477`. The Mac 
 
 A choice, form, question, approval, review, or comment stays stored for its plan until an agent reads it with `wait_for_events`.
 
-To open plans from a phone on the same network, turn on **Local network sharing** under Settings, then Agents. It is off by default.
+To open plans from a phone on the same network, open **Agents** on the local dashboard and turn on **Local network sharing**. It is off by default.
 
 ### Your own host
 
@@ -57,7 +57,7 @@ To release, bump the version with its changelog in `docs/changelogs/`, merge to 
 
 ### Desktop app
 
-Living Plan also runs as a Mac app, built with [Tauri](https://tauri.app) in `src-tauri/`. It opens the dashboard in its own window, and plans open from there. It needs no other install: the app ships the plan service and the Bun runtime, and starts the service when none is running. When one is already running, the app uses it, whatever its version. The service keeps running after the app quits. Pages on the service stay in the app, a plan opened from the **Plans** menu gets its own window, and other links open in your browser. It runs on macOS 13 or later, on Apple silicon and Intel. There is no Linux or Windows build: use the hosted app there.
+Living Plan also runs as a Mac app, built with [Tauri](https://tauri.app) in `src-tauri/`. It opens the dashboard in its own window, and plans open from there. It needs no other install: the app ships the plan service and the Bun runtime, and starts the service when none is running. When one is already running, the app uses it, and replaces it if it is older than the app. The service keeps running after the app quits. Pages on the service stay in the app, a plan opened from the **Plans** menu gets its own window, and other links open in your browser. It runs on macOS 13 or later, on Apple silicon and Intel. There is no Linux or Windows build: use the hosted app there.
 
 The first time an agent publishes a plan on this computer, its page opens in the app. The app focuses the window that already shows the plan, or opens one. An agent on the account server opens a hosted plan with a `living-plan://cloud/plans/<id>` link. Without the app, the page opens in the Living Plan web app when you installed it from Chrome, Edge, Brave, or Chromium, and in a new browser tab otherwise.
 
@@ -73,7 +73,7 @@ Setup opens again from Settings on any page, and from **Plans**, then **Setup**,
 
 The `.dmg` for each release is attached to the GitHub release by `.github/workflows/desktop.yml`. The app is signed ad hoc, not notarized, so the first launch asks you to allow it in System Settings, Privacy & Security.
 
-After that the app updates itself. It checks the latest GitHub release shortly after it opens and every few hours and downloads a newer version in the background. A notice at the top right of the window shows the download's progress, then offers **Restart now**; **Later** keeps the new version for the next launch. **Living Plan > Check for Updates…**, or **Check for updates** in Settings, checks now and answers in the same notice. After an update to a new minor version, the app opens **What's new** once, with that release's new features, improvements, and fixes. Updates are signed, and the app checks each one against the public key it ships with. macOS does not ask you to allow the app again, because the app downloads the update itself rather than through a browser. The plan service keeps running through the restart.
+After that the app updates itself. It checks the latest GitHub release shortly after it opens and every few hours and downloads a newer version in the background. A notice at the top right of the window shows the download's progress, then offers **Restart now**; **Later** keeps the new version for the next launch. **Living Plan > Check for Updates…**, or **Check for updates** in Settings, checks now and answers in the same notice. After an update to a new minor version, the app opens **What's new** once, with that release's new features, improvements, and fixes. Updates are signed, and the app checks each one against the public key it ships with. macOS does not ask you to allow the app again, because the app downloads the update itself rather than through a browser. The plan service keeps running until the new app opens, which then starts its own version.
 
 Maintainers sign updates with an updater key, which is separate from Apple signing and needs no Apple account:
 

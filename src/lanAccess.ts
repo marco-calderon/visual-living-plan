@@ -66,7 +66,7 @@ export function lanProtectedRequest(method: string, pathname: string): boolean {
   if (pathname === '/api/logs' || pathname.startsWith('/client/') || pathname.startsWith('/assets/')) return false
   if (pathname === '/api/processes' || pathname === '/api/plans') return method === 'GET'
   if (pathname.startsWith('/api/processes/')) return false
-  if (pathname === '/' || pathname === '/dashboard' || pathname === '/api/dashboard') return true
+  if (pathname === '/' || pathname === '/dashboard' || pathname === '/agents' || pathname === '/api/dashboard') return true
   if (pathname === '/progress' || pathname === '/api/progress') return true
   if (pathname.startsWith('/api/dashboard/')) return true
   if (pathname.startsWith('/archive/')) return true

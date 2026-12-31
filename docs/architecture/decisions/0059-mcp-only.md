@@ -14,9 +14,9 @@ An agent could drive a plan in two ways: with the `live-plan` command from npm, 
 - **Two MCP servers.** The service on this computer answers at `http://127.0.0.1:9477/mcp`, and the hosted app at `/mcp` for an account. The tools are the same.
 - **The Mac app runs the local service.** `src/cli.ts` stays as its private entry: it finds or starts the service, runs it, restarts it for network sharing, and answers the app's setup. It is not on the PATH. On Linux and Windows, use the hosted server.
 - **An app update updates the service.** The app replaces a running service that is older than itself, and keeps a newer one. Before, it kept any version, because an agent's command could have started it, and the next command replaced an old one. Now nothing else would.
-- **Settings has what only the command could do.** In the local service, Settings, then Agents, lists the signed-in agents, signs one out, and turns local network sharing on or off. The routes are `/api/settings/agents` and `/api/settings/lan` (`src/localSettingsRoutes.ts`). They answer only a request from this computer, so a phone on the network cannot use them.
+- **Settings has what only the command could do.** On the local service, the Agents page (`/agents`) and a plan's Settings show how to connect an agent, list the signed-in agents, sign one out, and turn local network sharing on or off. The routes are `/api/settings/agents` and `/api/settings/lan` (`src/localSettingsRoutes.ts`). They answer only a request from this computer, so a phone on the network cannot use them.
 - **The app deletes its old launchers.** Setup could write a `live-plan` launcher before. The app deletes the ones with its mark, and leaves a command that npm installed.
-- **An agent opens a page with the system.** The hosted server's instructions use `living-plan://` links on macOS and the system's `open`, `xdg-open`, or `start`.
+- **An agent opens a page with the system.** The hosted server's instructions use `living-plan://` links on macOS and the system's `open`, `xdg-open`, or `explorer`.
 
 ## Consequences
 

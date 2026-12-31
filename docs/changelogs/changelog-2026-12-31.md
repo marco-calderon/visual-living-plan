@@ -12,8 +12,8 @@ Agents use Living Plan through its MCP server only, on this computer or on your 
 
 ### New features
 
-- In the Mac app, Settings, then Agents, lists the agents signed in on this computer and signs one out.
-- Settings, then Agents, also turns local network sharing on or off and shows its link.
+- The local dashboard has an Agents page. It shows how to connect an agent, lists the agents signed in on this computer, and signs one out.
+- The same page turns local network sharing on or off and shows its link. A local plan's Settings has these sections too.
 
 ### Improvements
 
@@ -23,4 +23,4 @@ Agents use Living Plan through its MCP server only, on this computer or on your 
 
 ### Notes
 
-This change breaks agents that run `live-plan` or `bunx visual-living-plan`: connect them to the MCP server from Settings, then Agents. The local server needs the Mac app. On Linux and Windows, use the server on your account. The Mac app deletes the `live-plan` launcher that its setup wrote. A version that npm installed stays until you run `npm uninstall -g visual-living-plan`, and it gets no more updates. The terminal dashboard, search from an agent, and custom live diagrams have no replacement.
+This change breaks agents that run `live-plan` or `bunx visual-living-plan`: connect them to the MCP server from **Agents** on the local dashboard, or Settings, then Agents, on your account. The local server needs the Mac app. On Linux and Windows, use the server on your account. The Mac app deletes the `live-plan` launcher that its setup wrote. A version that npm installed stays until you run `npm uninstall -g visual-living-plan`, and it gets no more updates. The terminal dashboard, search from an agent, and custom live diagrams have no replacement.

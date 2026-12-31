@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { describeLan } from '../src/lanCommand.ts'
+import { writeFirewallRecord, writeLanEnabled } from '../src/lanConfig.ts'
 import { oauthDatabasePath, openOAuthStore } from '../src/mcp/oauthStore.ts'
 import { removeOldLaunchers } from '../src/oldLaunchers.ts'
 import { ensureRegistry, registryBindUrl, registryHealthy, stopRegistry } from '../src/registryClient.ts'
@@ -112,6 +114,32 @@ test('Settings turns network sharing on and off, and the service comes back on t
     assert.equal((await lan(origin)).enabled, false)
   } finally {
     await stopRegistry(home)
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('the Agents page shows how to connect before any plan exists', async () => {
+  const home = await tempHome()
+  const registry = await startRegistryServer({ home, port: 0, token: 'settings-token', advertise: false })
+  try {
+    const response = await fetch(`${registry.url}/agents`)
+    assert.equal(response.status, 200)
+    const page = await response.text()
+    for (const text of ['http://127.0.0.1:9477/mcp', 'claude mcp add', 'data-local-agents', 'data-local-lan']) assert.ok(page.includes(text), text)
+  } finally {
+    await registry.close()
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('a firewall warning is not shown while sharing is off', async () => {
+  const home = await tempHome()
+  try {
+    await writeFirewallRecord(home, { added: false, tool: 'none', port: 9477, rules: [], summary: 'Could not open the firewall', manual: 'sudo something' })
+    assert.equal((await describeLan(home)).warning, null)
+    await writeLanEnabled(home, true)
+    assert.match((await describeLan(home)).warning ?? '', /firewall/)
+  } finally {
     await rm(home, { recursive: true, force: true })
   }
 })

@@ -32,7 +32,7 @@ export function mcpAgentsHtml(url = LOCAL_MCP_URL): string {
           <pre class="agents-code"><code data-mcp-text>${escapeHtml(url)}</code></pre>
           ${harnesses}
           <p class="settings-copy">This server shows plans from this computer. For plans on a Living Plan account, and for Claude's own connectors, add the account's server instead: its address and steps are on the account's dashboard, under Settings, then Agents.</p>
-          <p class="settings-copy">The Living Plan app starts the server. Open the app when an agent cannot connect.</p>
+          <p class="settings-copy">The Mac app runs this server. When an agent cannot connect, open the app and choose Local.</p>
           <p class="settings-actions desktop-only"><a class="plan-btn" href="living-plan://setup/skills">Install skills</a></p>
           <script>(() => {
             // The service may run on another port. The MCP server is wherever this page came from, on loopback.

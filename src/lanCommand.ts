@@ -63,7 +63,7 @@ export async function describeLan(home = defaultRegistryHome()): Promise<LanRepo
   const secret = enabled && address ? await readLanSecret(home) : null
   const record = await readFirewallRecord(home)
   const addressWarning = enabled && !address ? (runtimeOk?.error ?? NO_ADDRESS) : null
-  const firewallWarning = record?.manual ? [record.summary, record.manual].filter(Boolean).join('\n') : null
+  const firewallWarning = enabled && record?.manual ? [record.summary, record.manual].filter(Boolean).join('\n') : null
   const warning = [addressWarning, firewallWarning].filter(Boolean).join('\n') || null
   return {
     enabled,

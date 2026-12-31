@@ -37,6 +37,9 @@ function LocalDashboard() {
           <div className="chrome-tools">
             <DesktopModeSwitch host="local" />
             {controls}
+            <a className="titlebar-action" href="/agents">
+              Agents
+            </a>
             <a className="titlebar-action" href="/">
               <span>
                 Running<span className="dash-running-word"> plans</span>

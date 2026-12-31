@@ -611,6 +611,7 @@ export function dashboardRowsCss(): string {
     .plan-btn.dash-more { width: 100%; height: 44px; margin-top: var(--space-xs); }
     .dash-empty { display: grid; justify-items: center; gap: var(--space-xs); padding: 72px var(--space-xl); text-align: center; }
     .dash-empty p { max-width: 34ch; margin: 0; color: var(--muted); font-size: 15px; line-height: 1.5; }
+    .dash-empty a { color: var(--accent); }
     .dash-empty p:first-child { color: var(--ink); font-size: 18px; font-weight: 600; line-height: 1.4; }
 
 ${dashboardDragCss()}
@@ -642,7 +643,7 @@ ${dashboardDragCss()}
     }
     @media (max-width: 480px) {
       /* The bar has no room for it beside the tools. The logo opens the same page. */
-      .dash-tools + .titlebar-action[href="/"] { display: none; }
+      .dash-tools ~ .titlebar-action[href="/"] { display: none; }
     }
     @media (prefers-reduced-motion: reduce) {
       .dash-chevron svg, .dash-group-chevron, .dash-row-fold, .dash-row-clip { transition: none; }

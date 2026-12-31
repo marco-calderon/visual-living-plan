@@ -12,7 +12,7 @@ Authoring rules for agents who *use* the tool live in [docs/agent-guidelines.md]
 
 ## How a plan is hosted
 
-One service per machine, default `127.0.0.1:9477`, hosts every plan. The Mac app starts it as a detached process, and it keeps running after the app quits. A plan's page is `http://127.0.0.1:9477/plans/<id>/`. Agents reach it at `/mcp`: `serve_plan` registers the file and `wait_for_events` returns what the person submits. An agent on another plan does not see it. Settings, then Agents, publishes the same service on the local network when the person turns it on ([ADR 0019](architecture/decisions/0019-lan-publishing.md)). Agents keep the loopback URL.
+One service per machine, default `127.0.0.1:9477`, hosts every plan. The Mac app starts it as a detached process, and it keeps running after the app quits. A plan's page is `http://127.0.0.1:9477/plans/<id>/`. Agents reach it at `/mcp`: `serve_plan` registers the file and `wait_for_events` returns what the person submits. An agent on another plan does not see it. The local `/agents` page (`src/agentsPage.ts`), and a plan's Settings, publish the same service on the local network when the person turns it on ([ADR 0019](architecture/decisions/0019-lan-publishing.md)). Agents keep the loopback URL.
 
 `src/server.ts` is a private server for one plan. Only the e2e tests use it.
 
@@ -56,7 +56,7 @@ The service and the private server are Elysia apps. Route handlers live in `src/
 | `src/planSync.ts`, `client/offline/warmPlans.ts` | The one copy of the account's plans on a device: what the changes request answers, how it is applied, and the dashboard made from it ([ADR 0053](architecture/decisions/0053-changed-plans.md)) |
 | `src/host/accountObject.ts`, `src/host/accountLive.ts`, `client/liveAccount.ts` | How open plan lists hear of a change: the account's Durable Object, the calls that tell it, and the page's connection ([ADR 0054](architecture/decisions/0054-live-plan-list.md)) |
 | `src/dashboardLoading.ts` | Skeletons and the spinner the dashboard shows while plans or search results load |
-| `src/dashboardRows.ts`, `src/dashboardFormat.ts` | The dashboard without React: its styles, the progress ring, how a row answers a click, and the helpers that order, filter, and describe plans. The terminal dashboard uses some of them |
+| `src/dashboardRows.ts`, `src/dashboardFormat.ts` | The dashboard without React: its styles, the progress ring, how a row answers a click, and the helpers that order, filter, and describe plans. |
 | `src/workflow.ts`, `src/execution.ts` | Expected workflow and the live execution overlay |
 | `client/` | React Flow canvas. It reads `window.__LIVE_PLAN_BASE__` and calls `/api/...` under that prefix |
 | `src/host/` | Worker session of the hosted app: Better Auth, D1 plan rows, Elysia routes, and one SQLite Durable Object per plan |

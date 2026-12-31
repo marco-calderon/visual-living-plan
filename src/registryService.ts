@@ -2,6 +2,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFile, rm } from 'node:fs/promises'
 import { Elysia } from 'elysia'
 import { buildDashboard, lastUsedAt, listedFrom, parsePeriod, periodRange } from './dashboard'
+import { renderAgentsPage } from './agentsPage'
 import { renderDashboardPage } from './dashboardPage'
 import { loadClientAssets } from './assets'
 import { localProgress } from './progressPlans'
@@ -346,6 +347,7 @@ export async function startRegistryServer(options: {
       .all('/oauth/*', mcpRoute, { parse: 'none' })
       .all('/.well-known/*', mcpRoute, { parse: 'none' })
       .get('/dashboard', async () => html(renderDashboardPage((await loadClientAssets()) ?? undefined)))
+      .get('/agents', () => html(renderAgentsPage()))
       .get('/api/dashboard', ({ request, set }) => {
         const period = parsePeriod(new URL(request.url).searchParams.get('period') ?? 'day')
         if (!period) {

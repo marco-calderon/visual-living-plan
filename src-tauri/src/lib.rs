@@ -258,8 +258,11 @@ fn origin_for(app: &AppHandle, host: Host) -> Result<Url, String> {
     let shared = shared(app);
     match host {
         Host::Local => {
+            // The service can stop while the app runs, so check that the known one still answers.
             if let Some(origin) = shared.origin(Host::Local) {
-                return Ok(origin);
+                if service::reachable(&origin, CLOUD_TIMEOUT) {
+                    return Ok(origin);
+                }
             }
             let found = service::start(app)?;
             eprintln!(
