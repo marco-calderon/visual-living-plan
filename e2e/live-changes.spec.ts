@@ -268,6 +268,37 @@ for (const [what, gone] of [['a plan', (one: ProgressPlan) => one.id === 'photos
   })
 }
 
+for (const what of ['goes away', 'comes in'] as const) {
+  test(`General: the page does not scroll when the first project ${what} in sight`, async ({ page }) => {
+    const { payload, push } = await open(page, 'General')
+    await page.setViewportSize({ width: 1280, height: 500 })
+    await page.evaluate(() => window.scrollTo(0, 30))
+    await page.waitForTimeout(100)
+    if (what === 'comes in') payload.plans.push({ ...newPlan(), project: 'Autumn walks', pendingCount: 1 })
+    else payload.plans = payload.plans.filter((one) => one.project !== 'Recipe box')
+    const first = Object.keys(await places(page, ROWS))[0]
+    await push()
+    await expectRest(page)
+    expect(Object.keys(await places(page, ROWS))[0]).not.toBe(first)
+    expect(await page.evaluate(() => window.scrollY)).toBe(30)
+  })
+}
+
+test('General: what the person reads keeps its place when a project comes in and goes away above it', async ({ page }) => {
+  const { payload, push } = await open(page, 'General')
+  await page.setViewportSize({ width: 1280, height: 400 })
+  await page.evaluate(() => window.scrollTo(0, 420))
+  await page.waitForTimeout(100)
+  const before = (await places(page, ROWS)).party!
+  const { plans } = payload
+  for (const next of [[...plans, { ...newPlan(), project: 'Autumn walks', pendingCount: 1 }], plans]) {
+    payload.plans = next
+    await push()
+    await expectRest(page)
+    expect((await places(page, ROWS)).party).toEqual(before)
+  }
+})
+
 test('General: a press holds a moving row at once, and rows go on when the release is not heard', async ({ page }) => {
   const { plan, push } = await open(page, 'General')
   await page.evaluate(() => {

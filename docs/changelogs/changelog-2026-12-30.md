@@ -21,3 +21,17 @@ The dashboard shows you what changed when an agent works on a plan.
 ### Notes
 
 With reduced motion set on your device, changes show at once. Local plans need the service to run this version.
+
+## 2.66.1
+
+**PR:** [#264](https://github.com/marco-calderon/visual-living-plan/pull/264)
+
+**Bump:** patch
+
+### Summary
+
+The dashboard stays still when the first project comes or goes.
+
+### Bugs fixed
+
+- In General, the page scrolled 20 pixels when the first project came in or went away while you saw it.
