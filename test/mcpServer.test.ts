@@ -226,6 +226,7 @@ test('an agent signs in with OAuth and drives a plan with the plan tools over MC
     const { tools } = await client.listTools()
     assert.deepEqual(tools.map((tool) => tool.name).sort(), [
       'close_plan',
+      'list_plans',
       'list_projects',
       'plan_format',
       'reply_to_comment',
@@ -366,10 +367,64 @@ test('an agent signs in with OAuth and drives a plan with the plan tools over MC
     // A 2025-era client uses the same token.
     const legacy = await connected(endpoint, auth, 'legacy')
     assert.notEqual(legacy.getNegotiatedProtocolVersion(), '2026-07-28')
-    assert.equal((await legacy.listTools()).tools.length, 8)
+    assert.equal((await legacy.listTools()).tools.length, 9)
     await legacy.close()
     await client.close()
   } finally {
+    await stopService(service)
+  }
+})
+
+test('list_plans gives the plans on this computer with their steps', async () => {
+  const service = await startService()
+  const endpoint = new URL(`${service.registry.url}/mcp`)
+  const { accessToken } = await signIn(service.registry.url)
+  const client = new Client({ name: 'test', version: '1.0.0' })
+  try {
+    await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization: `Bearer ${accessToken}` } } }))
+    const list = async (args: Record<string, unknown> = {}) => toolJson(await client.callTool({ name: 'list_plans', arguments: args }))
+    const ids = (listed: { plans: Array<{ id: string }> }) => listed.plans.map((plan) => plan.id)
+    assert.equal((await client.listTools()).tools.find((tool) => tool.name === 'list_plans')?.annotations?.readOnlyHint, true)
+    assert.deepEqual(await list(), { projects: [], plans: [], left_out: 0 })
+
+    const step = (name: string, project: string) =>
+      `---\ntitle: ${name}\nproject: ${project}\n---\n# ${name}\n\n<phase id="one" title="One" status="done">\nWork.\n</phase>\n\n<workflow id="path" title="Path">\n\`\`\`workflow\none | One | one\n\`\`\`\n</workflow>\n`
+    const serve = async (file: string, source: string) => {
+      const plan = join(service.home, file)
+      await writeFile(plan, source)
+      return toolJson(await client.callTool({ name: 'serve_plan', arguments: { plan } })) as { id: string; url: string }
+    }
+    const asking = toolJson(await client.callTool({ name: 'serve_plan', arguments: { plan: service.plan } })) as { id: string; url: string }
+    const shed = await serve('shed.plan.md', step('Shed', 'Garden'))
+    const deleted = await serve('gone.plan.md', step('Gone', 'Garden'))
+    assert.equal((await fetch(`${service.registry.url}/api/dashboard/plans/${deleted.id}`, { method: 'DELETE', headers: { origin: service.registry.url } })).status, 200)
+
+    const all = await list({ since: new Date(Date.now() - 60_000).toISOString() })
+    assert.deepEqual(ids(all), [asking.id, shed.id], 'the plan that waits comes first, though the other was used later')
+    const [first, second] = all.plans
+    assert.equal(first.url, asking.url)
+    assert.ok(first.open_questions > 0)
+    assert.ok(first.steps.some((each: { asks: boolean }) => each.asks))
+    assert.deepEqual(
+      { ...second, last_used: '' },
+      { id: shed.id, title: 'Shed', project: 'Garden', url: shed.url, open: true, last_used: '', steps_done: 1, steps_total: 1, open_questions: 0, lead: 'All steps are done', step: null, steps: [{ label: 'One', status: 'done', asks: false }] },
+    )
+    assert.deepEqual(all.projects.find((project: { name: string }) => project.name === 'Garden'), { name: 'Garden', color: 'gray', icon: 'folder' })
+    assert.deepEqual(ids(await list({ project: 'garden' })), [shed.id])
+    const one = await list({ limit: 1 })
+    assert.deepEqual([ids(one), one.left_out], [[asking.id], 1])
+    // Later than every use: only the plan that waits stays.
+    assert.deepEqual(ids(await list({ since: new Date(Date.now() + 60_000).toISOString() })), [asking.id])
+    const refused = await client.callTool({ name: 'list_plans', arguments: { since: 'yesterday' } })
+    assert.equal(refused.isError, true)
+    assert.match(JSON.stringify(refused.content), /since must be an ISO time/)
+
+    // A finished plan has no page on this computer. Its steps are saved with its run.
+    await client.callTool({ name: 'close_plan', arguments: { plan: join(service.home, 'shed.plan.md') } })
+    const finished = (await list({ project: 'Garden' })).plans[0]
+    assert.deepEqual([finished.id, finished.open, finished.url, finished.steps_done], [shed.id, false, null, 1])
+  } finally {
+    await client.close()
     await stopService(service)
   }
 })
@@ -502,7 +557,7 @@ test('tokens survive a service restart', async () => {
         requestInit: { headers: { authorization: `Bearer ${tokens.accessToken}` } },
       }),
     )
-    assert.equal((await client.listTools()).tools.length, 8)
+    assert.equal((await client.listTools()).tools.length, 9)
     await client.close()
   } finally {
     await stopService(again)

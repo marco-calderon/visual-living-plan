@@ -8,7 +8,7 @@ import { loadDiagrams, PlanDiagram } from "../progress/lazyDiagrams.tsx";
 import { planHref } from "../progress/planHref.ts";
 import { PlanQuestions, PlanRing } from "../progress/PlanName.tsx";
 import { StepLine } from "../progress/PlanStepLine.tsx";
-import { stepsDone } from "../progress/stepLine.ts";
+import { stepsDone } from "../../src/stepLine.ts";
 import { PlanRowActions } from "./PlanRowActions.tsx";
 
 /** An open row's quiet lines. A title that is cut in the row is whole here. */

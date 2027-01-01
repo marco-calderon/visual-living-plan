@@ -5,7 +5,7 @@ import type { ProgressPlan, PlanSteps } from '../../src/planSteps.ts'
 import { CARD, layoutDiagram } from './diagramLayout.ts'
 import { FlowChanges } from './FlowChanges.tsx'
 import { diagramElements, linkEdgeTypes, openStep, READ_ONLY_FLOW, stepNodeTypes } from './flowParts.tsx'
-import { currentStep } from './stepLine.ts'
+import { currentStep } from '../../src/stepLine.ts'
 
 /** What stays visible to the left of the current step when the diagram opens. */
 const LEAD = 96

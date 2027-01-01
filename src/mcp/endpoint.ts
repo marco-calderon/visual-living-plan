@@ -33,6 +33,7 @@ export function createMcpEndpoint(options: {
   planUrl: (id: string) => string
   openPage: (url: string) => Promise<OpenedIn | null | void>
   projects: PlanToolOptions['projects']
+  plans: PlanToolOptions['plans']
   planProject: PlanToolOptions['planProject']
   version: string
 }): McpEndpoint {
@@ -54,6 +55,7 @@ export function createMcpEndpoint(options: {
         planUrl: options.planUrl,
         openPage: options.openPage,
         projects: options.projects,
+        plans: options.plans,
         planProject: options.planProject,
         version: options.version,
         // Tasks are a 2026-07-28 extension, and each belongs to the agent that started it.
