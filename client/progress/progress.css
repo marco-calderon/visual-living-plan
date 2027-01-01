@@ -167,8 +167,11 @@
   white-space: nowrap;
 }
 
+/* Room for three digits: the numbers change as the menu closes, and a narrower one would narrow the menu. */
 .dash-period-count {
   margin-left: auto;
+  min-width: 3ch;
+  text-align: right;
   color: var(--muted);
   font-weight: 400;
   font-variant-numeric: tabular-nums;
