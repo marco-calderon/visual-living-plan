@@ -85,7 +85,7 @@ Full component shapes and the JSON each interaction returns are in [`skills/live
 Authoring rules:
 
 - Keep one plan file for the task. Update it in place.
-- Mark exactly one phase `active` while work is underway.
+- Update the plan at every checkpoint, not at the end: mark a phase `active` before you start its work, and `done`, `blocked`, or `failed` before you start the next one. Mark exactly one phase `active` while work is underway. Update it also when a step or a decision changes. The full list is in the skill, under [Keep the plan current](../skills/live-plan/SKILL.md#keep-the-plan-current).
 - Add an interaction only when you will block on the answer.
 - Answer every comment with `reply_to_comment`.
 - Prose is connective. Status, risks, and decisions belong in `phase` and `callout` components.

@@ -31,3 +31,22 @@ Agents use Living Plan through its MCP server only, on this computer or on your 
 ### Notes
 
 This change breaks agents that run `live-plan` or `bunx visual-living-plan`: connect them to the MCP server from **Agents** on the local dashboard, or Settings, then Agents, on your account. The local server needs the Mac app. On Linux and Windows, use the server on your account. The Mac app deletes the `live-plan` launcher that its setup wrote. A version that npm installed stays until you run `npm uninstall -g visual-living-plan`, and it gets no more updates. The terminal dashboard and search from an agent have no replacement. With local network sharing on, a device must open the sharing link before it can read the service logs.
+
+## 3.0.1
+
+**PR:** [#266](https://github.com/marco-calderon/visual-living-plan/pull/266)
+
+**Bump:** patch
+
+### Summary
+
+Agents are told exactly when to update the plan, so the page shows the real state of the work.
+
+### Improvements
+
+- The live-plan skill and both MCP servers name each moment to update the plan: a step starts, ends, fails, or is blocked, and the plan or a decision changes. Before, they said only how to update it.
+- The instructions of both MCP servers are shorter, and the rule to keep the plan current comes first.
+
+### Notes
+
+Connected agents read the new instructions in their next session. To update the installed skill, install it again from the Mac app's setup, or run `bun run skills:install` in this repository.

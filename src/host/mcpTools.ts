@@ -24,16 +24,26 @@ const ID = /^[A-Za-z0-9_-]{8,80}$/
 /** The largest plan source an agent can send in one call. */
 const MAX_SOURCE_CHARS = 1_000_000
 
+/**
+ * Claude Code cuts server instructions at 2048 characters, so the rule to keep the plan current comes
+ * first. test/mcpInstructions.test.ts checks the length.
+ */
 export const HOSTED_SERVER_INSTRUCTIONS = `Living Plan shows a plan you write as a page a person reads and answers, on their Living Plan account.
 
-1. Call plan_format once to learn the format, unless you have the live-plan skill. Write the plan in that .plan.md format.
-2. Name the project in the frontmatter, as \`project: <repository or product name>\`: the dashboard groups plans by it. When list_projects has a name that fits, use exactly that name. Call serve_plan with the source. A plan with an error is refused with what to fix; fix it and call again. Otherwise it returns the plan id and the page URL. Give the URL to the person. When you can run commands on their computer, open it once after the first serve_plan, and again when they ask. On macOS, run \`open "living-plan://cloud/plans/<id>"\` for the desktop app; when that fails, \`open <url>\`. On Linux, \`xdg-open <url>\`. On Windows, \`explorer "<url>"\`, and ignore its exit code. Do not open it again to show a change: the open page follows each serve_plan.
-3. Call wait_for_events with the plan id, again and again. Each call returns what the person submitted: answers (interaction), comments (comment), verdicts (review), and their own edits to the plan (edit, with the new source). An empty list means nothing came in yet; call it again. A client that speaks the MCP tasks extension gets a task back at once and polls it, so the wait does not hold up the agent.
-4. Answer each comment with reply_to_comment. To show progress, call serve_plan again with the plan id and the new source.
-5. Call set_mode with review when you need the person to approve, deny, or ask for another iteration. After an iterate verdict, update the plan and call it again. The person can comment at any time, without a mode change.
-6. Call close_plan when the work is done.
+KEEP THE PLAN CURRENT. The person follows your work on the page, and it shows only what you publish. Call serve_plan with the plan id and the whole new source at each of these moments, not at the end:
+- You start a step: set its phase to status="active" before you do the work.
+- You finish a step: set it to "done" before you start the next one. Use "blocked" or "failed", with the reason in its body, when it cannot go on.
+- The plan changes: a step is new, removed, or different, or there is a decision or an answer.
 
-update_run is optional: it draws a custom live diagram on the Workflow tab, or starts and stops the run by hand. list_projects gives the project names in use. Every tool but plan_format, list_projects, and the first serve_plan takes the plan id serve_plan returned.`
+1. Call plan_format once to learn the format, unless you have the live-plan skill. Write one phase for each step. Name the \`project\` in the frontmatter; when list_projects has a name that fits, use exactly that name.
+2. Call serve_plan with the source. Fix what it refuses and call again. Keep the plan id, and give the person the URL. If you run on their computer, open a new plan once: \`open "living-plan://cloud/plans/<id>"\` on macOS, else open the URL in a browser. Later changes show by themselves.
+3. Call wait_for_events for what the person submits: answers, comments, verdicts, and edits (take their new source). An empty list means nothing came yet. Call it again while you wait for the person, and with a short timeout after each step while you work.
+4. Answer each comment with reply_to_comment.
+5. Call set_mode with review when you need a verdict. After iterate, update the plan and call it again.
+6. Do the work, and publish at each moment above.
+7. When the work is done, publish the final statuses, then call close_plan.
+
+Optional: update_run draws a custom live diagram or starts and stops the run by hand.`
 
 export type HostedToolOptions = {
   env: HostEnv
@@ -291,7 +301,8 @@ export function createHostedPlanTools(options: HostedToolOptions): McpServer {
       description:
         'Check the plan, publish it as a page on the Living Plan account, and return its id and URL. ' +
         'A plan with an error is refused with what to fix, and a page already served keeps its last good version. ' +
-        'Pass the id to publish a new version of a plan already served; its answers and comments stay.',
+        'Pass the id to publish a new version of a plan already served; its answers and comments stay. ' +
+        'While you work, call it again each time a step starts (its phase is active), ends (done), or stops (blocked or failed), and each time the plan changes. The page shows only what you publish here.',
       inputSchema: z.object({ source, plan: planId.optional().describe('The id of a plan already served, to update it') }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
@@ -346,6 +357,7 @@ export function createHostedPlanTools(options: HostedToolOptions): McpServer {
       description:
         'Wait for what the person submits on the plan page: answers (interaction), comments (comment), verdicts (review), and edits (edit). ' +
         'Returns as soon as something arrives, or an empty list after timeout_seconds. Call it again to keep listening. ' +
+        'While you work, call it after each step with a short timeout, after you update the plan. ' +
         'A client with the MCP tasks extension gets a task at once and polls tasks/get, so the agent is not blocked while it waits.',
       inputSchema: z.object({
         plan: planId,
@@ -447,7 +459,7 @@ export function createHostedPlanTools(options: HostedToolOptions): McpServer {
     'close_plan',
     {
       title: 'Close a plan',
-      description: 'Close the plan page when the work is done. The plan stays in the account dashboard history.',
+      description: 'Close the plan page when the work is done. Publish the final status of every phase first. The plan stays in the account dashboard history.',
       inputSchema: z.object({ plan: planId }),
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },

@@ -21,16 +21,26 @@ export const MAX_WAIT_SECONDS = 3600
 const BATCH_SETTLE_MS = 200
 const PROGRESS_EVERY_MS = 15_000
 
+/**
+ * Claude Code cuts server instructions at 2048 characters, so the rule to keep the plan current comes
+ * first. test/mcpInstructions.test.ts checks the length.
+ */
 export const SERVER_INSTRUCTIONS = `Living Plan shows a plan file you write as a page a person reads and answers.
 
-1. Call plan_format once to learn the format, unless you have the live-plan skill. Write the plan as a .plan.md file.
-2. Call serve_plan. The dashboard groups plans by \`project\` in the frontmatter, or by Git repository without one. When list_projects has a name that fits, use exactly that name. A plan with an error is refused with what to fix; fix it and call again. The first time this computer serves a plan, its page opens for the person: in the Living Plan app when it is installed, else in the browser. "opened" in the result says where; tell the person to look there. When the person asks to see the page again, run \`open "living-plan://plans/<id>"\` on macOS, and \`open <url>\` for a browser tab when that fails.
-3. Call wait_for_events, again and again. Each call returns what the person submitted: answers (interaction), comments (comment), and verdicts (review). An empty list means nothing came in yet; call it again. A client that speaks the MCP tasks extension gets a task back at once and polls it, so the wait does not hold up the agent.
-4. Answer each comment with reply_to_comment. Edit the plan file to show progress; the page updates by itself. Call serve_plan again after a larger edit to check the file.
-5. Call set_mode with review when you need the person to approve, deny, or ask for another iteration. After an iterate verdict, update the plan and call it again. The person can comment at any time, without a mode change.
-6. Call close_plan when the work is done.
+KEEP THE PLAN CURRENT. The person follows your work on the page, and it shows only what is in the file. Edit the file at each of these moments, not at the end:
+- You start a step: set its phase to status="active" before you do the work.
+- You finish a step: set it to "done" before you start the next one. Use "blocked" or "failed", with the reason in its body, when it cannot go on.
+- The plan changes: a step is new, removed, or different, or there is a decision or an answer.
 
-update_run is optional: it draws a custom live diagram on the Workflow tab, or starts and stops the run by hand. list_projects gives the project names in use. Every tool but plan_format and list_projects takes the plan file's absolute path.`
+1. Call plan_format once to learn the format, unless you have the live-plan skill. Write a .plan.md file, with one phase for each step. Name its \`project\`; when list_projects has a name that fits, use exactly that name.
+2. Call serve_plan with the file's absolute path. Fix what it refuses and call again. A new plan's page opens for the person; "opened" says where. When they ask to see it again, run \`open "living-plan://plans/<id>"\` on macOS, else open the URL in a browser.
+3. Call wait_for_events for what the person submits: answers, comments, and verdicts. An empty list means nothing came yet. Call it again while you wait for the person, and with a short timeout after each step while you work.
+4. Answer each comment with reply_to_comment.
+5. Call set_mode with review when you need a verdict. After iterate, update the plan and call it again.
+6. Do the work, and edit the file at each moment above. The page updates when you save. Call serve_plan after a larger edit to check the file.
+7. When the work is done, write the final statuses, then call close_plan.
+
+Optional: update_run draws a custom live diagram or starts and stops the run by hand.`
 
 export type PlanToolOptions = {
   planHost: PlanHost
@@ -164,7 +174,8 @@ export function createPlanToolServer(options: PlanToolOptions): McpServer {
     {
       title: 'Show a plan',
       description:
-        'Check the plan, open it as a page for the person, and return its URL. A plan with an error is refused with what to fix. The page opens on this computer only the first time; "opened" says where (app, web-app, or browser). Serving an open plan again keeps its answers and comments.',
+        'Check the plan, open it as a page for the person, and return its URL. A plan with an error is refused with what to fix. The page opens on this computer only the first time; "opened" says where (app, web-app, or browser). Serving an open plan again keeps its answers and comments. ' +
+        'While you work, keep the file current: set a phase to active before you start it, and to done, blocked, or failed before you start the next one. Also edit the file when the plan changes. The page shows each save.',
       inputSchema: z.object({ plan: planPath }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
@@ -194,6 +205,7 @@ export function createPlanToolServer(options: PlanToolOptions): McpServer {
       description:
         'Wait for what the person submits on the plan page: answers (interaction), comments (comment), and verdicts (review). ' +
         'Returns as soon as something arrives, or an empty list after timeout_seconds. Call it again to keep listening. ' +
+        'While you work, call it after each step with a short timeout, after you update the plan. ' +
         'A client with the MCP tasks extension gets a task at once and polls tasks/get, so the agent is not blocked while it waits.',
       inputSchema: z.object({
         plan: planPath,
@@ -291,7 +303,7 @@ export function createPlanToolServer(options: PlanToolOptions): McpServer {
     'close_plan',
     {
       title: 'Close a plan',
-      description: 'Close the plan page when the work is done. The plan file stays; the run moves to the dashboard history.',
+      description: 'Close the plan page when the work is done. Write the final status of every phase first. The plan file stays; the run moves to the dashboard history.',
       inputSchema: z.object({ plan: planPath }),
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
