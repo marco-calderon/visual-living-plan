@@ -1,6 +1,6 @@
 # ADR 0035: Six commands drive a plan
 
-- Status: Accepted. Updates [ADR 0012](0012-submission-delivery.md) (`serve` returns by default) and [ADR 0013](0013-iterate-keeps-review.md) (a delivered comment is in progress without `addressing`).
+- Status: Accepted. Updates [ADR 0012](0012-submission-delivery.md) (`serve` returns by default) and [ADR 0013](0013-iterate-keeps-review.md) (a delivered comment is in progress without `addressing`). The commands are removed by [ADR 0059](0059-mcp-only.md). A run still follows the plan file, and a delivered comment is still in progress.
 - Date: 2026-11-11
 
 ## Context

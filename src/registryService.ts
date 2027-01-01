@@ -2,6 +2,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFile, rm } from 'node:fs/promises'
 import { Elysia } from 'elysia'
 import { buildDashboard, lastUsedAt, listedFrom, parsePeriod, periodRange } from './dashboard'
+import { renderAgentsPage } from './agentsPage'
 import { renderDashboardPage } from './dashboardPage'
 import { loadClientAssets } from './assets'
 import { localProgress } from './progressPlans'
@@ -20,6 +21,7 @@ import { createPlanHost, type PlanHost } from './planHost'
 import { LOOK_ERROR, lookBeside, lookChange, looksRenamed, withLook } from './projectLook'
 import { findProject, joinsProject, listProjects, newProject, planProjectChange, plansMove, projectChange, projectChoice, projectName, reclaimProject } from './planProject'
 import { registerPlanRoutes } from './planRoutes'
+import { registerLocalSettingsRoutes, type SetLan } from './localSettingsRoutes'
 import { createMcpEndpoint, type McpEndpoint } from './mcp/endpoint'
 import { choosePlanOpen, rememberPageOpened } from './openedPages'
 import { openUrl, type OpenedIn } from './openUrl'
@@ -203,6 +205,8 @@ export async function startRegistryServer(options: {
   advertise?: boolean
   /** Test seam. Production opens a plan the MCP `serve_plan` tool serves, the first time only, as `serve` does. */
   openPage?: (url: string) => Promise<OpenedIn | null | void>
+  /** Restart the service with network sharing on or off. Without it, Settings shows sharing and cannot change it. */
+  setLan?: SetLan
 }): Promise<RegistryServer> {
   installServiceLogCapture()
   const host = options.host ?? DEFAULT_REGISTRY_HOST
@@ -342,30 +346,8 @@ export async function startRegistryServer(options: {
       .all('/mcp', mcpRoute, { parse: 'none' })
       .all('/oauth/*', mcpRoute, { parse: 'none' })
       .all('/.well-known/*', mcpRoute, { parse: 'none' })
-      .get('/api/mcp/agents', ({ request, set }) => {
-        if (!authorized(request, token)) {
-          set.status = 401
-          return { error: 'Unauthorized' }
-        }
-        return { url: `${originBox.current.replace(/\/$/, '')}/mcp`, agents: mcp.store.listGrants() }
-      })
-      .delete('/api/mcp/agents', ({ request, set }) => {
-        if (!authorized(request, token)) {
-          set.status = 401
-          return { error: 'Unauthorized' }
-        }
-        return { ok: true, revoked: mcp.store.revoke() }
-      })
-      .delete('/api/mcp/agents/:clientId', ({ request, params, set }) => {
-        if (!authorized(request, token)) {
-          set.status = 401
-          return { error: 'Unauthorized' }
-        }
-        const revoked = mcp.store.revoke(String(params.clientId ?? ''))
-        if (!revoked) set.status = 404
-        return revoked ? { ok: true, revoked } : { error: 'No agent with that id' }
-      })
       .get('/dashboard', async () => html(renderDashboardPage((await loadClientAssets()) ?? undefined)))
+      .get('/agents', () => html(renderAgentsPage()))
       .get('/api/dashboard', ({ request, set }) => {
         const period = parsePeriod(new URL(request.url).searchParams.get('period') ?? 'day')
         if (!period) {
@@ -732,6 +714,8 @@ export async function startRegistryServer(options: {
       authorizeAgent: (request, session) => planHost.authorize(request, session),
     },
   )
+
+  registerLocalSettingsRoutes(app, { home: options.home, mcp, peerOf, setLan: options.setLan })
 
   let bound: ReturnType<typeof bindElysia>
   try {

@@ -787,7 +787,7 @@ export function DashboardPage({ source, bar }: DashboardPageProps) {
   const empty = (
     <div className="dash-empty">
       <p>{emptyPlansText(detailed ? "all" : filter, allPlans.length > 0 ? range : "all", chosenNames)}</p>
-      {allPlans.length === 0 ? <p>{EMPTY_PLANS_HINT}</p> : null}
+      {allPlans.length === 0 ? <p>{EMPTY_PLANS_HINT}{source.local ? <> <a href="/agents">Connect an agent</a></> : null}</p> : null}
       {allPlans.length > 0 && plans.length === 0 ? (
         <Button
           type="button"

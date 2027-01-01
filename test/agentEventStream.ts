@@ -1,7 +1,6 @@
-import { cloudCredential, readCloudFile } from './cloudStore'
-import { SOCKET_PING, SOCKET_PONG } from './socketPing'
-import { pendingFromHello, submissionEvent } from './submissionEvent'
-import type { PlanSubmissionEvent } from './types'
+import { cloudCredential, readCloudFile } from '../src/cloudStore'
+import { SOCKET_PING, SOCKET_PONG } from '../src/socketPing'
+import { pendingFromHello, submissionEvent } from '../src/submissionEvent'
 
 export { pendingFromHello, submissionEvent }
 

@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import winston from 'winston'
 import DailyRotateFile from 'winston-daily-rotate-file'
@@ -351,7 +351,7 @@ function allowClientLog(): boolean {
   return clientPosts <= CLIENT_BUDGET
 }
 
-function isLevel(value: unknown): value is LogLevel {
+export function isLevel(value: unknown): value is LogLevel {
   return value === 'error' || value === 'warn' || value === 'log'
 }
 
@@ -391,7 +391,8 @@ function fromLine(raw: unknown): StoredLine | undefined {
   const level = levelFromLine(row)
   if (!level || typeof row.message !== 'string' || !row.message) return undefined
   const at = typeof row.at === 'number' ? row.at : typeof row.timestamp === 'string' ? Date.parse(row.timestamp) : Number.NaN
-  if (!Number.isFinite(at)) return undefined
+  // A damaged line can hold a number that is not a date.
+  if (Number.isNaN(new Date(at).getTime())) return undefined
   const source = typeof row.source === 'string' && row.source ? row.source : 'server'
   const id = typeof row.id === 'string' && row.id ? row.id : `log_${Math.trunc(at).toString(36)}`
   const detail = typeof row.detail === 'string' && row.detail ? row.detail : undefined
@@ -443,6 +444,20 @@ function readPlanFile(home: string, planId: string): StoredLine[] {
     for (const entry of readLogFile(path)) byId.set(entry.id, entry)
   }
   return [...byId.values()]
+}
+
+/** Days with a registry file, newest first. Today is always one of them. */
+export function listLogDays(): string[] {
+  const days = new Set([localLogDay()])
+  try {
+    for (const name of readdirSync(join(appLogHome(), 'registry'))) {
+      const day = name.replace(/\.log$/, '')
+      if (name.endsWith('.log') && isLogDay(day)) days.add(day)
+    }
+  } catch {
+    // No file was written yet.
+  }
+  return [...days].sort().reverse()
 }
 
 function publish(entries: StoredLine[]): ServiceLogEntry[] {

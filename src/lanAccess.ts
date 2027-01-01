@@ -63,10 +63,12 @@ export function lanProtectedRequest(method: string, pathname: string): boolean {
   if (pathname === '/api/health' || pathname === '/favicon.png' || pathname === '/sw.js') return false
   if (pathname === '/manifest.webmanifest') return false
   if (pathname === '/favicon.ico' || pathname.startsWith('/icons/')) return false
-  if (pathname === '/api/logs' || pathname.startsWith('/client/') || pathname.startsWith('/assets/')) return false
+  // A page posts its errors here. Only this computer, or a device that opened the sharing link, reads them.
+  if (pathname === '/api/logs') return method === 'GET'
+  if (pathname.startsWith('/client/') || pathname.startsWith('/assets/')) return false
   if (pathname === '/api/processes' || pathname === '/api/plans') return method === 'GET'
   if (pathname.startsWith('/api/processes/')) return false
-  if (pathname === '/' || pathname === '/dashboard' || pathname === '/api/dashboard') return true
+  if (pathname === '/' || pathname === '/dashboard' || pathname === '/agents' || pathname === '/logs' || pathname === '/api/dashboard') return true
   if (pathname === '/progress' || pathname === '/api/progress') return true
   if (pathname.startsWith('/api/dashboard/')) return true
   if (pathname.startsWith('/archive/')) return true

@@ -178,7 +178,7 @@ function launch(command: string, args: string[]): boolean {
   try {
     const child = spawn(command, args, { stdio: 'ignore', detached: true })
     child.on('error', () => {
-      // A missing opener must not take down the CLI or the terminal UI.
+      // A missing opener must not take down the service.
     })
     child.unref()
     return true

@@ -228,6 +228,8 @@ for (const size of SIZES) {
     await show()
     const pane = settings.locator('.settings-pane')
     await settings.getByRole('heading', { name: 'Agents' }).first().waitFor()
+    // Longer than the screen, whatever its text is.
+    await pane.evaluate((node) => ((node.lastElementChild as HTMLElement).style.paddingBottom = '400px'))
     await expect.poll(() => pane.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeGreaterThan(400)
     await pane.evaluate((node) => (node.scrollTop = 400))
     await swipeDown(page, 250, 300)

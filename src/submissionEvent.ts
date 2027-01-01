@@ -17,7 +17,7 @@ export function submissionEvent(value: unknown): PlanSubmissionEvent | null {
   }
 }
 
-/** Submissions still waiting for the CLI. `delivered_at` is empty on the server. */
+/** Submissions still waiting for an agent. `delivered_at` is empty on the server. */
 export function pendingFromHello(data: unknown): PlanSubmissionEvent[] {
   if (!data || typeof data !== 'object') return []
   const pending = (data as { pending?: unknown }).pending

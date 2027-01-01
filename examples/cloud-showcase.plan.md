@@ -8,22 +8,22 @@ mode: watch
 
 # Cloud showcase
 
-This plan is the document. The hosted page is the view. Sign in once, then `serve --cloud` publishes the file to [plan.logspace.qzz.io](https://plan.logspace.qzz.io). Loopback stays the default until that flag is set.
+This plan is the document. The hosted page is the view. Connect the agent to `https://plan.logspace.qzz.io/mcp` once, then `serve_plan` publishes the plan.
 
 ```mermaid
 flowchart LR
-  file[Plan file] --> cli[serve --cloud]
-  cli --> host[Hosted service]
+  file[Plan file] --> tool[serve_plan]
+  tool --> host[Hosted service]
   host --> page[Plan page]
   page --> stream[Event stream]
-  stream --> file
+  stream --> tool
 ```
 
 <workflow id="cloud-path" title="Cloud path">
 ```workflow
 sign-in | Sign in | sign-in | Account session
-publish | Publish the file | publish | serve --cloud
-follow | Follow the page | follow | events, then watch
+publish | Publish the plan | publish | serve_plan
+follow | Follow the page | follow | wait_for_events
 versions | Keep the latest copies | versions | Ten versions
 tour | What the page shows | tour
 try-next | Try a control | try-next
@@ -45,44 +45,37 @@ keep-open -> shown
 </workflow>
 
 <phase id="sign-in" title="Sign in" status="done">
-`account login` opens a browser and stores the account session on this machine. Later commands send that session. They do not ask again.
+The first tool call opens a page in the browser. Sign in to the account and choose Allow. The agent stays signed in for 30 days after its last use.
 
 ```bash
-live-plan account login --url https://plan.logspace.qzz.io
+claude mcp add --transport http --scope user living-plan https://plan.logspace.qzz.io/mcp
 ```
 
-The session file is `~/.config/living-plan/cloud.json`. It holds the account and, after a publish, the plan bearer. Leave that file on this machine.
+Settings, then Agents, lists the agents signed in and signs one out.
 </phase>
 
-<phase id="publish" title="Publish the file" status="active">
-`serve --cloud` uploads this file, prints an https URL, and writes `cloudId` into the frontmatter. It does not start the local registry, and it does not fall back to loopback.
-
-```bash
-live-plan serve examples/cloud-showcase.plan.md --cloud --detach
-```
+<phase id="publish" title="Publish the plan" status="active">
+`serve_plan` checks the plan, publishes it to the account, and returns its https address. The other tools take the plan id it returns.
 
 <HStack gap="sm">
-<Pill tone="success">https URL</Pill>
-<Pill>cloudId in frontmatter</Pill>
-<Pill tone="warning">no loopback fallback</Pill>
+<Pill tone="success">https address</Pill>
+<Pill>plan id</Pill>
 </HStack>
 
-The same URL is what `events`, `wait`, `watch`, `mode`, `execution`, `reply`, and `close` use. `dashboard`, `tui`, `logs`, and `lan` stay on this machine.
-
-A later save publishes again. The host keeps the latest ten copies and drops the oldest when an eleventh arrives. The logo card shows the current file version, such as `v1`. It does not list older copies.
+The next `serve_plan` with that id publishes again. The host keeps the latest ten copies and drops the oldest when an eleventh arrives. The logo card shows the current file version, such as `v1`. It does not list older copies.
 </phase>
 
 <phase id="follow" title="Follow the page" status="pending">
-`events` prints the next submission and exits. Start it again each time it exits, including after a comment, so a note that arrived while it was closed is not left pending.
+`wait_for_events` returns what the person submitted. Call it again each time. What arrives between two calls stays stored for the next one.
 
-After an approval, stop `events` and run `watch`. That switches the page to the status view and stays up while phase status and the workflow graph change. `execution start`, then `execution push` when the graph changes, then `execution stop` when the run is finished. Forms and review return HTTP 409 while execution is active.
+After an approval, the run follows the plan: mark the phase you start `active` and publish. Forms and review return HTTP 409 until the last step is done or one fails.
 
 ```diff
 --- a/examples/cloud-showcase.plan.md
 +++ b/examples/cloud-showcase.plan.md
 @@ -1,1 +1,1 @@
--<phase id="publish" title="Publish the file" status="active">
-+<phase id="publish" title="Publish the file" status="done">
+-<phase id="publish" title="Publish the plan" status="active">
++<phase id="publish" title="Publish the plan" status="done">
 ```
 </phase>
 
@@ -114,33 +107,33 @@ Business, 50
 | Pro | 10 | 4 |
 | Business | 50 | 50 |
 
-<DataTable label="Commands that take the hosted URL">
-<Column id="command" header="Command" search sort />
+<DataTable label="Tools on the hosted server">
+<Column id="command" header="Tool" search sort />
 <Column id="role" header="Role" search sort />
 <Column id="where" header="Where" filter sort />
 <Row>
-<Cell>serve --cloud</Cell>
-<Cell>Publish this file and print the https URL</Cell>
+<Cell>serve_plan</Cell>
+<Cell>Check and publish the plan, and return its address</Cell>
 <Cell value="host"><Pill tone="success">host</Pill></Cell>
 </Row>
 <Row>
-<Cell>events</Cell>
-<Cell>Print the next submission, then exit</Cell>
+<Cell>wait_for_events</Cell>
+<Cell>Return what the person submitted</Cell>
 <Cell value="host"><Pill tone="success">host</Pill></Cell>
 </Row>
 <Row>
-<Cell>watch</Cell>
-<Cell>Status view for the whole run</Cell>
+<Cell>reply_to_comment</Cell>
+<Cell>Answer a comment</Cell>
 <Cell value="host"><Pill tone="success">host</Pill></Cell>
 </Row>
 <Row>
-<Cell>review --cloud</Cell>
-<Cell>Approve, deny, or iterate on the plan</Cell>
+<Cell>set_mode</Cell>
+<Cell>Ask to approve, deny, or iterate on the plan</Cell>
 <Cell value="host"><Pill tone="success">host</Pill></Cell>
 </Row>
 <Row>
-<Cell>dashboard</Cell>
-<Cell>Running and finished plans on this machine</Cell>
+<Cell>Mac app</Cell>
+<Cell>Runs the same tools for plans on this computer</Cell>
 <Cell value="machine"><Pill>machine</Pill></Cell>
 </Row>
 </DataTable>
@@ -150,7 +143,7 @@ Business, 50
 Open the graph and follow a step back to its section.
 </option>
 <option id="comment" label="A comment">
-Leave a note on a section. The agent answers with addressing, reply, then address.
+Leave a note on a section. The agent answers it with reply_to_comment.
 </option>
 <option id="review" label="Review">
 Switch the page to Approve, Deny, or Iterate.
@@ -170,11 +163,11 @@ What should the next edit to this plan make easier to see?
 </questions>
 
 <approve id="keep-open" prompt="Keep this showcase open on the hosted service?">
-An approval leaves the page in the status view. A denial stops the tour. The file stays on this machine either way.
+An approval leaves the page in the status view. A denial stops the tour. The agent keeps its copy either way.
 </approve>
 
 <checklist id="shown" title="Shown on this page">
-<item done="true">Sign-in and the publish command</item>
+<item done="true">Sign-in and publishing</item>
 <item done="true">A workflow that points at these sections</item>
 <item done="true">Phases, callouts, a chart, and both kinds of table</item>
 <item done="false">A choice, a form, a question, and an approval answered on the page</item>

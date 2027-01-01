@@ -71,7 +71,7 @@
               <button type="button" class="choice" role="radio" data-mode="cloud" aria-checked="false">
                 <span class="choice-title">Cloud</span>
                 <span class="choice-copy">
-                  Plans published to a hosted Living Plan with <code>serve --cloud</code>. You sign in on that host.
+                  Plans your agents publish to a Living Plan account. You sign in on that host.
                 </span>
               </button>
             </div>
@@ -109,30 +109,11 @@
             <p class="error" id="look-error" role="alert"></p>
           </section>
 
-          <section class="step" id="section-cli" aria-labelledby="cli-title" tabindex="-1" hidden>
-            <h1 id="cli-title">Install the command line tool</h1>
-            <p class="copy">
-              Agents drive plans with <code>live-plan</code>. The app carries its own copy. Installing it puts that
-              copy on your PATH, with no Bun or npm needed. You can skip this.
-            </p>
-            <div class="rows">
-              <div class="row">
-                <div class="row-copy">
-                  <p class="row-title" id="cli-status">Checking…</p>
-                  <p class="row-detail" id="cli-detail"></p>
-                </div>
-                <button type="button" class="button-secondary" id="cli-install">Install</button>
-              </div>
-            </div>
-            <pre class="detail" id="cli-hint" hidden></pre>
-            <p class="error" id="cli-error" role="alert"></p>
-          </section>
-
           <section class="step" id="section-skills" aria-labelledby="skills-title" tabindex="-1" hidden>
             <h1 id="skills-title">Teach your agents</h1>
             <p class="copy">
-              The <code>live-plan</code> skill shows an agent how to write and serve plans. Install it into each agent
-              you use. This is also a button in Settings.
+              The <code>live-plan</code> skill shows an agent how to write plans and use the Living Plan MCP server. Install it
+              into each agent you use. The local dashboard has the steps under Agents, and the cloud dashboard under Settings.
             </p>
             <ul class="rows" id="harnesses"></ul>
             <div class="row row-end">
@@ -149,10 +130,9 @@
           </div>
           <!-- One dot per step. The dot of the step on screen stretches into a pill. -->
           <ol class="dots" id="dots" aria-label="Setup steps">
-            <li><button type="button" class="dot" data-step="mode" aria-label="Step 1 of 4: where plans run"></button></li>
-            <li><button type="button" class="dot" data-step="look" aria-label="Step 2 of 4: look"></button></li>
-            <li><button type="button" class="dot" data-step="cli" aria-label="Step 3 of 4: command line tool"></button></li>
-            <li><button type="button" class="dot" data-step="skills" aria-label="Step 4 of 4: agent skills"></button></li>
+            <li><button type="button" class="dot" data-step="mode" aria-label="Step 1 of 3: where plans run"></button></li>
+            <li><button type="button" class="dot" data-step="look" aria-label="Step 2 of 3: look"></button></li>
+            <li><button type="button" class="dot" data-step="skills" aria-label="Step 3 of 3: agent skills"></button></li>
           </ol>
         </footer>
       </div>

@@ -38,7 +38,7 @@ Decisions are numbered in the order they were made. Superseded decisions stay he
 | [0032](0032-storage-limit.md) | 2026-11-07 | Accepted | Each account has a storage limit for saved versions; deleting a plan from the dashboard frees its storage |
 | [0033](0033-page-editor.md) | 2026-11-07 | Accepted; editing moved into each block by 0040 | A person edits a local or hosted plan on the page as a draft on their device, and Publish makes a new version; the agent hears an `edit` event |
 | [0034](0034-listeners-reconnect-across-modes.md) | 2026-11-11 | Accepted | Waiting commands reconnect after drops and restarts; one `events --follow` prints every mode change; entering review keeps an unread verdict |
-| [0035](0035-six-plan-commands.md) | 2026-11-11 | Accepted | Six commands drive a plan, named by its file; `serve` returns; `reply` answers and closes a comment; after approval the run follows the file |
+| [0035](0035-six-plan-commands.md) | 2026-11-11 | Accepted; commands removed by 0059 | Six commands drive a plan, named by its file; `serve` returns; `reply` answers and closes a comment; after approval the run follows the file |
 | [0036](0036-desktop-app.md) | 2026-11-11 | Accepted; plans open in it by 0037; setup, hosted plans, and the title bar by 0038; updates by 0041 | The desktop app is a Tauri window on the local plan service; it ships the bundled CLI and Bun, and uses a running service of any version |
 | [0037](0037-plans-open-in-the-desktop-app.md) | 2026-11-11 | Accepted; hosted pages and in-window links added by 0038 | A plan opens in the desktop app through `living-plan://plans/<id>` when it is installed; otherwise the browser, where the installed web app claims the link |
 | [0038](0038-desktop-setup-and-cloud.md) | 2026-11-11 | Accepted | The desktop app has a setup screen, opens local or hosted plans, installs the CLI and the agent skill, and uses the page toolbar as its title bar on macOS; pages reach it through `living-plan://` links, not an API |
@@ -63,5 +63,6 @@ Decisions are numbered in the order they were made. Superseded decisions stay he
 | [0056](0056-time-filter.md) | 2026-12-29 | Accepted | One time filter, All, Today, This week, or This month, for General, Detailed, and the activity numbers. It is exact, works in the browser from the plans the page has, and is kept on the device |
 | [0057](0057-project-filter.md) | 2026-12-29 | Accepted | The filter of ADR 0056 also has the projects. Any number of them can be on, both views and the numbers follow, and the device keeps the choice |
 | [0058](0058-project-looks.md) | 2026-12-29 | Accepted | Each project has a color and an icon from a fixed set, a gray folder until the person chooses. They are kept by project name in the settings, edited in *Edit project* or from the section's icon |
+| [0059](0059-mcp-only.md) | 2026-12-31 | Accepted | The `live-plan` command and the npm package are gone. Agents use the MCP server of the Mac app's service or of an account, and Settings has the agent list and network sharing |
 
-Add the next decision as `0059-short-name.md` and link it in this table. Record the date, the status, what was decided, and what it replaced.
+Add the next decision as `0060-short-name.md` and link it in this table. Record the date, the status, what was decided, and what it replaced.

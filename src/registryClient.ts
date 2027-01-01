@@ -8,6 +8,7 @@ import { isPidAlive } from './pid'
 import type { CompletionState, GitSnapshot, ProcessPulse, ProcessRecord, ProcessRegistration } from './processRecord'
 import { chooseBindHost, readLanEnabled } from './lanConfig'
 import { formatHttpOrigin } from './localName'
+import { compareVersions, parseVersion } from './releaseNotes'
 import { DEFAULT_REGISTRY_PORT, HEARTBEAT_MS } from './registryConstants'
 import {
   defaultRegistryHome,
@@ -45,7 +46,7 @@ function authHeaders(token: string): Record<string, string> {
   }
 }
 
-/** Address the CLI uses to reach the service. The published URL may still name a legacy `.local` host. */
+/** Address this machine uses to reach the service. The published URL may still name a legacy `.local` host. */
 export function registryBindUrl(lock: Pick<RegistryLock, 'host' | 'port'>): string {
   const normalized = lock.host.trim().toLowerCase()
   const host =
@@ -81,7 +82,7 @@ export function preferLoopbackUrl(publicUrl: string): string {
 
 /**
  * Keep a plan or service URL's path, but dial the bind address.
- * A legacy `.local` host is always rewritten so the CLI does not wait on mDNS.
+ * A legacy `.local` host is always rewritten so a client does not wait on mDNS.
  * A different origin is left alone.
  */
 export function rewriteToBindUrl(lock: RegistryLock, publicUrl: string): string {
@@ -304,9 +305,17 @@ function spawnDetachedRegistry(
   }
 }
 
+/** True when `running` comes before `version`. A lock with no version is from a very old service. */
+function isOlderVersion(running: string | undefined, version: string): boolean {
+  if (!running) return true
+  const left = parseVersion(running)
+  const right = parseVersion(version)
+  return left !== null && right !== null && compareVersions(left, right) < 0
+}
+
 /**
  * Connect to the shared plan service, starting a detached one when none is running.
- * One service hosts every plan. It keeps running after the spawning CLI and later clients exit.
+ * One service hosts every plan. It keeps running after the process that started it exits.
  */
 export async function ensureRegistry(options: {
   entryFile: string
@@ -314,18 +323,19 @@ export async function ensureRegistry(options: {
   port?: number
   host?: string
   /**
-   * Use a running service whatever its version, and start this one only when none is running.
-   * For a client that only opens pages, such as the desktop app, which must not restart a
-   * service that agents on this machine started with another version.
+   * Keep a running service that is newer than this one, and replace an older one. The desktop app
+   * uses it: after an app update nothing else restarts the service ([ADR 0059]).
+   *
+   * [ADR 0059]: ../docs/architecture/decisions/0059-mcp-only.md
    */
-  anyVersion?: boolean
+  keepNewer?: boolean
 }): Promise<RegistryLock> {
   const home = options.home ?? defaultRegistryHome()
   const host = chooseBindHost(options.host, await readLanEnabled(home))
   const port = options.port ?? DEFAULT_REGISTRY_PORT
   const version = await readPackageVersion(options.entryFile)
   const usable = (lock: RegistryLock | null): lock is RegistryLock =>
-    lock !== null && (options.anyVersion === true || lock.version === version)
+    lock !== null && (lock.version === version || (options.keepNewer === true && !isOlderVersion(lock.version, version)))
   await mkdir(home, { recursive: true, mode: 0o700 })
 
   const already = await runningRegistry(home)
@@ -371,34 +381,6 @@ export async function ensureRegistry(options: {
     }
   }
   throw new Error(`Timed out starting the live-plan registry. See ${join(home, 'registry.log')}`)
-}
-
-/**
- * Start the service again for a client whose stream it dropped, when it died without cleaning up.
- *
- * It acts only when the lock is still there and its process is gone, which is what a crash leaves.
- * A service that stopped on purpose (`stopRegistry`, a version restart, a test) removes its lock, and
- * one that is starting holds the starting lock: both are left alone. It never stops a running service,
- * whatever its version, so two CLI versions do not take turns restarting it. The new process binds the
- * same host and port the lock recorded. Returns true when a service is running again.
- */
-export async function reviveRegistry(options: { entryFile: string; home?: string }): Promise<boolean> {
-  const home = options.home ?? defaultRegistryHome()
-  const lock = await readRegistryLock(home)
-  if (!lock || isPidAlive(lock.pid)) return false
-  const age = await startingLockAge(home)
-  if (age !== null && age < STARTING_STALE_MS) return false
-  await rm(registryStartingPath(home), { force: true })
-  if (!(await acquireStartingLock(home))) return false
-  try {
-    const current = await readRegistryLock(home)
-    if (!current || isPidAlive(current.pid)) return false
-    await rm(join(home, 'registry.json'), { force: true })
-    spawnDetachedRegistry(options.entryFile, lock.port, lock.host, home, process.env)
-    return (await waitForRunning(home, STARTING_STALE_MS)) !== null
-  } finally {
-    await rm(registryStartingPath(home), { force: true })
-  }
 }
 
 export type HostedPlan = {

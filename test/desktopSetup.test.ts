@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { AGENT_HARNESSES, bundledSkillDir, harnessStatuses, installSkill } from '../src/agentSkills.ts'
-import { installLauncher, LAUNCHER_MARK, launcherScript, launcherStatus, type LauncherEnv } from '../src/cliLauncher.ts'
 import {
   defaultDesktopConfig,
   mergeDesktopConfig,
@@ -121,74 +120,6 @@ test('the skill installs into the harnesses found, and only replaces its own fol
   } finally {
     await rm(home, { recursive: true, force: true })
   }
-})
-
-test('the launcher goes into a folder on the PATH and runs this install', async () => {
-  const home = await temp()
-  try {
-    const bin = join(home, '.local', 'bin')
-    await mkdir(bin, { recursive: true })
-    const entry = join(root, 'src', 'cli.ts')
-    const target = { runtime: process.execPath, entry }
-    const env: LauncherEnv = { platform: process.platform, home, path: ['/usr/bin', bin] }
-
-    const before = launcherStatus(target, env)
-    assert.deepEqual([before.installed, before.present, before.path, before.onPath], [false, false, join(bin, 'live-plan'), true])
-
-    const status = await installLauncher(target, env)
-    assert.deepEqual([status.installed, status.present, status.other, status.hint], [true, true, null, null])
-    assert.match(readFileSync(join(bin, 'live-plan'), 'utf8'), new RegExp(LAUNCHER_MARK))
-    assert.equal(existsSync(join(bin, 'visual-living-plan')), true)
-    if (process.platform !== 'win32') {
-      const run = spawnSync(join(bin, 'live-plan'), ['--version'], { encoding: 'utf8' })
-      assert.equal(run.status, 0, run.stderr)
-      assert.match(run.stdout.trim(), /^\d+\.\d+\.\d+$/)
-    }
-
-    // The app moved: the launcher is ours but runs the old copy.
-    const moved = launcherStatus({ runtime: process.execPath, entry: join(home, 'elsewhere', 'cli.js') }, env)
-    assert.deepEqual([moved.installed, moved.stale], [false, true])
-  } finally {
-    await rm(home, { recursive: true, force: true })
-  }
-})
-
-test('a live-plan that something else installed is never replaced', async () => {
-  const home = await temp()
-  try {
-    const npmBin = join(home, 'npm', 'bin')
-    await mkdir(npmBin, { recursive: true })
-    await writeFile(join(npmBin, 'live-plan'), '#!/bin/sh\necho from npm\n')
-    await chmod(join(npmBin, 'live-plan'), 0o755)
-    const target = { runtime: process.execPath, entry: join(root, 'src', 'cli.ts') }
-    const env: LauncherEnv = { platform: 'linux', home, path: [npmBin] }
-    assert.equal(launcherStatus(target, env).other, join(npmBin, 'live-plan'))
-    await assert.rejects(installLauncher(target, env), /already installed/)
-    assert.equal(readFileSync(join(npmBin, 'live-plan'), 'utf8'), '#!/bin/sh\necho from npm\n')
-  } finally {
-    await rm(home, { recursive: true, force: true })
-  }
-})
-
-test('with no writable folder on the PATH the launcher goes to ~/.local/bin with a hint', async () => {
-  const home = await temp()
-  try {
-    const target = { runtime: process.execPath, entry: join(root, 'src', 'cli.ts') }
-    const env: LauncherEnv = { platform: 'darwin', home, path: ['/usr/bin', '/bin'] }
-    const status = await installLauncher(target, env)
-    assert.equal(status.path, join(home, '.local', 'bin', 'live-plan'))
-    assert.deepEqual([status.installed, status.present, status.onPath], [false, true, false])
-    assert.equal(status.hint, 'export PATH="$HOME/.local/bin:$PATH"')
-  } finally {
-    await rm(home, { recursive: true, force: true })
-  }
-})
-
-test('the launcher quotes a path with spaces and quotes', () => {
-  const script = launcherScript({ runtime: "/Applications/Living Plan.app/Contents/MacOS/living-plan-bun", entry: "/tmp/it's/cli.js" }, 'darwin')
-  assert.match(script, /^#!\/bin\/sh\n/)
-  assert.match(script, /exec '\/Applications\/Living Plan\.app\/Contents\/MacOS\/living-plan-bun' '\/tmp\/it'\\''s\/cli\.js' "\$@"\n$/)
-  assert.match(launcherScript({ runtime: 'C:\\bun.exe', entry: 'C:\\cli.js' }, 'win32'), /"C:\\bun\.exe" "C:\\cli\.js" %\*/)
 })
 
 test('a plan with no theme file beside it starts from the machine-wide one', async () => {

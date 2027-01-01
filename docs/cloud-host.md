@@ -1,6 +1,6 @@
 # Cloud host
 
-This Worker is the opt-in host for `live-plan serve --cloud`. The local machine service is unchanged when that flag is omitted.
+This Worker is the hosted app: the web pages, the accounts, and the MCP server at `/mcp`. The plan service on a computer does not need it.
 
 You need a Cloudflare account on the Workers Paid plan. Durable Objects are not on the free plan.
 
@@ -70,7 +70,7 @@ A pull request then gets a Worker Preview and never replaces production. Preview
 - **D1:** Previews use their own database, `living-plan-preview` (id `8032bdc3-3b3e-4381-9b9c-a93837d244c8`). Accounts, plan rows, settings, and saved versions there are separate from production, so sign up once on a Preview.
 - **Durable Objects:** Cloudflare gives each Preview its own empty plan storage. The `previews` block declares the `PLANS` and `ACCOUNTS` bindings again because Previews do not inherit them. Without `PLANS` every plan page in a Preview fails with error 1101. Without `ACCOUNTS` open lists do not follow changes.
 
-To check a rendered plan on a Preview, publish one to it: `live-plan account login --url <preview URL>`, then `live-plan serve <file> --cloud`. Previews share `living-plan-preview` and its rows. Each one still starts with empty plan storage, so a plan published to one Preview says "Plan not found on this host." on another.
+To check a rendered plan on a Preview, publish one to it: add `<preview URL>/mcp` to an agent, and ask it for a plan. Previews share `living-plan-preview` and its rows. Each one still starts with empty plan storage, so a plan published to one Preview says "Plan not found on this host." on another.
 
 Durable Object classes come from `migrations` in `wrangler.jsonc`. `wrangler deploy` applies them, and `wrangler versions upload` cannot. After a deploy that adds a class (`v2` in 2.57.0), Cloudflare does not roll the Worker back to a version before it. Go back with a new deploy that keeps the class.
 
@@ -117,16 +117,13 @@ Do not delete the `push_keys` row: every browser subscription is tied to that ke
 
 TanStack Start serves `/dashboard`, `/progress` (a redirect to the dashboard), `/account`, `/settings` (a redirect that opens the settings modal), `/login`, `/signup`, `/plans/:id`, and `/plans/:id/history`. `/` and `/review` redirect to `/dashboard`. The Worker does not return those documents. Elysia in `src/host/app.ts` serves the account and plan APIs those pages call, including `GET /api/account`, `GET /api/account/changes`, `GET /api/account/dashboard` and `GET /api/account/progress` (both only for pages opened before 2.56), `GET /api/account/usage`, and `PUT /api/account/settings`, plus plan writes and the Durable Object. Only the account that owns a plan can open it ([ADR 0028](architecture/decisions/0028-owner-only-hosted-plans.md)). A loopback plan keeps writing the theme file beside that plan and does not ask for an account. `/local` stays that sample, with no sign-in.
 
-When an agent publishes a plan (`serve --cloud`, `review --cloud`, or a later file upload), the host stores that markdown in D1. It keeps the latest 10 versions and drops the oldest on the 11th. **Versions** in an open dashboard row lists them. The current markdown stays readable at `/plans/<id>/document`. Loopback publish writes the same machine's `registry.sqlite`.
+When an agent publishes a plan (`serve_plan`), the host stores that markdown in D1. It keeps the latest 10 versions and drops the oldest on the 11th. **Versions** in an open dashboard row lists them. The current markdown stays readable at `/plans/<id>/document`. Loopback publish writes the same machine's `registry.sqlite`.
 
 ## Use it
 
-```bash
-live-plan account login --url https://<host>
-live-plan serve path/to/work.plan.md --cloud
-```
+Add `https://<host>/mcp` to an agent as a streamable HTTP server. The first time, the agent opens a page where you sign in and choose Allow. Then ask it for a plan. Settings, then Agents, has the steps for each agent and signs one out ([ADR 0044](architecture/decisions/0044-hosted-mcp-server.md)).
 
-`account login` opens a browser and stores the session in `~/.config/living-plan/cloud.json`. On a VM or a cloud agent with no browser, run `live-plan account login --url https://<host> --headless`. It prints `https://<host>/cli-token`. Open that page on any device and sign in. It shows `live-plan account login --url https://<host> --token <token>`. Run that on the headless machine. The token is its own 30-day session row (`userAgent` `live-plan CLI`), minted by `POST /api/account/cli-token`, so signing out in the browser does not end it. `serve --cloud` prints the plan URL. The same `events`, `wait`, `watch`, `review`, `mode`, `execution`, `addressing`, `reply`, `address`, and `close` commands take that URL. `dashboard`, `tui`, `logs`, and `lan` stay on this machine.
+`/cli-token`, `POST /api/account/cli-token`, and the plan upload routes stay for npm versions from before 3.0 ([ADR 0059](architecture/decisions/0059-mcp-only.md)).
 
 New accounts are the free tier: 1 plan with an agent listening, 2 sockets. Pro is 10 plans and 4 sockets. Business is 50 and 50. A plan stays open until a person or an agent closes it. Until billing exists, set the tier in D1:
 

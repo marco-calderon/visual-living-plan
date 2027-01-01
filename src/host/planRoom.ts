@@ -300,7 +300,7 @@ export function putSource(
 /**
  * The owner saved the plan from the page editor. `base` is the source the editor started from;
  * a plan that changed since then is refused, so neither edit is lost. The agent hears an `edit`
- * with the new source, which `live-plan events` writes into the local plan file.
+ * with the new source, which `wait_for_events` returns.
  */
 export function editSource(
   sql: PlanSql,

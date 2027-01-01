@@ -213,22 +213,3 @@ test('the hosted plan reads its workflow and progress without the ELK layout a W
   assert.ok(view.planned && view.planned.nodes.length > 0, 'the Workflow tab gets the plan workflow')
   assert.ok(await planProgress(sql), 'the dashboard gets progress')
 })
-
-test('closing a hosted plan sends no JSON content type on its empty DELETE', async () => {
-  const { closeCloudPlan } = await import('../src/cloudClient.ts')
-  let seen: { method: string; type: string | null; auth: string | null } | undefined
-  const server = Bun.serve({
-    port: 0,
-    hostname: '127.0.0.1',
-    fetch(request) {
-      seen = { method: request.method, type: request.headers.get('content-type'), auth: request.headers.get('authorization') }
-      return Response.json({ ok: true })
-    },
-  })
-  try {
-    await closeCloudPlan(`http://127.0.0.1:${server.port}/plans/plan-1234/`, 'plan-token')
-    assert.deepEqual(seen, { method: 'DELETE', type: null, auth: 'Bearer plan-token' })
-  } finally {
-    server.stop(true)
-  }
-})

@@ -1,8 +1,7 @@
 /**
  * Whether an agent is connected to a plan right now.
  *
- * An agent is connected while a CLI command holds the plan's agent stream open: `serve`,
- * `events`, `wait`, `watch`, and `review` all do while they wait for the next plan action.
+ * An agent is connected while its `wait_for_events` call waits for the next plan action.
  * The host counts those streams. A plan whose page is open but whose agent is not waiting
  * on it is open, not active.
  */
@@ -15,7 +14,7 @@ export type AgentPresence = {
   seenAt: number | null
 }
 
-/** The page waits this long before it shows a drop, so `events` exiting and starting again does not flicker. */
+/** The page waits this long before it shows a drop, so the time between two waits does not flicker. */
 export const AGENT_DISCONNECT_GRACE_MS = 4000
 
 /** A live agent stream gets a ping this often, so a peer that went away is noticed and removed. */

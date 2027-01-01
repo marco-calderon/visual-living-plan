@@ -152,13 +152,13 @@ test('the CLI bundles into one file that runs from beside a package.json', async
   }
 })
 
-test('dashboard --json --any-version prints the address the desktop app opens', async () => {
+test('dashboard --json --keep-newer prints the address the desktop app opens', async () => {
   const home = await mkdtemp(join(tmpdir(), 'live-plan-desktop-home-'))
   const port = await freePort()
   try {
     const result = spawnSync(
       process.execPath,
-      [join(root, 'src/cli.ts'), 'dashboard', '--json', '--any-version', '--registry-port', String(port)],
+      [join(root, 'src/cli.ts'), 'dashboard', '--json', '--keep-newer', '--registry-port', String(port)],
       { encoding: 'utf8', env: { ...process.env, LIVE_PLAN_HOME: home, LIVE_PLAN_LOG_HOME: join(home, 'logs') } },
     )
     assert.equal(result.status, 0, result.stderr)

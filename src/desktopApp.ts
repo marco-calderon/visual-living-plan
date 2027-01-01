@@ -55,7 +55,7 @@ export function desktopLinkFor(pageUrl: string, cloudUrl?: string | null): strin
   return pageLink(url, `${DESKTOP_SCHEME}://`)
 }
 
-/** The hosted app the desktop app opens: the host chosen in setup, else the one the CLI is signed in to. */
+/** The hosted app the desktop app opens: the host chosen in setup, else the one a version before 3.0 signed in to. */
 export async function desktopCloudUrl(): Promise<string | null> {
   try {
     return (await readDesktopConfig()).cloudUrl ?? (await readCloudFile()).account?.baseUrl ?? null

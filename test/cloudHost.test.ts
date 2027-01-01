@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -33,13 +32,9 @@ import {
   submitComment,
   type PlanSql,
 } from '../src/host/planRoom.ts'
-import { planUrlOnCalledOrigin, registerCloudPlan, uploadSource } from '../src/cloudClient.ts'
-import { requestOrigin } from '../src/host/requestOrigin.ts'
-import { cloudIdInSource, sourceWithCloudId } from '../src/cloudFrontmatter.ts'
-import { readRegistryLock, type RegistryLock } from '../src/registryLock.ts'
+import { type RegistryLock } from '../src/registryLock.ts'
 import { localServiceUrl, rewriteToBindUrl } from '../src/registryClient.ts'
 
-const entry = fileURLToPath(new URL('../src/cli.ts', import.meta.url))
 
 test('a published cloud plan keeps the latest 10 documents', async () => {
   const db = new Database(':memory:')
@@ -173,57 +168,6 @@ test('the account session token from sign-in is accepted without a browser cooki
   assert.equal(await sessionFromToken(store, 'plan-token'), null)
 })
 
-test('a loopback publish stays on the host the CLI called', async () => {
-  assert.equal(
-    planUrlOnCalledOrigin('http://127.0.0.1:8787', 'http://plan.logspace.qzz.io/plans/plan1234/'),
-    'http://127.0.0.1:8787/plans/plan1234/',
-  )
-  assert.equal(
-    planUrlOnCalledOrigin('https://plans.example', 'https://plan.logspace.qzz.io/plans/plan1234/'),
-    'https://plan.logspace.qzz.io/plans/plan1234/',
-  )
-  const previous = globalThis.fetch
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = new URL(String(input))
-    assert.equal(url.origin, 'http://127.0.0.1:8787')
-    assert.equal(new Headers(init?.headers).get('x-living-plan-origin'), '127.0.0.1:8787')
-    return Response.json({
-      plan: {
-        id: 'plan1234',
-        url: 'http://plan.logspace.qzz.io/plans/plan1234/',
-        token: 'plan-token',
-        mode: 'watch',
-      },
-      revision: 1,
-    })
-  }) as typeof fetch
-  try {
-    const registered = await registerCloudPlan('http://127.0.0.1:8787', 'account-token', {
-      mode: 'watch',
-      title: 'Demo',
-      markdown: '# Demo\n',
-    })
-    assert.equal(registered.url, 'http://127.0.0.1:8787/plans/plan1234/')
-  } finally {
-    globalThis.fetch = previous
-  }
-})
-
-test('a local Worker uses the loopback origin the CLI called', () => {
-  const local = new Request('http://plan.logspace.qzz.io/api/plans', {
-    headers: { 'cf-connecting-ip': '127.0.0.1', 'x-living-plan-origin': '127.0.0.1:8787' },
-  })
-  assert.equal(requestOrigin(local, 'https://plan.logspace.qzz.io'), 'http://127.0.0.1:8787')
-  const remote = new Request('https://plan.logspace.qzz.io/api/plans', {
-    headers: { 'cf-connecting-ip': '203.0.113.4', 'x-living-plan-origin': 'http://127.0.0.1:8787' },
-  })
-  assert.equal(requestOrigin(remote, 'https://plan.logspace.qzz.io'), 'https://plan.logspace.qzz.io')
-  const hintedPublic = new Request('http://127.0.0.1:8787/api/plans', {
-    headers: { 'cf-connecting-ip': '127.0.0.1', 'x-living-plan-origin': 'https://evil.example' },
-  })
-  assert.equal(requestOrigin(hintedPublic), 'http://127.0.0.1:8787')
-})
-
 test('account settings stay on the hosted database', async () => {
   const db = new Database(':memory:')
   const saved = await saveAccountSettings(d1Of(db), 'user-1', { accent: '#b45309', pageWidth: 'full', wrapCode: true, diffsTheme: 'nope' })
@@ -288,47 +232,6 @@ test('an https plan URL is not rewritten onto the local registry', async () => {
   assert.equal(rewriteToBindUrl(lock, published), published)
   assert.equal(await localServiceUrl(published, home), published)
   await rm(home, { recursive: true, force: true })
-})
-
-test('cloudId is written into frontmatter once', () => {
-  const source = '---\ntitle: Demo\n---\n# Demo\n'
-  const once = sourceWithCloudId(source, 'plan_12345678')
-  assert.equal(cloudIdInSource(once), 'plan_12345678')
-  assert.equal(sourceWithCloudId(once, 'plan_12345678'), once)
-  assert.match(once, /title: Demo/)
-})
-
-test('a stale source upload retries once', async () => {
-  const revisions: number[] = []
-  const fetchImpl: typeof fetch = async (_url, init) => {
-    const body = JSON.parse(String(init?.body)) as { revision: number }
-    revisions.push(body.revision)
-    if (revisions.length === 1) return Response.json({ revision: 4 }, { status: 409 })
-    return Response.json({ revision: 5 })
-  }
-  const next = await uploadSource({
-    planUrl: 'https://plans.example/plans/abc12345/',
-    token: 'plan-token',
-    markdown: '# Demo\n',
-    revision: 1,
-    fetchImpl,
-  })
-  assert.deepEqual(revisions, [1, 4])
-  assert.equal(next, 5)
-})
-
-test('a closed plan reports the host message instead of a stale revision', async () => {
-  const fetchImpl: typeof fetch = async () => new Response('This plan is closed.', { status: 409 })
-  await assert.rejects(
-    () => uploadSource({
-      planUrl: 'https://plans.example/plans/abc12345/',
-      token: 'plan-token',
-      markdown: '# Demo\n',
-      revision: 1,
-      fetchImpl,
-    }),
-    /This plan is closed\./,
-  )
 })
 
 test('plan room stores a submission until it is acked', () => {
@@ -527,162 +430,6 @@ test('tier caps and viewer access', () => {
   assert.equal(allows(null, 'read'), false)
 })
 
-test('serve --cloud uploads with the account and plan bearers and does not start the registry', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'living-plan-cloud-'))
-  let revision = 0
-  let registerAuth = ''
-  let uploadAuth = ''
-  const server = Bun.serve({
-    hostname: '127.0.0.1',
-    port: 0,
-    async fetch(request, bunServer) {
-      const url = new URL(request.url)
-      if (request.headers.get('upgrade') === 'websocket') {
-        if (request.headers.get('authorization') !== 'Bearer plan-token') return new Response('Sign in required', { status: 401 })
-        bunServer.upgrade(request)
-        return undefined
-      }
-      if (url.pathname === '/api/plans' && request.method === 'POST') {
-        registerAuth = request.headers.get('authorization') ?? ''
-        const id = 'plan_12345678'
-        return Response.json({
-          plan: { id, url: `http://127.0.0.1:${bunServer.port}/plans/${id}/`, token: 'plan-token', mode: 'watch' },
-          revision: 0,
-        })
-      }
-      if (url.pathname.endsWith('/source') && request.method === 'PUT') {
-        uploadAuth = request.headers.get('authorization') ?? ''
-        const body = (await request.json()) as { revision: number }
-        if (body.revision !== revision) return Response.json({ revision }, { status: 409 })
-        revision += 1
-        return Response.json({ revision })
-      }
-      if (request.method === 'PUT') return Response.json({ ok: true })
-      if (url.pathname.endsWith('/ack') && request.method === 'POST') return Response.json({ ok: true, delivered: ['evt_1'] })
-      return new Response('Not found', { status: 404 })
-    },
-    websocket: {
-      open(socket) {
-        socket.send(
-          JSON.stringify({
-            event: 'hello',
-            data: {
-              pending: [
-                {
-                  id: 'evt_1',
-                  seq: 1,
-                  event: 'interaction',
-                  data: { kind: 'choice', id: 'choice', optionId: 'a', label: 'A' },
-                  createdAt: 1,
-                  deliveredAt: null,
-                },
-              ],
-            },
-          }),
-        )
-      },
-      message() {},
-    },
-  })
-  await writeFile(
-    join(home, 'cloud.json'),
-    JSON.stringify({ account: { baseUrl: `http://127.0.0.1:${server.port}`, token: 'account-token' }, plans: {} }),
-  )
-  const plan = join(home, 'demo.plan.md')
-  await writeFile(plan, '# Demo\n')
-  // --listen keeps serve attached, so the queued interaction prints here.
-  const child = spawn(process.execPath, [entry, 'serve', plan, '--cloud', '--no-open', '--listen'], {
-    env: { ...process.env, LIVE_PLAN_HOME: home, HOME: home },
-  })
-  let stdout = ''
-  child.stdout?.on('data', (chunk) => {
-    stdout += String(chunk)
-  })
-  const code = await new Promise<number>((resolveExit, reject) => {
-    const timer = setTimeout(() => {
-      child.kill()
-      reject(new Error(`timed out\n${stdout}`))
-    }, 8_000)
-    child.on('exit', (exitCode) => {
-      clearTimeout(timer)
-      resolveExit(exitCode ?? 1)
-    })
-  })
-  server.stop(true)
-  assert.equal(code, 0)
-  assert.equal(registerAuth, 'Bearer account-token')
-  assert.equal(uploadAuth, 'Bearer plan-token')
-  assert.match(stdout, /"event":"interaction"/)
-  assert.equal(await readRegistryLock(home), null)
-  const stored = cloudIdInSource(await readFile(plan, 'utf8'))
-  assert.equal(stored, 'plan_12345678')
-  await rm(home, { recursive: true, force: true })
-})
-
-test('serve --cloud without a session does not start the registry', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'living-plan-cloud-'))
-  const plan = join(home, 'demo.plan.md')
-  await writeFile(plan, '# Demo\n')
-  // --listen keeps serve attached, so the queued interaction prints here.
-  const child = spawn(process.execPath, [entry, 'serve', plan, '--cloud', '--no-open', '--listen'], {
-    env: { ...process.env, LIVE_PLAN_HOME: home, HOME: home },
-  })
-  let stderr = ''
-  child.stderr?.on('data', (chunk) => {
-    stderr += String(chunk)
-  })
-  const code = await new Promise<number>((resolveExit) => {
-    child.on('exit', (exitCode) => resolveExit(exitCode ?? 1))
-  })
-  assert.equal(code, 1)
-  assert.match(stderr, /account login/)
-  assert.equal(await readRegistryLock(home), null)
-  await rm(home, { recursive: true, force: true })
-})
-
-test('account login prints the sign-in link and saves the session from its callback', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'live-plan-login-'))
-  const child = spawn(process.execPath, [entry, 'account', 'login', '--url', 'https://plan.example', '--no-open'], {
-    env: { ...process.env, LIVE_PLAN_HOME: home, HOME: home },
-  })
-  let stdout = ''
-  const link = await new Promise<URL>((resolveLink, reject) => {
-    child.stdout?.on('data', (chunk) => {
-      stdout += String(chunk)
-      const match = stdout.match(/https:\/\/plan\.example\/login\?\S+/)
-      if (match) resolveLink(new URL(match[0]))
-    })
-    child.on('exit', () => reject(new Error(`login exited before printing a link: ${stdout}`)))
-  })
-  assert.match(stdout, /sign up/i)
-  const callback = link.searchParams.get('cli')
-  assert.ok(callback)
-  const exited = new Promise<number>((resolveExit) => child.on('exit', (code) => resolveExit(code ?? 1)))
-  const reply = await fetch(`${callback}?token=account-token`)
-  assert.equal(reply.status, 200)
-  assert.equal(await exited, 0)
-  assert.match(stdout, /Signed in to https:\/\/plan\.example/)
-  const saved = JSON.parse(await readFile(join(home, 'cloud.json'), 'utf8'))
-  assert.deepEqual(saved.account, { baseUrl: 'https://plan.example', token: 'account-token' })
-  await rm(home, { recursive: true, force: true })
-})
-
-test('serve --cloud rejects --no-registry', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'living-plan-cloud-'))
-  const plan = join(home, 'demo.plan.md')
-  await writeFile(plan, '# Demo\n')
-  await writeFile(join(home, 'cloud.json'), JSON.stringify({ account: { baseUrl: 'http://127.0.0.1:9', token: 'account-token' }, plans: {} }))
-  const child = spawn(process.execPath, [entry, 'serve', plan, '--cloud', '--no-registry', '--no-open'], {
-    env: { ...process.env, LIVE_PLAN_HOME: home, HOME: home },
-  })
-  const code = await new Promise<number>((resolveExit) => {
-    child.on('exit', (exitCode) => resolveExit(exitCode ?? 1))
-  })
-  assert.equal(code, 1)
-  assert.equal(await readRegistryLock(home), null)
-  await rm(home, { recursive: true, force: true })
-})
-
 test('plan room execution read includes the expected workflow and the run state', async () => {
   const db = new Database(':memory:')
   const sql = sqlOf(db)
@@ -719,82 +466,6 @@ test('the hosted dashboard leaves out plans deleted from it', () => {
   )
   assert.deepEqual(payload.plans.map((plan) => plan.id), ['kept1234'])
   assert.equal(payload.summary.plans, 1)
-})
-
-function runCli(args: string[], home: string, input?: string): Promise<{ code: number; stdout: string; stderr: string }> {
-  const child = spawn(process.execPath, [entry, ...args], { env: { ...process.env, LIVE_PLAN_HOME: home, HOME: home } })
-  let stdout = ''
-  let stderr = ''
-  child.stdout?.on('data', (chunk) => (stdout += String(chunk)))
-  child.stderr?.on('data', (chunk) => (stderr += String(chunk)))
-  if (input != null) child.stdin?.end(input)
-  else child.stdin?.end()
-  return new Promise((resolveRun) => child.on('exit', (code) => resolveRun({ code: code ?? 1, stdout, stderr })))
-}
-
-test('account login --headless prints the token page and exits without waiting', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'live-plan-headless-'))
-  const run = await runCli(['account', 'login', '--url', 'https://plan.example/dashboard', '--headless'], home)
-  assert.equal(run.code, 0)
-  assert.match(run.stdout, /https:\/\/plan\.example\/cli-token\n/)
-  assert.match(run.stdout, /sign up/i)
-  assert.match(run.stdout, /--token <token>/)
-  await assert.rejects(readFile(join(home, 'cloud.json'), 'utf8'))
-  await rm(home, { recursive: true, force: true })
-})
-
-test('account login --token checks the token with the host and saves it', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'live-plan-token-'))
-  const seen: string[] = []
-  const server = Bun.serve({
-    port: 0,
-    hostname: '127.0.0.1',
-    fetch(request) {
-      const auth = request.headers.get('authorization') ?? ''
-      seen.push(`${new URL(request.url).pathname} ${auth}`)
-      if (auth !== 'Bearer good-token') return new Response('Sign in required', { status: 401 })
-      return Response.json({ user: { email: 'person@example.com' } })
-    },
-  })
-  const base = `http://127.0.0.1:${server.port}`
-  try {
-    const bad = await runCli(['account', 'login', '--url', base, '--token', 'stale-token'], home)
-    assert.equal(bad.code, 1)
-    assert.match(bad.stderr, /not valid or has expired/)
-    assert.match(bad.stderr, new RegExp(`${base}/cli-token`))
-    await assert.rejects(readFile(join(home, 'cloud.json'), 'utf8'))
-
-    const good = await runCli(['account', 'login', '--url', base, '--token', 'good-token'], home)
-    assert.equal(good.code, 0, good.stderr)
-    assert.match(good.stdout, /Signed in to .* as person@example\.com/)
-    const saved = JSON.parse(await readFile(join(home, 'cloud.json'), 'utf8'))
-    assert.deepEqual(saved.account, { baseUrl: base, token: 'good-token' })
-
-    await rm(join(home, 'cloud.json'))
-    const piped = await runCli(['account', 'login', '--url', base, '--token', '-'], home, 'good-token\n')
-    assert.equal(piped.code, 0, piped.stderr)
-    assert.equal(JSON.parse(await readFile(join(home, 'cloud.json'), 'utf8')).account.token, 'good-token')
-
-    assert.deepEqual(seen, [
-      '/api/account Bearer stale-token',
-      '/api/account Bearer good-token',
-      '/api/account Bearer good-token',
-    ])
-  } finally {
-    server.stop(true)
-    await rm(home, { recursive: true, force: true })
-  }
-})
-
-test('account login --token without a value or with --headless is a usage error', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'live-plan-token-usage-'))
-  const missing = await runCli(['account', 'login', '--url', 'https://plan.example', '--token'], home)
-  assert.equal(missing.code, 1)
-  assert.match(missing.stderr, /Pass the token after --token/)
-  const both = await runCli(['account', 'login', '--url', 'https://plan.example', '--headless', '--token', 'abc'], home)
-  assert.equal(both.code, 1)
-  assert.match(both.stderr, /--headless/)
-  await rm(home, { recursive: true, force: true })
 })
 
 test('the dashboard query reads only this account’s versions, through the index', async () => {

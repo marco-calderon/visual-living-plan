@@ -125,7 +125,7 @@ export type PlanSession = {
   lastSeenAt: number
   browserClients: number
   agentClients: number
-  /** Whether a CLI command is holding the agent stream open. */
+  /** Whether an agent is holding the agent stream open. */
   agentPresence: () => AgentPresence
   touch: () => void
   snapshot: () => PlanSessionSnapshot

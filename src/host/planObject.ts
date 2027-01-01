@@ -56,7 +56,7 @@ import { pushNoticesFor, type PushTrigger } from './pushNotices'
 import { pushToAccount } from './pushStore'
 import type { ExecutionAction } from '../execution'
 
-/** Socket tags. An agent socket is a CLI command waiting on the plan. A page socket reads it. */
+/** Socket tags. An agent socket is an agent waiting on the plan. A page socket reads it. */
 const AGENT_TAG = 'agent'
 const PAGE_TAG = 'read'
 const OPEN = 1

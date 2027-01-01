@@ -111,7 +111,7 @@ export function defaultRegistryHome(): string {
 /**
  * Diagnostic log files. `LIVE_PLAN_LOG_HOME` wins. Otherwise `~/.config/living-plan/logs`.
  * While the registry still runs from the legacy home, keep reading and writing `~/.living-plan`
- * so `live-plan logs` matches that process. Idle legacy logs are moved once into the new tree.
+ * so the files match that process. Idle legacy logs are moved once into the new tree.
  */
 export function defaultLogHome(): string {
   const override = process.env.LIVE_PLAN_LOG_HOME?.trim()

@@ -4,13 +4,13 @@ Author each entry as an MDX component. The component name is the entry type (`ph
 
 A component can contain another component. A callout can contain a choice.
 
-`{% tags %}` are not plan entries. A fence whose language is an entry type (` ```phase `, and the rest) is not a plan entry. `check` rejects both.
+`{% tags %}` are not plan entries. A fence whose language is an entry type (` ```phase `, and the rest) is not a plan entry. `serve_plan` rejects both.
 
 Put short fields on the component (`id`, `title`, `status`, `prompt`). A workflow graph is a pipe table in the component body. That table may sit in a `workflow` fence inside `<workflow>`. It is the execution path, not an entry by itself.
 
 Every plan includes one `workflow` component. That block is the execution path.
 
-Each answer reaches you as an event: from the `wait_for_events` MCP tool, or from `live-plan events` on the command line. The response shapes are below.
+Each answer reaches you as an event: from the `wait_for_events` tool. The response shapes are below.
 
 The page uses the document design in [DESIGN.md](../../DESIGN.md). Light and dark share that system. An accent color tints swatches and node highlights. It does not repaint the canvas, cards, or body text.
 
@@ -26,7 +26,7 @@ mode: watch
 ---
 ```
 
-`mode` is `watch` or `review`. `set_mode` (or `live-plan mode`) switches the page; frontmatter `mode` is only recorded on the parsed plan.
+`mode` is `watch` or `review`. `set_mode` switches the page; frontmatter `mode` is only recorded on the parsed plan.
 
 `project` is the repository or product the plan belongs to. The dashboards list plans in one section per project, so use the same name in every plan of one project. Capitals do not matter, and a name has at most 60 characters. A plan without one goes under its Git repository on the local service, and under "No project" on an account. The person can move a plan to another project on the dashboard, and that choice wins over this field.
 
@@ -76,7 +76,7 @@ Approve when the release checks pass.
 
 ## choice
 
-The human picks one option. `wait` prints:
+The human picks one option. The answer:
 
 ```json
 { "kind": "choice", "id": "fail-mode", "optionId": "open", "label": "Fail open" }
@@ -109,7 +109,7 @@ A form that includes `text`, `number`, `textarea`, or `select` keeps Submit on t
 
 This is not `<checklist>`. Checklist rows are `done` flags in the plan file. A person does not submit them. A checkbox field is a form interaction, saved like text, number, textarea, select, and stepper.
 
-`wait` prints values keyed by `name`. `number` and `stepper` fields come back as numbers. A `checkbox` group comes back as an array of strings. A single checkbox comes back as `"true"` or `"false"`. Other types come back as strings. A later submit for the same id replaces `values`.
+The answer has values keyed by `name`. `number` and `stepper` fields come back as numbers. A `checkbox` group comes back as an array of strings. A single checkbox comes back as `"true"` or `"false"`. Other types come back as strings. A later submit for the same id replaces `values`.
 
 A form can sit inside another plan component, such as a callout, a phase, `<Stack>`, or `<Row>`. A field can sit inside a layout component, such as `<VStack>`, inside that form. The response is still the form interaction.
 
@@ -169,7 +169,7 @@ The same field composed inside a callout:
 
 One free-text answer per item. Answer keys are the item index as a string (`"0"`, `"1"`, …), in the order of the `<item>` components.
 
-`wait` prints:
+The answer:
 
 ```json
 {
@@ -193,11 +193,11 @@ Is there an existing dashboard to extend?
 </questions>
 ```
 
-`prompt` is optional. `id` is required in practice so `wait` has a stable target (it otherwise slugs from `prompt` or `"questions"`).
+`prompt` is optional. `id` is required in practice so the answer has a stable name (it otherwise slugs from `prompt` or `"questions"`).
 
 ## approve
 
-Yes/no gate. `wait` prints:
+Yes/no gate. The answer:
 
 ```json
 { "kind": "approve", "id": "proceed-implement", "approved": true, "note": "Ship behind the flag" }
@@ -234,7 +234,7 @@ The title is a small label over the list. Beside it the page counts the done lin
 
 Required. This component is the execution path. The Workflow tab draws it before the run starts, and the live run follows it. Each node `ref` is the plan block id a click jumps to. `ref` defaults to `id` when that block exists. Give phases, callouts, and checklist items ids when a node should point at them.
 
-`check` exits 1 when this component is missing or has no nodes.
+`serve_plan` refuses a plan when this component is missing or has no nodes.
 
 The body is a pipe table. Node lines come first. A line that is only `--` separates nodes from edges. A `workflow` fence may wrap that table. It is not an entry by itself.
 
@@ -605,7 +605,7 @@ Put a diff fence in the component body the same way as a source fence.
 
 ## review result
 
-A `review` event carries this as its `data`. The `live-plan review` shortcut prints it and exits `0` approve, `1` deny, `2` iterate, `3` timeout:
+A `review` event carries this as its `data`.:
 
 ```json
 {
@@ -621,7 +621,7 @@ A `review` event carries this as its `data`. The `live-plan review` shortcut pri
 
 ## comment
 
-`events` prints a comment as one JSON line. `data` is the comment. Answer it with `addressing`, then `reply`, then `address`. Those three commands are in [SKILL.md](SKILL.md). They do not create another `events` line.
+`wait_for_events` returns a comment as one event. `data` is the comment. Answer it with `reply_to_comment`. Your reply does not create another event.
 
 ```json
 {
@@ -643,50 +643,16 @@ A `review` event carries this as its `data`. The `live-plan review` shortcut pri
 }
 ```
 
-A message from the minibar uses `kind` `message` and `partId` `review:message`. The same three commands apply.
+A message from the minibar uses `kind` `message` and `partId` `review:message`. Answer it the same way.
 
 | Field | Who writes it | What the page shows |
 |---|---|---|
-| `addressingAt` | `addressing`. A number while the comment is being reviewed. Empty before that. Iterate sets it on comments that are not yet answered. | Reviewing. A part comment shows the Addressing spinner, and the corner icon switches to that spinner. A minibar message shows Working. |
-| `replies[].text` | `reply --text`. Each reply is `{ "id", "text", "createdAt" }`. The id starts with `rpl_`. | The reply text. A minibar message shows it on the tray. Any other comment shows it in that part's thread, labeled Agent. |
-| `addressedAt` | `address`. A number when the comment is answered. Clears `addressingAt`. | Answered. A part comment says Addressed and the corner icon clears. |
-| `outcome` | `address --outcome`. `implemented` (the default), `errored`, or `issues`. | On a minibar message: Implemented, Errored, or Had issues. A part comment still says Addressed. |
+| `addressingAt` | The service, when you receive the comment. A number while the comment is being reviewed. Empty before that. Iterate sets it on comments that are not yet answered. | Reviewing. A part comment shows the Addressing spinner, and the corner icon switches to that spinner. A minibar message shows Working. |
+| `replies[].text` | `reply_to_comment`. Each reply is `{ "id", "text", "createdAt" }`. The id starts with `rpl_`. | The reply text. A minibar message shows it on the tray. Any other comment shows it in that part's thread, labeled Agent. |
+| `addressedAt` | `reply_to_comment`. A number when the comment is answered. Clears `addressingAt`. | Answered. A part comment says Addressed and the corner icon clears. |
+| `outcome` | `reply_to_comment`, `outcome`. `implemented` (the default), `errored`, or `issues`. | On a minibar message: Implemented, Errored, or Had issues. A part comment still says Addressed. |
 
-Until `addressingAt` or `addressedAt` is set, a part comment shows Mark addressed and a minibar message shows no state. Until `reply` runs, no reply text is shown.
-
-## execution graph
-
-`execution start` and `execution push` accept `--graph` (preferred) and optional `--scene`.
-
-```json
-{
-  "nodes": [
-    {
-      "id": "design",
-      "label": "Confirm design",
-      "detail": "Fail-open chosen",
-      "status": "done",
-      "x": 40,
-      "y": 80
-    },
-    {
-      "id": "implement",
-      "label": "Implement middleware",
-      "status": "active",
-      "x": 320,
-      "y": 80
-    }
-  ],
-  "edges": [
-    { "from": "design", "to": "implement" },
-    { "from": "implement", "to": "design", "label": "retry", "fromSide": "bottom", "toSide": "bottom" }
-  ]
-}
-```
-
-Node `status`: `pending` | `active` | `blocked` | `done` | `failed`. `detail`, `x`, and `y` are optional. Reuse the plan block id so the live overlay keeps the plan reference. `fromSide` and `toSide` are `top`, `right`, `bottom`, or `left`.
-
-`execution push` keeps the current `step`, `detail`, `graph`, and `scene` when you omit that flag. `execution stop` sets `active` to false and leaves the last graph on screen. Plan interactions stay locked until execution is stopped.
+Until `addressingAt` or `addressedAt` is set, a part comment shows Mark addressed and a minibar message shows no state. Until you reply, no reply text is shown.
 
 ## Page
 
@@ -710,7 +676,7 @@ When the human can edit the plan, the page is the editor. Text opens where it re
 }
 ```
 
-`pageWidth` is `default`, `wide`, or `full`. `wrapCode` is `true` or `false`. `theme get` prints the saved theme. `theme set` changes `accent` only.
+`pageWidth` is `default`, `wide`, or `full`. `wrapCode` is `true` or `false`.
 
 ### Page width
 

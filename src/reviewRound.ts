@@ -2,13 +2,13 @@
  * Shared by the local session and the hosted plan: how a review round starts.
  *
  * Entering review clears the previous verdict so the person can give a new one. A verdict the agent
- * has not received yet is the exception. It is kept, so a `review` started again after a drop prints
- * it, and `mode review` is refused until `events` delivers it.
+ * has not received yet is the exception. It is kept, and `set_mode` review is refused until
+ * `wait_for_events` delivers it.
  */
 
-/** Refusal for `mode review` while the person's last verdict is still waiting for the agent. */
+/** Refusal for `set_mode` review while the person's last verdict is still waiting for the agent. */
 export const UNREAD_VERDICT =
-  'The person already sent a review verdict that no agent has received. Run `live-plan events --url <plan-url>` to read it, then switch mode again.'
+  'The person already sent a review verdict that no agent has received. Call wait_for_events to read it, then switch mode again.'
 
 export const INVALID_ITERATION = 'iteration must be a whole number of 1 or more'
 

@@ -1,8 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawn, type ChildProcess } from 'node:child_process'
-import { readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
@@ -24,6 +21,7 @@ import {
   registryBindUrl,
   registryHealthy,
   rewriteToBindUrl,
+  stopRegistry,
   unregisterProcess,
   watchRegisteredPlan,
 } from '../src/registryClient.ts'
@@ -447,17 +445,36 @@ test('ensureRegistry reuses a service advertised on a slow public name', async (
   }
 })
 
-test('ensureRegistry with anyVersion keeps a running service of another version', async () => {
+test('ensureRegistry with keepNewer keeps a newer running service', async () => {
   const home = await tempHome()
-  const registry = await startRegistryServer({ home, port: 0, version: '0.0.1-other', token: 'other-version-token' })
+  const registry = await startRegistryServer({ home, port: 0, version: '999.0.0', token: 'newer-token' })
   try {
-    const reused = await ensureRegistry({ entryFile, home, anyVersion: true })
+    const reused = await ensureRegistry({ entryFile, home, keepNewer: true })
     assert.equal(reused.pid, process.pid)
-    assert.equal(reused.version, '0.0.1-other')
-    assert.equal(reused.token, 'other-version-token')
+    assert.equal(reused.version, '999.0.0')
+    assert.equal(reused.token, 'newer-token')
     assert.equal(await registryHealthy(registryBindUrl(reused)), true)
   } finally {
     await registry.close()
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('ensureRegistry with keepNewer replaces an older service, as after an app update', { timeout: 30_000 }, async () => {
+  const home = await tempHome()
+  try {
+    const old = await ensureRegistry({ entryFile, home, port: 0 })
+    const same = await ensureRegistry({ entryFile, home, port: 0, keepNewer: true })
+    assert.equal(same.pid, old.pid)
+    const lock = await readRegistryLock(home)
+    assert.ok(lock)
+    await writeRegistryLock(home, { ...lock, version: '2.60.6' })
+    const next = await ensureRegistry({ entryFile, home, port: 0, keepNewer: true })
+    assert.notEqual(next.pid, old.pid)
+    assert.equal(next.version, await readPackageVersion(entryFile))
+    assert.equal(isPidAlive(old.pid), false)
+  } finally {
+    await stopRegistry(home)
     await rm(home, { recursive: true, force: true })
   }
 })
@@ -470,6 +487,8 @@ test('ensureRegistry starts one shared server and reuses it', async () => {
     pid = first.pid
     assert.equal(isPidAlive(first.pid), true)
     assert.equal(first.url.startsWith('http://127.0.0.1:'), true)
+    // Its own session, so it keeps running after the app that started it quits.
+    if (process.platform === 'linux') assert.equal(await sessionId(first.pid), first.pid)
     const second = await ensureRegistry({ entryFile, home, port: 0 })
     assert.equal(second.pid, first.pid)
     assert.equal(second.url, first.url)
@@ -491,178 +510,8 @@ test('ensureRegistry starts one shared server and reuses it', async () => {
   }
 })
 
-function freePort(): Promise<number> {
-  return new Promise((resolvePort, reject) => {
-    const server = createServer()
-    server.once('error', reject)
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address()
-      const port = typeof address === 'object' && address ? address.port : 0
-      server.close(() => resolvePort(port))
-    })
-  })
-}
-
-function collectOutput(child: ChildProcess): () => string {
-  let output = ''
-  child.stdout?.setEncoding('utf8')
-  child.stderr?.setEncoding('utf8')
-  child.stdout?.on('data', (chunk: string) => {
-    output += chunk
-  })
-  child.stderr?.on('data', (chunk: string) => {
-    output += chunk
-  })
-  return () => output
-}
-
-function waitForExit(child: ChildProcess, timeoutMs: number, output: () => string): Promise<number | null> {
-  if (child.exitCode !== null) return Promise.resolve(child.exitCode)
-  return new Promise((resolveExit, reject) => {
-    const timer = setTimeout(() => reject(new Error(`timed out waiting for exit\n${output()}`)), timeoutMs)
-    child.once('exit', (code) => {
-      clearTimeout(timer)
-      resolveExit(code)
-    })
-  })
-}
-
-async function waitForOutput(output: () => string, pattern: RegExp, timeoutMs: number): Promise<void> {
-  const started = Date.now()
-  while (Date.now() - started < timeoutMs) {
-    if (pattern.test(output())) return
-    await new Promise((resolveDelay) => setTimeout(resolveDelay, 50))
-  }
-  throw new Error(`timed out waiting for ${pattern}\n${output()}`)
-}
-
-async function stopProcess(pid: number): Promise<void> {
-  if (!pid || !isPidAlive(pid)) return
-  try {
-    process.kill(pid, 'SIGTERM')
-  } catch {
-    return
-  }
-  const started = Date.now()
-  while (isPidAlive(pid) && Date.now() - started < 5_000) {
-    await new Promise((resolveDelay) => setTimeout(resolveDelay, 50))
-  }
-  if (isPidAlive(pid)) {
-    try {
-      process.kill(pid, 'SIGKILL')
-    } catch {
-      // Already gone.
-    }
-  }
-}
-
 /** Session id from `/proc`. A detached service is the leader of its own session. */
-function sessionId(pid: number): number | null {
-  if (process.platform !== 'linux') return null
-  try {
-    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
-    const fields = stat.slice(stat.lastIndexOf(')') + 2).trim().split(/\s+/)
-    const sid = Number(fields[3])
-    return Number.isInteger(sid) ? sid : null
-  } catch {
-    return null
-  }
+async function sessionId(pid: number): Promise<number> {
+  const stat = await readFile(`/proc/${pid}/stat`, 'utf8')
+  return Number(stat.slice(stat.lastIndexOf(')') + 2).trim().split(/\s+/)[3])
 }
-
-test('spawned registry keeps running after CLI clients disconnect', { timeout: 30_000 }, async () => {
-  const home = await tempHome()
-  const port = await freePort()
-  const plan = resolve('examples/rate-limit.plan.md')
-  const env = { ...process.env, LIVE_PLAN_HOME: home }
-  let servicePid = 0
-
-  const spawnCli = (args: string[], detached = false): ChildProcess =>
-    spawn(process.execPath, [entryFile, ...args], {
-      cwd: resolve('.'),
-      env,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      detached,
-    })
-
-  try {
-    const detached = spawnCli(['serve', plan, '--detach', '--no-open', '--registry-port', String(port)])
-    const detachedOutput = collectOutput(detached)
-    const detachedCode = await waitForExit(detached, 20_000, detachedOutput)
-    assert.equal(detachedCode, 0, detachedOutput())
-
-    const lock = await readRegistryLock(home)
-    assert.ok(lock)
-    servicePid = lock.pid
-    assert.equal(isPidAlive(servicePid), true)
-    assert.equal(await registryHealthy(registryBindUrl(lock)), true)
-    if (process.platform === 'linux') assert.equal(sessionId(servicePid), servicePid)
-    const planUrl = detachedOutput().match(/Living Plan \(watch\): (http:\/\/\S+)/)?.[1]
-    assert.ok(planUrl)
-    const apiPlanUrl = rewriteToBindUrl(lock, planUrl)
-
-    const queuedChoice = await fetch(new URL('api/interactions/fail-mode', apiPlanUrl), {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ kind: 'choice', id: 'fail-mode', optionId: 'open', label: 'Fail open' }),
-    })
-    assert.equal(queuedChoice.status, 200)
-    const queuedComment = await fetch(new URL('api/comments', apiPlanUrl), {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ partId: 'phase:design/paragraph:1', kind: 'paragraph', text: 'Check the limit.' }),
-    })
-    assert.equal(queuedComment.status, 200)
-
-    const events = spawnCli(['events', '--url', planUrl])
-    const eventsOutput = collectOutput(events)
-    const eventsCode = await waitForExit(events, 8_000, eventsOutput)
-    assert.equal(eventsCode, 0, eventsOutput())
-    assert.match(eventsOutput(), /"event":"interaction"/)
-    assert.match(eventsOutput(), /"event":"comment"/)
-    assert.match(eventsOutput(), /Fail open/)
-    assert.match(eventsOutput(), /Check the limit/)
-    assert.equal(isPidAlive(servicePid), true)
-
-    const waiting = spawnCli(['events', '--url', planUrl])
-    const waitingOutput = collectOutput(waiting)
-    await waitForOutput(waitingOutput, /Listening for the next submission/, 8_000)
-    await new Promise((resolveDelay) => setTimeout(resolveDelay, 300))
-    assert.equal(waiting.exitCode, null)
-    waiting.kill('SIGINT')
-    await waitForExit(waiting, 5_000, waitingOutput)
-    assert.equal(isPidAlive(servicePid), true)
-    assert.equal(await registryHealthy(registryBindUrl(lock)), true)
-    const listed = (await (await fetch(new URL('/api/processes', registryBindUrl(lock)))).json()) as {
-      processes: unknown[]
-    }
-    assert.equal(listed.processes.length > 0, true)
-
-    // --listen keeps serve attached as a client, the way serve behaved before it returned by default.
-    const attached = spawnCli(['serve', plan, '--listen', '--no-open', '--registry-port', String(port)], true)
-    const attachedOutput = collectOutput(attached)
-    await waitForOutput(attachedOutput, /Listening for submissions/, 8_000)
-    assert.ok(attached.pid)
-    process.kill(-attached.pid, 'SIGINT')
-    await waitForExit(attached, 8_000, attachedOutput)
-    assert.equal(isPidAlive(servicePid), true)
-    assert.equal((await readRegistryLock(home))?.pid, servicePid)
-    assert.equal(await registryHealthy(registryBindUrl(lock)), true)
-
-    const close = spawnCli(['close', '--url', planUrl])
-    const closeOutput = collectOutput(close)
-    const closeCode = await waitForExit(close, 8_000, closeOutput)
-    assert.equal(closeCode, 0, closeOutput())
-    assert.match(closeOutput(), /Closed /)
-    assert.equal(isPidAlive(servicePid), true)
-    assert.equal((await readRegistryLock(home))?.pid, servicePid)
-    assert.equal(await registryHealthy(registryBindUrl(lock)), true)
-
-    process.kill(servicePid, 'SIGHUP')
-    await new Promise((resolveDelay) => setTimeout(resolveDelay, 300))
-    assert.equal(isPidAlive(servicePid), true)
-    assert.equal(await registryHealthy(registryBindUrl(lock)), true)
-  } finally {
-    await stopProcess(servicePid)
-    await rm(home, { recursive: true, force: true })
-  }
-})

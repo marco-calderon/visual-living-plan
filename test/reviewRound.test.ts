@@ -13,7 +13,6 @@ import {
   type PlanSql,
 } from '../src/host/planRoom.ts'
 import { readIteration } from '../src/reviewRound.ts'
-import { retryDelay } from '../src/agentStream.ts'
 
 function sqlOf(db: Database): PlanSql {
   return {
@@ -78,7 +77,7 @@ test('mode review is refused while the last verdict is unread, then allowed once
   submitReview(sql, { decision: 'deny' })
   assert.throws(
     () => updateMode(sql, { mode: 'review', iteration: 2 }),
-    (error: unknown) => error instanceof PlanRoomError && error.status === 409 && /live-plan events/.test(error.message),
+    (error: unknown) => error instanceof PlanRoomError && error.status === 409 && /wait_for_events/.test(error.message),
   )
   assert.equal(planView(sql).mode, 'watch')
   deliverAll(sql)
@@ -129,14 +128,4 @@ test('mode rejects an iteration that is not a whole number of 1 or more', () => 
   assert.equal(readIteration(1.5), 'invalid')
   assert.equal(readIteration('two'), 'invalid')
   assert.equal(readIteration(''), 'invalid')
-})
-
-test('reconnect waits grow from about a second to at most thirty', () => {
-  const middle = () => 0.5
-  assert.equal(retryDelay(0, middle), 1_000)
-  assert.equal(retryDelay(1, middle), 2_000)
-  assert.equal(retryDelay(3, middle), 8_000)
-  assert.equal(retryDelay(20, middle), 30_000)
-  assert.ok(retryDelay(0, () => 0) >= 800)
-  assert.ok(retryDelay(20, () => 1) <= 36_000)
 })

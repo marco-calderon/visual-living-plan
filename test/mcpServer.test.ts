@@ -231,6 +231,7 @@ test('an agent signs in with OAuth and drives a plan with the plan tools over MC
       'reply_to_comment',
       'serve_plan',
       'set_mode',
+      'update_run',
       'wait_for_events',
     ])
     const setMode = tools.find((tool) => tool.name === 'set_mode')?.inputSchema.properties as Record<string, { enum?: string[] }>
@@ -319,6 +320,28 @@ test('an agent signs in with OAuth and drives a plan with the plan tools over MC
     assert.ok(stored?.addressedAt)
     assert.deepEqual(stored?.replies?.map((reply) => reply.text), ['Which one?', 'Done'])
 
+    // A custom diagram is drawn over the plan's own steps. A run started by hand locks the page until it stops.
+    const run = (args: Record<string, unknown>) => client.callTool({ name: 'update_run', arguments: { plan: service.plan, ...args } })
+    const planned = toolJson(await run({ action: 'update' })).steps as Array<{ id: string; status: string }>
+    assert.ok(planned.length > 1)
+    const drawn = toolJson(
+      await run({
+        action: 'update',
+        graph: { nodes: [{ id: 'load-test', label: 'Load test', status: 'active' }], edges: [{ from: planned[0]?.id, to: 'load-test' }, { from: 'load-test', to: 'gone' }] },
+      }),
+    )
+    assert.equal(drawn.running, false)
+    assert.deepEqual(drawn.steps, [...planned, { id: 'load-test', status: 'active' }])
+    assert.deepEqual(drawn.edges_not_drawn, ['load-test -> gone'])
+    assert.equal((await run({ action: 'update', graph: { nodes: [{ id: 'a' }, { id: 'a' }] } }).catch(() => ({ isError: true }))).isError, true)
+    const execution = async () => ((await (await fetch(new URL('api/plan', served.url))).json()) as { execution: { active: boolean; step?: string; graph?: { nodes: unknown[] } } }).execution
+    assert.equal(toolJson(await run({ action: 'start', step: 'Load test' })).running, true)
+    const live = await execution()
+    assert.deepEqual([live.active, live.step, live.graph?.nodes.length], [true, 'Load test', 1])
+    assert.equal(toolJson(await run({ action: 'stop' })).running, false)
+    assert.equal((await execution()).graph?.nodes.length, 1, 'the last diagram stays')
+    assert.deepEqual(toolJson(await run({ action: 'update', graph: { nodes: [] } })).steps, planned)
+
     const mode = toolJson(await client.callTool({ name: 'set_mode', arguments: { plan: service.plan, mode: 'review' } }))
     assert.equal(mode.mode, 'review')
     assert.equal(mode.iteration, 1)
@@ -343,7 +366,7 @@ test('an agent signs in with OAuth and drives a plan with the plan tools over MC
     // A 2025-era client uses the same token.
     const legacy = await connected(endpoint, auth, 'legacy')
     assert.notEqual(legacy.getNegotiatedProtocolVersion(), '2026-07-28')
-    assert.equal((await legacy.listTools()).tools.length, 7)
+    assert.equal((await legacy.listTools()).tools.length, 8)
     await legacy.close()
     await client.close()
   } finally {
@@ -479,7 +502,7 @@ test('tokens survive a service restart', async () => {
         requestInit: { headers: { authorization: `Bearer ${tokens.accessToken}` } },
       }),
     )
-    assert.equal((await client.listTools()).tools.length, 7)
+    assert.equal((await client.listTools()).tools.length, 8)
     await client.close()
   } finally {
     await stopService(again)

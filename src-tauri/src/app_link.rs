@@ -13,7 +13,7 @@
 //!   living-plan://switch/local       open the plans on this machine, and remember that
 //!   living-plan://switch/cloud       open the hosted plans, and remember that
 //!   living-plan://setup              show the setup screen
-//!   living-plan://setup/<section>    show it at one section: mode, look, cli, or skills
+//!   living-plan://setup/<section>    show it at one section: mode, look, or skills
 //!   living-plan://update/check       check for an update now and say what was found
 //!   living-plan://update/restart     restart into the update that is installed
 //!   living-plan://update/later       keep the installed update for the next launch
@@ -94,7 +94,7 @@ pub enum AppLink {
     NotesSeen,
 }
 
-const SETUP_SECTIONS: [&str; 4] = ["mode", "look", "cli", "skills"];
+const SETUP_SECTIONS: [&str; 3] = ["mode", "look", "skills"];
 
 impl AppLink {
     pub fn parse(url: &Url) -> Option<AppLink> {
