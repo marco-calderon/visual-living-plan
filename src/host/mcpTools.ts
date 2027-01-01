@@ -5,11 +5,12 @@ import { clientTakesTasks, createdTaskResult, registerTaskMethods } from '../mcp
 import { pendingFromHello, submissionEvent } from '../submissionEvent'
 import type { PlanSubmissionEvent } from '../types'
 import { announceAccount } from './accountLive'
-import { agentSlotRefusal, planFetch, publishSource, registerPlanFor, syncPlanProgress, type HostEnv } from './app'
+import { accountPlans, agentSlotRefusal, planFetch, publishSource, registerPlanFor, syncPlanProgress, type HostEnv } from './app'
 import { hostedTaskBackend, startHostedWait, type PollPlan } from './mcpWaitTasks'
 import { accountProjects, type AccountProjects } from './projects'
 import { projectInSource } from '../planMdx/frontmatter'
 import { projectHint, registerListProjectsTool } from '../mcp/projectTools'
+import { registerListPlansTool } from '../mcp/listPlansTool'
 import { registerRunTool } from '../mcp/runTool'
 import type { ExecutionState } from '../execution'
 import { ExpectedError, reportError } from './reportError'
@@ -290,6 +291,7 @@ export function createHostedPlanTools(options: HostedToolOptions): McpServer {
   const projectsFailed = (error: unknown) => reportError('Project names read failed', error)
   registerPlanFormatTool(server, projects, projectsFailed)
   registerListProjectsTool(server, projects, projectsFailed)
+  registerListPlansTool(server, () => accountPlans(env, user.id, origin), (error) => reportError('Plans read failed', error))
   // Tasks are a 2026-07-28 extension; a 2025 client keeps the blocking call.
   const tasks = options.era === 'modern'
   if (tasks) registerTaskMethods(server, hostedTaskBackend(env.DB, user.id, pollPlan(env, user.id)))

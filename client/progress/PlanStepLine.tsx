@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, type CSSProperties } from 'react'
 import { planActivity } from '../../src/dashboard.ts'
 import type { PlanStep, PlanSteps, ProgressPlan } from '../../src/planSteps.ts'
 import { StatusIcon, statusLabel } from '../execution-canvas/adapters/reactFlow/StatusIcon.tsx'
-import { currentStep, nowText, stepAsks, stepColumns } from './stepLine.ts'
+import { currentStep, nowText, stepAsks, stepColumns } from '../../src/stepLine.ts'
 
 /** With more steps than this, a name has no room to be read. */
 const NAMED_COLUMNS = 10

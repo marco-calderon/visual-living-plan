@@ -6,7 +6,9 @@ import { Database } from 'bun:sqlite'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { handleHostRequest, type HostEnv } from '../src/host/app.ts'
 import { hostedOAuthStore } from '../src/host/mcpOAuthStore.ts'
+import { usedSince } from '../src/dashboard.ts'
 import { waitOnPlan } from '../src/host/mcpTools.ts'
+import type { ProgressPlan } from '../src/planSteps.ts'
 import { TASKS_EXTENSION } from '../src/mcp/waitTasks.ts'
 import { resultJson, rpc, settleTask } from './mcpTasksRpc.ts'
 
@@ -276,7 +278,7 @@ test('hosted tools refuse a broken plan and a plan on another account', async ()
     assert.deepEqual(Object.keys(setMode).sort(), ['mode', 'plan'])
     assert.deepEqual(setMode.mode?.enum, ['review', 'watch'])
     const tools = listed.map((tool) => tool.name)
-    assert.deepEqual(tools, ['plan_format', 'list_projects', 'serve_plan', 'wait_for_events', 'set_mode', 'reply_to_comment', 'update_run', 'close_plan'])
+    assert.deepEqual(tools, ['plan_format', 'list_projects', 'list_plans', 'serve_plan', 'wait_for_events', 'set_mode', 'reply_to_comment', 'update_run', 'close_plan'])
     const format = toolText(await client.callTool({ name: 'plan_format', arguments: {} }))
     assert.match(format, /^# Writing a Living Plan/)
     assert.match(format, /<workflow id="rollout"/)
@@ -353,6 +355,110 @@ test('serve_plan saves the project, and asks for one when the plan names none', 
     assert.equal((await db.prepare('SELECT mode FROM plans WHERE id = ?').bind(named.id).first<{ mode: string }>())?.mode, 'review')
     const row = await db.prepare('SELECT meta FROM plans WHERE id = ?').bind(named.id).first<{ meta: string }>()
     assert.equal((JSON.parse(row?.meta ?? '{}') as { project?: string }).project, 'Community garden')
+  } finally {
+    await client.close()
+  }
+})
+
+test('list_plans gives the plans of a day with their steps, as the dashboard shows them', async () => {
+  const db = d1()
+  const env = hostEnv(db)
+  const alice = addAccount(db, 'alice')
+  const client = await mcpClient(env, (await signIn(env, alice)).accessToken)
+  type Listed = {
+    projects: unknown[]
+    plans: Array<{ id: string; project: string | null; url: string; open: boolean; last_used: string; steps_done: number; steps_total: number; open_questions: number; lead: string | null; step: string | null; steps: Array<{ label: string; status: string; asks: boolean }> | null }>
+    left_out: number
+  }
+  const list = async (args: Record<string, unknown> = {}) => {
+    const result = await client.callTool({ name: 'list_plans', arguments: args })
+    assert.notEqual(result.isError, true, toolText(result))
+    return JSON.parse(toolText(result)) as Listed
+  }
+  const ids = (listed: Listed) => listed.plans.map((plan) => plan.id)
+  const now = Date.now()
+  const hours = (count: number) => now - count * 3_600_000
+  const node = (id: string, status: string, asks = false) => ({ id, label: `Step ${id}`, status, ...(asks ? { asks } : {}) })
+  const add = (id: string, usedAt: number, meta: unknown, { user = 'alice', endedAt = null as number | null } = {}) =>
+    db
+      .prepare(`INSERT INTO plans (id, user_id, token, title, mode, status, started_at, heartbeat_at, ended_at, meta) VALUES (?, ?, 'secret-token', ?, 'watch', ?, ?, ?, ?, ?)`)
+      .bind(id, user, `Title ${id}`, endedAt === null ? 'running' : 'executed', hours(900), usedAt, endedAt, JSON.stringify(meta))
+      .run()
+  try {
+    const tool = (await client.listTools()).tools.find((each) => each.name === 'list_plans')
+    assert.equal(tool?.annotations?.readOnlyHint, true)
+    assert.equal(tool?.annotations?.openWorldHint, false)
+    assert.deepEqual(await list(), { projects: [], plans: [], left_out: 0 })
+
+    // The steps are saved out of order: the links give the order of the line.
+    const chain = (...nodes: ReturnType<typeof node>[]) => ({ nodes: [...nodes].reverse(), links: nodes.slice(1).map((each, index) => ({ from: nodes[index]!.id, to: each.id })) })
+    await add('today-plan-01', hours(1), { project: 'Garden', completionState: 'idle', steps: chain(node('a', 'done'), node('b', 'pending')) })
+    await add('asking-plan-1', hours(100), { project: 'garden', completionState: 'idle', interactionTotal: 1, steps: chain(node('a', 'done'), node('b', 'pending', true), node('c', 'pending')) })
+    await add('active-plan-1', hours(90), { completionState: 'idle', steps: chain(node('a', 'active')) })
+    await add('quiet-plan-01', hours(80), { completionState: 'idle', steps: chain(node('a', 'pending')) })
+    await add('unsaved-plan1', hours(2), { project: 'Shed', completionState: 'idle', phaseTotal: 4, phaseDone: 3 })
+    await add('done-plan-001', hours(3), { completionState: 'idle', steps: chain(node('a', 'done')) }, { endedAt: hours(3) })
+    await add('old-plan-0001', hours(800), { completionState: 'idle', steps: chain(node('a', 'done')) }, { endedAt: hours(800) })
+    await add('gone-plan-001', hours(1), { project: 'Garden', deletedAt: 1, steps: chain(node('a', 'active')) })
+    await add('bobs-plan-001', hours(1), { project: 'Garden', steps: chain(node('a', 'active')) }, { user: 'bob' })
+    await db.prepare(`INSERT INTO user_settings (user_id, meta) VALUES ('alice', '{"projectLooks":{"garden":{"color":"green","icon":"sprout"}}}')`).bind().run()
+    const before = await db.prepare('SELECT id, meta, heartbeat_at FROM plans ORDER BY id').all()
+
+    const since = new Date(hours(24)).toISOString()
+    const today = await list({ since })
+    // Read-only: no plan row changed.
+    assert.deepEqual(await db.prepare('SELECT id, meta, heartbeat_at FROM plans ORDER BY id').all(), before)
+    assert.deepEqual(ids(today), ['asking-plan-1', 'today-plan-01', 'unsaved-plan1', 'done-plan-001', 'active-plan-1'])
+    assert.deepEqual(today.plans[0], {
+      id: 'asking-plan-1',
+      title: 'Title asking-plan-1',
+      // Spelled as the project's last used plan spells it.
+      project: 'Garden',
+      url: `${ORIGIN}/plans/asking-plan-1/`,
+      open: true,
+      last_used: new Date(hours(100)).toISOString(),
+      steps_done: 1,
+      steps_total: 3,
+      open_questions: 1,
+      lead: 'Waiting for you',
+      step: 'Step b',
+      steps: [
+        { label: 'Step a', status: 'done', asks: false },
+        { label: 'Step b', status: 'pending', asks: true },
+        { label: 'Step c', status: 'pending', asks: false },
+      ],
+    })
+    assert.deepEqual(today.projects, [{ name: 'Garden', color: 'green', icon: 'sprout' }, { name: 'Shed', color: 'gray', icon: 'folder' }])
+    const unsaved = today.plans[2]!
+    assert.deepEqual([unsaved.steps, unsaved.lead, unsaved.step, unsaved.steps_done, unsaved.steps_total], [null, null, null, 3, 4])
+    const done = today.plans[3]!
+    assert.deepEqual([done.open, done.lead, done.step], [false, 'All steps are done', null])
+
+    // The same plans as the dashboard's filter Today, and beside them the open ones that are at work or wait.
+    const response = await call(env, '/api/account/changes', { headers: { authorization: `Bearer ${alice.session}` } })
+    const copy = (await response.json()) as { plans: ProgressPlan[] }
+    const used = copy.plans.filter((plan) => usedSince(plan, hours(24), Date.now())).map((plan) => plan.id)
+    assert.deepEqual(ids(today).filter((id) => id !== 'asking-plan-1' && id !== 'active-plan-1').sort(), used.sort())
+
+    // Another time zone for the same moment, a project, and a limit.
+    assert.deepEqual(ids(await list({ since: since.replace('Z', '+00:00') })), ids(today))
+    assert.deepEqual(ids(await list({ since, project: 'GARDEN' })), ['asking-plan-1', 'today-plan-01'])
+    assert.deepEqual(ids(await list({ project: 'Nothing here' })), [])
+    const two = await list({ since, limit: 2 })
+    assert.deepEqual([ids(two), two.left_out], [['asking-plan-1', 'today-plan-01'], 3])
+    // Without since: open plans and the ones that finished in the last 30 days.
+    const all = await list()
+    assert.equal(all.left_out, 0)
+    assert.ok(ids(all).includes('quiet-plan-01') && !ids(all).includes('old-plan-0001'))
+    assert.ok(ids(await list({ since: new Date(hours(850)).toISOString() })).includes('old-plan-0001'))
+    assert.doesNotMatch(JSON.stringify(all), /secret-token|gone-plan|bobs-plan/)
+
+    for (const bad of ['yesterday', '2027-13-45T00:00:00Z', '2027-01-01T00:00:00']) {
+      const refused = await client.callTool({ name: 'list_plans', arguments: { since: bad } })
+      assert.equal(refused.isError, true, bad)
+      assert.match(toolText(refused), /since must be an ISO time/)
+    }
+    assert.equal((await client.callTool({ name: 'list_plans', arguments: { limit: 101 } })).isError, true)
   } finally {
     await client.close()
   }

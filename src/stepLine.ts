@@ -1,5 +1,5 @@
-import { planActivity } from '../../src/dashboard.ts'
-import type { PlanStep, PlanSteps, ProgressPlan } from '../../src/planSteps.ts'
+import { planActivity } from './dashboard'
+import type { PlanStep, PlanSteps, ProgressPlan } from './planSteps'
 
 /** Links that go forward. A link that returns to an earlier step, or to itself, is left out. */
 export function forwardLinks({ nodes, links }: PlanSteps): Map<string, string[]> {

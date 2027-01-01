@@ -237,6 +237,11 @@ export async function startRegistryServer(options: {
     planUrl: (id) => `${originBox.current.replace(/\/$/, '')}/plans/${id}/`,
     openPage: options.openPage ?? ((url) => openPageOnce(url, options.home)),
     projects: () => ({ ...projectList(), renames: store.projectRenames() }),
+    plans: async (since) => {
+      const { plans } = await listedPlans(since)
+      // A finished plan has no page here.
+      return { plans: plans.map((plan) => (plan.status === 'running' ? plan : { ...plan, url: '' })), looks: store.projectLooks() }
+    },
     planProject: (id) => planHost.namedProject(id),
     version: options.version ?? '0.0.0',
   })
@@ -261,6 +266,14 @@ export async function startRegistryServer(options: {
   }
 
   const readLocalPlans = localProgress()
+
+  /** Open plans, and the runs that finished after `since`, or in the time the dashboard lists, each with its steps. */
+  function listedPlans(since?: number) {
+    store.prune({ staleMs })
+    const now = Date.now()
+    const listed = [...openPlans(), ...store.listRunsWithSteps({ from: since ?? listedFrom(now), to: now })]
+    return readLocalPlans(listed, (id) => planHost.planSteps(id))
+  }
 
   /** Every plan and run on this computer, whatever period the dashboard shows. */
   function projectPlans() {
@@ -362,10 +375,7 @@ export async function startRegistryServer(options: {
       // The address of the Progress page, which became the dashboard.
       .get('/progress', ({ redirect }) => redirect('/dashboard'))
       .get('/api/progress', async () => {
-        store.prune({ staleMs })
-        const now = Date.now()
-        const listed = [...openPlans(), ...store.listRunsWithSteps({ from: listedFrom(now), to: now })]
-        const { plans, measuring } = await readLocalPlans(listed, (id) => planHost.planSteps(id))
+        const { plans, measuring } = await listedPlans()
         return {
           plans,
           measuring,

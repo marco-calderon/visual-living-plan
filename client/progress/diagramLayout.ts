@@ -1,7 +1,7 @@
 import type { PlanStep, PlanSteps } from '../../src/planSteps.ts'
 import { portPoint, routeWorkflowEdges, type Point, type RoutedNode } from '../execution-canvas/adapters/reactFlow/routeEdges.ts'
 import { layoutWorkflowNodes } from '../layoutWorkflow.ts'
-import { forwardLinks } from './stepLine.ts'
+import { forwardLinks } from '../../src/stepLine.ts'
 
 /** Every step card has one size here, so a diagram needs no measuring and all of them line up. */
 export const CARD = { width: 204, height: 72 }

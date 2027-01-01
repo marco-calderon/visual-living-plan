@@ -4,6 +4,7 @@ import { NO_STEPS, readSteps, type PlanSteps } from '../planSteps'
 import { accountPlansMove, accountProjectsChange, accountProjectsCreate, accountProjectsRead, dashboardProjects, movePlans, planOwnerRenames, readProjectSettings } from './projects'
 import { Elysia } from 'elysia'
 import { isPlanMode, readOutcome, type ProgressFields } from '../processRecord'
+import type { PlansRead } from '../mcp/listPlansTool'
 import type { PlanChanges } from '../planSync'
 import { parseTimeZone } from '../dashboard'
 import { STORAGE_CAPS, agentSlotsFull, agentSlotsMessage, allows, normalizeTier, type Tier } from './access'
@@ -393,6 +394,12 @@ async function accountProjectsApi(
   const response = await write(env.DB, session.user.id, await request.json().catch(() => null))
   if (response.ok) await announceAccount(env, session.user.id)
   return response
+}
+
+/** Every plan of the account with its steps, and the looks of its projects, for `list_plans`. It measures nothing, so it writes nothing. */
+export async function accountPlans(env: HostEnv, userId: string, origin: string): Promise<PlansRead> {
+  const rows = await listHostedPlanRows(env, userId, PLAN_STEPS_SQL)
+  return { plans: plansWithSteps(rows, origin), looks: (await readProjectSettings(env.DB, userId)).looks }
 }
 
 async function listHostedPlanRows(env: HostEnv, userId: string, sql = LATEST_PLAN_VERSION_SQL): Promise<HostedPlanRow[]> {

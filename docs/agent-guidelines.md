@@ -28,6 +28,7 @@ Claude on the web, desktop, and mobile adds the account server as a custom conne
 |---|---|---|
 | `plan_format` | Returns the plan format and an example | takes no `plan` |
 | `list_projects` | Returns the projects on the dashboard, with how many plans each has and when it was last used. A project the person made that has no plans yet is in the list too | takes no `plan` |
+| `list_plans` | Returns the plans on the dashboard with their steps, for a widget or a summary. See [The answer of list_plans](#the-answer-of-list_plans) | takes no `plan`; `since`, `project`, `limit` (default 30, at most 100) |
 | `serve_plan` | Checks the plan and publishes it. A plan with an error is refused | `source` on the account server |
 | `wait_for_events` | Returns what the person submitted, or an empty list at the timeout | `timeout_seconds` (default 300, at most 3600) |
 | `set_mode` | Asks for a verdict (`review`) or goes back to the status page (`watch`) | `mode` |
@@ -36,6 +37,31 @@ Claude on the web, desktop, and mobile adds the account server as a custom conne
 | `close_plan` | Drops the plan from the service | none |
 
 The server on this computer opens a new plan's page itself, and `serve_plan` returns `opened` (`app`, `web-app`, or `browser`) when it did. The account server cannot open a page on the person's computer. After the first `serve_plan` of a new plan, and when the person asks to see the page, an agent that runs on that computer opens it: on macOS `open "living-plan://cloud/plans/<id>"`, and `open <url>` when the app is not installed; on Linux `xdg-open <url>`; on Windows `explorer "<url>"` (ignore its exit code). Do not open the page to show a change: the open page follows each publish.
+
+### The answer of list_plans
+
+With `since`, the answer has the plans used at or after that time, and every open plan that has an active step or waits for the person. Send the start of the person's day to get what the dashboard shows under Today, with those open plans too. Without `since`, it has the open plans and those that finished in the last 30 days.
+
+```json
+{
+  "projects": [{ "name": "garden", "color": "green", "icon": "sprout" }],
+  "plans": [
+    {
+      "id": "0b6c…", "title": "Spring beds", "project": "garden", "url": "https://…/plans/0b6c…/",
+      "open": true, "last_used": "2027-01-01T18:20:00.000Z",
+      "steps_done": 1, "steps_total": 3, "open_questions": 1,
+      "lead": "Waiting for you", "step": "Choose the seeds",
+      "steps": [{ "label": "Measure the beds", "status": "done", "asks": false }]
+    }
+  ],
+  "left_out": 0
+}
+```
+
+- Plans that wait for the person come first, then the last used. `left_out` counts the plans over `limit`.
+- `status` of a step is `pending`, `active`, `done`, `failed`, or `blocked`.
+- `steps`, `lead`, and `step` are null for a plan whose steps are not saved yet. `steps_done` and `steps_total` count its phases then, as the dashboard does. A plan without steps has an empty list.
+- `project` is null for a plan in no project. `url` is null for a plan that finished on this computer, because it has no page there.
 
 ## When to use it
 

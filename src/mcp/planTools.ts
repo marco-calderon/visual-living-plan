@@ -8,6 +8,7 @@ import type { LocalWaitTasks } from './localWaitTasks'
 import { notServed, registerPlanFormatTool } from './planFormatTool'
 import { clientTakesTasks, createdTaskResult, registerTaskMethods } from './waitTasks'
 import { projectHint, registerListProjectsTool, type ProjectsInUse } from './projectTools'
+import { registerListPlansTool, type PlansRead } from './listPlansTool'
 import { registerRunTool } from './runTool'
 import type { ExecutionState } from '../execution'
 import type { PlanHost } from '../planHost'
@@ -50,6 +51,8 @@ export type PlanToolOptions = {
   openPage: (url: string) => Promise<OpenedIn | null | void>
   /** The projects in use on the dashboard. */
   projects: () => ProjectsInUse
+  /** The plans on the dashboard with their steps: open ones, and runs that finished after `since`, or lately without it. */
+  plans: (since?: number) => Promise<PlansRead>
   /** The project a hosted plan names, or its repository, and whether the person chose another. */
   planProject: (id: string) => { named: string | null; chosen: boolean }
   version: string
@@ -167,6 +170,7 @@ export function createPlanToolServer(options: PlanToolOptions): McpServer {
   // A failed read is told to the agent, or left out of the answer.
   registerPlanFormatTool(server, options.projects, () => undefined)
   registerListProjectsTool(server, options.projects, () => undefined)
+  registerListPlansTool(server, options.plans, () => undefined)
   if (options.tasks) registerTaskMethods(server, options.tasks.store.backend(options.tasks.owner))
 
   server.registerTool(

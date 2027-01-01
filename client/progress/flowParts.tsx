@@ -7,7 +7,7 @@ import { LoopEdge } from '../execution-canvas/adapters/reactFlow/LoopEdge.tsx'
 import type { Point } from '../execution-canvas/adapters/reactFlow/routeEdges.ts'
 import { CARD, type Diagram } from './diagramLayout.ts'
 import { planHref } from './planHref.ts'
-import { stepAsks } from './stepLine.ts'
+import { stepAsks } from '../../src/stepLine.ts'
 
 type PlacedEdgeType = Edge<{ path: string; at: Point; label?: string }, 'placed'>
 

@@ -9,7 +9,7 @@ import { holdView, layoutBoard, leastZoom, MOST_ZOOM, PLAN_HEAD, viewOf, widestB
 import { FlowChanges } from './FlowChanges.tsx'
 import { diagramElements, linkEdgeTypes, openStep, READ_ONLY_FLOW, stepNodeTypes } from './flowParts.tsx'
 import { PlanName, PlanQuestions, PlanRing } from './PlanName.tsx'
-import { stepsDone } from './stepLine.ts'
+import { stepsDone } from '../../src/stepLine.ts'
 
 /** Below this zoom a step's text is too small to read, so the cards show only their icon, larger. */
 const FAR_ZOOM = 0.42
