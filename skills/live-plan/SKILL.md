@@ -127,7 +127,7 @@ If you track the work in a to-do list also, update the plan each time you update
 
 ### Ask the person during a run
 
-A run locks the page, and a `blocked` phase does not unlock it. If you only mark the phase `blocked` and wait, the person cannot answer. Do this:
+A run locks the page, and a `blocked` phase does not unlock it. If you only mark the phase `blocked` and wait, the person cannot answer. When no run is on, for example because nobody approved the plan, ask without these steps: a `start` would lock the page. During a run, do this:
 
 1. Call `update_run` with `action` `stop`. The page accepts answers, comments, and verdicts again.
 2. Publish the question as an interaction, with the phase `blocked`. Then call `wait_for_events` until the answer arrives.
@@ -269,7 +269,7 @@ Settings has Wrap text in code. Off, which is the start, long lines in a source 
 - Take an `edit` event into your file before your next change. The person's edit wins.
 - Answer every comment with `reply_to_comment`. The page shows your answer and marks it answered only after that.
 - Mark a phase `active` before you start its work, and `done`, `failed`, or `blocked` before you start the next one. Do not save updates for the end. After an approval, the run starts and ends from those statuses.
-- Ask for a verdict only while no run is on. Finish the run first.
+- Ask for a verdict only while no run is on. Finish the run first, or stop it (see Ask the person during a run).
 - Open the page for a new plan and when the person asks. Do not open it to show a change (see Opening the page).
 - Prefer the account server. When its tools are missing, help the person add it (see Connect) before you fall back to the server on this computer.
 - Phase and callout bodies support headings, lists, pipe tables, fenced code, bold, italic, and inline code. The row under a table header is `| --- |`. `:---`, `---:`, and `:---:` align that column. A blank line ends the table. Cell text wraps between words to fit the column. Inline code stays on one line, and a word is never split, so a table with long code or many columns still scrolls sideways.

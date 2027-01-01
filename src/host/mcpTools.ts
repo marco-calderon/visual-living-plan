@@ -35,7 +35,7 @@ KEEP THE PLAN CURRENT. The person follows your work on the page, and it shows on
 - You finish a step: set it to "done" before you start the next one. Use "blocked" or "failed", with the reason in its body, when it cannot go on.
 - The plan changes: a step is new, removed, or different, or there is a decision or an answer.
 
-After an approval, your first active phase starts a run. A run locks answers and comments on the page, also while a phase is blocked. To ask the person then, call update_run with stop, ask, and after the answer call update_run with start.
+After an approval, your first active phase starts a run. A run locks answers and comments on the page, also while a phase is blocked. To ask the person then, call update_run with stop, ask, and after the answer call update_run with start. Without an approval there is no run: just ask.
 
 1. Call plan_format once to learn the format, unless you have the live-plan skill. Write one phase for each step. Name the \`project\` in the frontmatter; when list_projects has a name that fits, use exactly that name.
 2. Call serve_plan with the source. Fix what it refuses and call again. Keep the plan id, and give the person the URL. If you run on their computer, open a new plan once: \`open "living-plan://cloud/plans/<id>"\` on macOS; if that fails, open the URL in a browser. Later changes show by themselves.
