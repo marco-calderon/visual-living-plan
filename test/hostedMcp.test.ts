@@ -276,7 +276,7 @@ test('hosted tools refuse a broken plan and a plan on another account', async ()
     assert.deepEqual(Object.keys(setMode).sort(), ['mode', 'plan'])
     assert.deepEqual(setMode.mode?.enum, ['review', 'watch'])
     const tools = listed.map((tool) => tool.name)
-    assert.deepEqual(tools, ['plan_format', 'list_projects', 'serve_plan', 'wait_for_events', 'set_mode', 'reply_to_comment', 'close_plan'])
+    assert.deepEqual(tools, ['plan_format', 'list_projects', 'serve_plan', 'wait_for_events', 'set_mode', 'reply_to_comment', 'update_run', 'close_plan'])
     const format = toolText(await client.callTool({ name: 'plan_format', arguments: {} }))
     assert.match(format, /^# Writing a Living Plan/)
     assert.match(format, /<workflow id="rollout"/)
@@ -286,8 +286,8 @@ test('hosted tools refuse a broken plan and a plan on another account', async ()
     assert.match(toolText(missing), /was not served.*requires a workflow block/)
     const rows = await db.prepare(`SELECT COUNT(*) AS n FROM plans WHERE user_id = 'alice'`).first<{ n: number }>()
     assert.equal(rows?.n, 0)
-    for (const name of ['set_mode', 'close_plan', 'wait_for_events']) {
-      const refused = await client.callTool({ name, arguments: { plan: 'bobs-plan-0001', ...(name === 'set_mode' ? { mode: 'watch' } : {}) } })
+    for (const name of ['set_mode', 'close_plan', 'wait_for_events', 'update_run']) {
+      const refused = await client.callTool({ name, arguments: { plan: 'bobs-plan-0001', ...(name === 'set_mode' ? { mode: 'watch' } : {}), ...(name === 'update_run' ? { action: 'start' } : {}) } })
       assert.equal(refused.isError, true, name)
       assert.match(toolText(refused), /No plan with that id on this account/)
     }
@@ -380,6 +380,47 @@ test('serve_plan tells a closed plan from one that changed on the page', async (
     refused = () => Response.json({ revision: 2 }, { status: 409 })
     const stale = await client.callTool({ name: 'serve_plan', arguments: { plan: 'shed-plan-0001', source } })
     assert.match(toolText(stale), /The plan changed on the page while you published/)
+  } finally {
+    await client.close()
+  }
+})
+
+test('update_run sends the diagram to the plan as its agent', async () => {
+  const db = d1()
+  const sent: Array<{ path: string; authorization: string | null; body: unknown }> = []
+  let answer = () => Response.json({ ok: true, execution: { active: false, graph: { nodes: [{ id: 'dig', label: 'dig', status: 'active' }] } } })
+  const plans: HostEnv['PLANS'] = {
+    idFromName: () => 'id',
+    get: () => ({
+      fetch: async (request: Request) => {
+        const path = new URL(request.url).pathname
+        if (!path.startsWith('/api/execution/')) return new Response('missing', { status: 404 })
+        sent.push({ path, authorization: request.headers.get('authorization'), body: await request.json() })
+        return answer()
+      },
+    }),
+  }
+  const env = hostEnv(db, plans)
+  const alice = addAccount(db, 'alice')
+  await db
+    .prepare(`INSERT INTO plans (id, user_id, token, title, mode, status, started_at, heartbeat_at, meta) VALUES ('shed-plan-0001', 'alice', 'secret', 'Shed', 'watch', 'running', 0, 0, '{}')`)
+    .run()
+  const client = await mcpClient(env, (await signIn(env, alice)).accessToken)
+  const update = (args: Record<string, unknown>) => client.callTool({ name: 'update_run', arguments: { plan: 'shed-plan-0001', ...args } })
+  try {
+    const drawn = await update({ action: 'update', step: 'Digging', graph: { nodes: [{ id: 'dig', status: 'active', ref: 'one' }] } })
+    assert.deepEqual(JSON.parse(toolText(drawn)), { ok: true, running: false, steps: [{ id: 'dig', status: 'active' }] })
+    assert.deepEqual(sent, [
+      {
+        path: '/api/execution/push',
+        authorization: 'Bearer secret',
+        body: { step: 'Digging', graph: { nodes: [{ id: 'dig', label: 'dig', status: 'active', planRef: 'one' }] } },
+      },
+    ])
+    answer = () => new Response('This plan is closed.', { status: 409 })
+    const refused = await update({ action: 'stop' })
+    assert.equal(refused.isError, true)
+    assert.equal(toolText(refused), 'This plan is closed.')
   } finally {
     await client.close()
   }

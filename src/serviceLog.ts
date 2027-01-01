@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import winston from 'winston'
 import DailyRotateFile from 'winston-daily-rotate-file'
@@ -351,7 +351,7 @@ function allowClientLog(): boolean {
   return clientPosts <= CLIENT_BUDGET
 }
 
-function isLevel(value: unknown): value is LogLevel {
+export function isLevel(value: unknown): value is LogLevel {
   return value === 'error' || value === 'warn' || value === 'log'
 }
 
@@ -443,6 +443,20 @@ function readPlanFile(home: string, planId: string): StoredLine[] {
     for (const entry of readLogFile(path)) byId.set(entry.id, entry)
   }
   return [...byId.values()]
+}
+
+/** Days with a registry file, newest first. Today is always one of them. */
+export function listLogDays(): string[] {
+  const days = new Set([localLogDay()])
+  try {
+    for (const name of readdirSync(join(appLogHome(), 'registry'))) {
+      const day = name.replace(/\.log$/, '')
+      if (name.endsWith('.log') && isLogDay(day)) days.add(day)
+    }
+  } catch {
+    // No file was written yet.
+  }
+  return [...days].sort().reverse()
 }
 
 function publish(entries: StoredLine[]): ServiceLogEntry[] {

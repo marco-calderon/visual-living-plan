@@ -32,6 +32,7 @@ Claude on the web, desktop, and mobile adds the account server as a custom conne
 | `wait_for_events` | Returns what the person submitted, or an empty list at the timeout | `timeout_seconds` (default 300, at most 3600) |
 | `set_mode` | Asks for a verdict (`review`) or goes back to the status page (`watch`) | `mode` |
 | `reply_to_comment` | Writes a reply and marks the comment answered. `outcome: open` keeps it open | `comment_id`, `text`, `outcome` |
+| `update_run` | Optional. Draws a custom live diagram over the plan's workflow (`update` with `graph`), or starts and stops the run by hand | `action` (`start`, `update`, or `stop`), `step`, `detail`, `graph` |
 | `close_plan` | Drops the plan from the service | none |
 
 The server on this computer opens a new plan's page itself, and `serve_plan` returns `opened` (`app`, `web-app`, or `browser`) when it did. The account server cannot open a page on the person's computer. After the first `serve_plan` of a new plan, and when the person asks to see the page, an agent that runs on that computer opens it: on macOS `open "living-plan://cloud/plans/<id>"`, and `open <url>` when the app is not installed; on Linux `xdg-open <url>`; on Windows `explorer "<url>"` (ignore its exit code). Do not open the page to show a change: the open page follows each publish.

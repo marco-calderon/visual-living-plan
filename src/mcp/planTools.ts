@@ -8,6 +8,8 @@ import type { LocalWaitTasks } from './localWaitTasks'
 import { notServed, registerPlanFormatTool } from './planFormatTool'
 import { clientTakesTasks, createdTaskResult, registerTaskMethods } from './waitTasks'
 import { projectHint, registerListProjectsTool, type ProjectsInUse } from './projectTools'
+import { registerRunTool } from './runTool'
+import type { ExecutionState } from '../execution'
 import type { PlanHost } from '../planHost'
 import type { PlanSession } from '../planSession'
 import type { PlanSubmissionEvent } from '../types'
@@ -28,7 +30,7 @@ export const SERVER_INSTRUCTIONS = `Living Plan shows a plan file you write as a
 5. Call set_mode with review when you need the person to approve, deny, or ask for another iteration. After an iterate verdict, update the plan and call it again. The person can comment at any time, without a mode change.
 6. Call close_plan when the work is done.
 
-list_projects gives the project names in use. Every tool but plan_format and list_projects takes the plan file's absolute path.`
+update_run is optional: it draws a custom live diagram on the Workflow tab, or starts and stops the run by hand. list_projects gives the project names in use. Every tool but plan_format and list_projects takes the plan file's absolute path.`
 
 export type PlanToolOptions = {
   planHost: PlanHost
@@ -278,6 +280,12 @@ export function createPlanToolServer(options: PlanToolOptions): McpServer {
         return text({ ok: true, commentId: comment_id, outcome: outcome ?? 'implemented' })
       }),
   )
+
+  registerRunTool(server, planPath, attempt, (plan, action, patch) => {
+    const session = openSession(planHost, plan)
+    const changed = { start: session.startExecution, push: session.pushExecution, stop: session.stopExecution }[action](patch)
+    return (changed as { execution: ExecutionState }).execution
+  })
 
   server.registerTool(
     'close_plan',

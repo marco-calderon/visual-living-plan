@@ -183,7 +183,7 @@ The **Settings** tab offers **8 accent presets** (teal, cyan, sky, blue, violet,
 
 ## For agents
 
-- MCP tools: `plan_format` (the plan format and an example, so an agent needs no skill), `list_projects`, `serve_plan` (which also checks the plan), `wait_for_events`, `set_mode`, `reply_to_comment`, and `close_plan`. See [ADR 0043](docs/architecture/decisions/0043-mcp-server.md) for the local server and [ADR 0044](docs/architecture/decisions/0044-hosted-mcp-server.md) for the hosted one.
+- MCP tools: `plan_format` (the plan format and an example, so an agent needs no skill), `list_projects`, `serve_plan` (which also checks the plan), `wait_for_events`, `set_mode`, `reply_to_comment`, `update_run` (a custom live diagram, or a run started and stopped by hand), and `close_plan`. See [ADR 0043](docs/architecture/decisions/0043-mcp-server.md) for the local server and [ADR 0044](docs/architecture/decisions/0044-hosted-mcp-server.md) for the hosted one.
 - Guideline: [`docs/agent-guidelines.md`](docs/agent-guidelines.md)
 - Skill: [`skills/live-plan/SKILL.md`](skills/live-plan/SKILL.md). The Mac app's setup installs it. From this repo, `npm run skills:install` copies it and the other project skills into `~/.agents/skills`.
 - Primitive schemas: [`skills/live-plan/primitives.md`](skills/live-plan/primitives.md)

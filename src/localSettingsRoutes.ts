@@ -1,17 +1,21 @@
 /**
  * What the Settings tab of a plan on this computer reads and changes on the service: the agents
- * signed in to the local MCP server, and local network sharing ([ADR 0059]).
+ * signed in to the local MCP server, and local network sharing ([ADR 0059]). The Logs page is here too.
  *
  * Only a page on this computer may call these. With network sharing on, a phone can open plans, but
- * it cannot sign agents out, turn sharing off, or read the sharing link.
+ * it cannot sign agents out, turn sharing off, or read the sharing link or the logs.
  *
  * [ADR 0059]: ../docs/architecture/decisions/0059-mcp-only.md
  */
 import { spawn } from 'node:child_process'
-import { HttpError } from './http'
+import { html, HttpError } from './http'
 import { describeLan } from './lanCommand'
 import { isLoopbackHost } from './localName'
+import { renderLogsPage } from './logsPage'
 import type { McpEndpoint } from './mcp/endpoint'
+import { isLevel, listLogDays, listLogs } from './serviceLog'
+
+const LOGS_SHOWN = 500
 
 /** Restart the service with sharing on or off. The service cannot do it itself, because it stops. */
 export type SetLan = (enabled: boolean) => void
@@ -36,13 +40,22 @@ export function registerLocalSettingsRoutes(
   options: { home: string; mcp: McpEndpoint; peerOf: (request: Request) => string; setLan?: SetLan },
 ): void {
   const onThisComputer = (request: Request): void => {
-    if (!isLoopbackHost(options.peerOf(request))) throw new HttpError(403, 'Change this on the computer that runs Living Plan.')
+    if (!isLoopbackHost(options.peerOf(request))) throw new HttpError(403, 'Open this on the computer that runs Living Plan.')
   }
   const lan = async () => {
     const { enabled, lanUrl, warning } = await describeLan(options.home)
     return { enabled, url: lanUrl === 'none' ? null : lanUrl, warning, canChange: options.setLan !== undefined }
   }
   app
+    .get('/logs', async ({ request }: { request: Request }) => {
+      onThisComputer(request)
+      const query = new URL(request.url).searchParams
+      const days = listLogDays()
+      const day = days.find((value) => value === query.get('day')) ?? days[0]!
+      const wanted = query.get('level')
+      const level = isLevel(wanted) ? wanted : undefined
+      return html(renderLogsPage({ logs: await listLogs({ day, level, limit: LOGS_SHOWN }), days, day, level, limit: LOGS_SHOWN }))
+    })
     .get('/api/settings/agents', ({ request }: { request: Request }) => {
       onThisComputer(request)
       return { agents: options.mcp.store.listGrants() }

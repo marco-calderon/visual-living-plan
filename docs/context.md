@@ -110,7 +110,7 @@ Home directory for the service is `~/.config/living-plan` (`$XDG_CONFIG_HOME/liv
 - Code under `src/host/` and what it imports must run in workerd: no `node:` modules, no ELK. Keep a Worker import from pulling in `src/planCheck.ts` or `src/workflow.ts` layout.
 - A `workflow` block is required in a plan. `check` fails without it.
 - While execution is active, plan forms and review return HTTP 409.
-- Diagnostic logs are not submissions and are not shown on the page. They are files under `~/.config/living-plan/logs` (one registry file per day, one file per plan). A restart leaves them in place.
+- Diagnostic logs are not submissions and are not shown on a plan's page. The local `/logs` page shows them, to this computer only. They are files under `~/.config/living-plan/logs` (one registry file per day, one file per plan). A restart leaves them in place.
 
 ## Working on a change
 

@@ -38,6 +38,7 @@ Look for `serve_plan` and `wait_for_events` among your tools. If you have them, 
 | `wait_for_events` | Waits for what the person submits | `plan`, `timeout_seconds` (default 300, at most 3600) |
 | `set_mode` | Asks for a verdict (`review`), or withdraws that ask (`watch`) | `plan`, `mode` |
 | `reply_to_comment` | Answers a comment and marks it answered | `plan`, `comment_id`, `text`, `outcome` |
+| `update_run` | Optional. Draws a custom live diagram over the plan's workflow (`update` with `graph`), or starts and stops the run by hand | `plan`, `action` (`start`, `update`, or `stop`), `step`, `detail`, `graph` |
 | `close_plan` | Takes the plan off the service | `plan` |
 
 The account server is already signed in as the person's account.
@@ -86,6 +87,8 @@ Skip when the change is a single obvious step, the user asked for plain prose, o
    - **deny**: stop the work. Call `wait_for_events` once more so a comment that came with the denial is not left pending.
    - `set_mode` `review` is refused while the person's last verdict has not reached you. Call `wait_for_events` to read it, handle it, then switch again.
 6. Do the work. After an approve verdict, or an approve gate answered yes, the run follows the plan. Mark the phase you start `status="active"` and publish: that makes the page show Executing. The approval alone starts nothing, so the person can still answer and comment until your first change after it. Mark each phase `done` or `failed` as it finishes, and publish each time. When every workflow step is done the run ends and the page shows Completed. A failed step ends it and shows Stopped. Setting a phase back to `active` starts it again. Keep listening the whole time. While the run is on, the page refuses new answers, comments, and verdicts; `reply_to_comment` still works. When the plan does not compile, `serve_plan` still returns the URL, with an `error` that says why. Fix the plan and publish again.
+   - The plan's own steps are enough for most runs. To show more, such as parallel jobs or retries you find during the work, call `update_run` with `action` `update` and a `graph`. Its nodes are `{ id, label, detail, status, ref }` and its edges `{ from, to, label, fromSide, toSide }`. A node with a workflow step's id updates that step, and a new id adds a step beside the workflow. Each `graph` replaces the last one you sent. A step from the plan never moves back to an earlier status.
+   - `update_run` `start` runs a plan that had no approval, and `stop` ends a run by hand. After a `stop`, the plan does not start the run again until the next approval.
 7. When the work is finished, stop calling `wait_for_events`. Call `close_plan` when the plan should leave the service. On the account server it stays in the dashboard history, and `serve_plan` with its id opens it again.
 
 ## Answering a comment

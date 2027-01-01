@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { lanProtectedRequest } from '../src/lanAccess.ts'
 import { describeLan } from '../src/lanCommand.ts'
 import { writeFirewallRecord, writeLanEnabled } from '../src/lanConfig.ts'
 import { oauthDatabasePath, openOAuthStore } from '../src/mcp/oauthStore.ts'
@@ -13,6 +14,7 @@ import { removeOldLaunchers } from '../src/oldLaunchers.ts'
 import { ensureRegistry, registryBindUrl, registryHealthy, stopRegistry } from '../src/registryClient.ts'
 import { readRegistryLock } from '../src/registryLock.ts'
 import { startRegistryServer } from '../src/registryService.ts'
+import { recordLog } from '../src/serviceLog.ts'
 
 const entryFile = fileURLToPath(new URL('../src/cli.ts', import.meta.url))
 const json = { 'content-type': 'application/json' }
@@ -66,6 +68,7 @@ test('another device and another website cannot use the local settings', async (
     ['/api/settings/agents', {}],
     [`/api/settings/agents/${clientId}`, { method: 'DELETE' }],
     ['/api/settings/lan', {}],
+    ['/logs', {}],
     ['/api/settings/lan', { method: 'POST', body: '{"enabled":true}' }],
   ]
   try {
@@ -125,11 +128,43 @@ test('the Agents page shows how to connect before any plan exists', async () => 
     const response = await fetch(`${registry.url}/agents`)
     assert.equal(response.status, 200)
     const page = await response.text()
-    for (const text of ['http://127.0.0.1:9477/mcp', 'claude mcp add', 'data-local-agents', 'data-local-lan']) assert.ok(page.includes(text), text)
+    for (const text of ['http://127.0.0.1:9477/mcp', 'claude mcp add', 'data-local-agents', 'data-local-lan', 'href="/logs"']) assert.ok(page.includes(text), text)
   } finally {
     await registry.close()
     await rm(home, { recursive: true, force: true })
   }
+})
+
+test('the Logs page filters by level and day, and shows a message as text', async () => {
+  const home = await tempHome()
+  const registry = await startRegistryServer({ home, port: 0, token: 'settings-token', advertise: false })
+  const page = async (query = '') => (await fetch(`${registry.url}/logs${query}`)).text()
+  try {
+    await recordLog({ level: 'error', message: 'logs-page <b>failed</b>', detail: 'at line 4', source: 'server', echo: false })
+    await recordLog({ level: 'warn', message: 'logs-page is slow', source: 'server', echo: false })
+    const all = await page()
+    assert.match(all, /logs-page &#60;b&#62;failed/)
+    assert.match(all, /at line 4/)
+    assert.match(all, /logs-page is slow/)
+    const errors = await page('?level=error')
+    assert.match(errors, /logs-page &#60;b&#62;failed/)
+    assert.doesNotMatch(errors, /logs-page is slow/)
+    // An empty level is All. A day without a file, or not a day, falls back to today.
+    assert.match(await page('?level=&day=../../x'), /logs-page is slow/)
+    await writeFile(join(process.env.LIVE_PLAN_LOG_HOME ?? '', 'registry', '2026-01-02.log'), '')
+    const empty = await page('?day=2026-01-02')
+    assert.match(empty, /value="2026-01-02" selected/)
+    assert.match(empty, /No logs for this day/)
+  } finally {
+    await registry.close()
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('with sharing on, a device needs the link to read the logs, and its plan page can still report errors', () => {
+  assert.equal(lanProtectedRequest('GET', '/logs'), true)
+  assert.equal(lanProtectedRequest('GET', '/api/logs'), true)
+  assert.equal(lanProtectedRequest('POST', '/api/logs'), false)
 })
 
 test('a firewall warning is not shown while sharing is off', async () => {

@@ -384,7 +384,7 @@ Browser API calls from a hosted page are prefixed with `/plans/<id>`. Root `/api
 
 ## Logs
 
-Errors, warnings, and logs for development are files under `~/.config/living-plan/logs` ([ADR 0015](decisions/0015-service-logs.md)). winston writes one registry file per local day and one file per plan. The page posts browser console output and script errors to `POST /plans/<id>/api/logs` and does not render them. `GET /api/logs` reads today's registry file. Nothing in the log is a submission, so no agent receives it. A restart leaves the files in place.
+Errors, warnings, and logs for development are files under `~/.config/living-plan/logs` ([ADR 0015](decisions/0015-service-logs.md)). winston writes one registry file per local day and one file per plan. The page posts browser console output and script errors to `POST /plans/<id>/api/logs` and does not render them. `GET /api/logs` reads today's registry file, and the local `/logs` page (`src/logsPage.ts`) shows any day that still has one, to this computer only. Nothing in the log is a submission, so no agent receives it. A restart leaves the files in place.
 
 ## Session lifecycle
 
@@ -435,7 +435,7 @@ While execution is active, plan forms and review return HTTP 409. Comments stay 
 
 One connection per page, in `client/planEvents.ts`, carries every event to one hub that the page's listeners attach to: SSE on the local service, the Durable Object socket on a hosted plan ([ADR 0029](decisions/0029-page-stream-catches-up.md)). Each time it opens, the host sends `hello` with the mode, the review, and the run, so a page that was disconnected catches up without a reload. The host pings an open page every 20 seconds (SSE `ping`, or `pong` to the page's `ping`). A stream quiet for 50 seconds, refused, or closed is opened again with a backoff of up to 15 seconds, and again on `online`, on `pageshow`, and when the tab becomes visible. `client/planStatusMark.ts` turns that state into the status, the tab icon, the lock banner, and the locked plan panel on both hosts. It reads Reconnecting while the stream has been down for three seconds.
 
-`/api/execution/start`, `/push`, and `/stop` set a run by hand. No MCP tool calls them. The host merges the fields sent into the stored run with `applyExecutionChange` (`src/execution.ts`): `start` turns the run on, `push` keeps it as it is, `stop` turns it off and keeps the last step and graph.
+`/api/execution/start`, `/push`, and `/stop` set a run by hand. The MCP tool `update_run` calls them (`src/mcp/runTool.ts`). The host merges the fields sent into the stored run with `applyExecutionChange` (`src/execution.ts`): `start` turns the run on, `push` keeps it as it is, `stop` turns it off and keeps the last step and graph.
 
 After an approve verdict, or an approve gate answered yes, the run's `follow` is `armed` and the run follows the plan file (`src/runFollow.ts`). An edit of the plan file that leaves a workflow step past pending starts it; the approval, an answer, or a push alone does not. Every step done or one failed ends it, whatever started it, and it stays armed. An explicit `stop` sets `follow` to `off` until the next approval. The local session settles the run after a file reload, an answer, a verdict, and each execution change; the Durable Object does the same after an upload, a page edit, an answer, a verdict, and each execution route ([ADR 0035](decisions/0035-six-plan-commands.md)).
 
@@ -493,7 +493,7 @@ On the local service an open plan is measured from its session, a finished one h
 | `src/lanConfig.ts`, `src/lanAddress.ts`, `src/lanAccess.ts`, `src/lanFirewall.ts`, `src/lanCommand.ts` | Opt-in LAN preference, address choice, cookie gate, firewall rule, and turning it on or off |
 | `src/mdnsPacket.ts`, `src/mdnsPublish.ts` | DNS-SD announcement for `living-plan.local` while LAN mode is on |
 | `src/cli.ts` | Private entry of the service: `dashboard --json`, `registry`, `lan on`, `lan off`, `desktop`, and `skills` |
-| `src/agentsPage.ts`, `src/localSettingsRoutes.ts` | The local `/agents` page, and the routes for the agent list and network sharing that Settings shows on this computer |
+| `src/agentsPage.ts`, `src/logsPage.ts`, `src/localPage.ts`, `src/localSettingsRoutes.ts` | The local `/agents` and `/logs` pages, their shared shell, and the routes for the agent list and network sharing that Settings shows on this computer |
 | `src/cloudStore.ts` | Reads `cloud.json`, where versions before 3.0 saved the cloud host. The Mac app starts from that host |
 | `src/entry.ts`, `src/pageRoutes.ts` | Worker entry. Pages go to TanStack Start. Auth, plan APIs, and WebSockets go to `src/host`. `GET /sw.js` is the shell worker. `GET /manifest.webmanifest` is the install manifest |
 | `src/client.tsx`, `src/shellCache.ts`, `client/main.tsx` | Browser shell cache. The hosted client entry and the local plan bundle register it. Install precaches the client build. Sign-out drops cached documents |

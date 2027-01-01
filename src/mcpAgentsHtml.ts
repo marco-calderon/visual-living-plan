@@ -55,7 +55,7 @@ export function mcpAgentsHtml(url = LOCAL_MCP_URL): string {
         ${localServiceHtml()}`
 }
 
-/** Signed-in agents and network sharing. Hidden until this computer's service answers, so a phone never sees them. */
+/** Signed-in agents, network sharing, and the link to the logs. Hidden until this computer's service answers, so a phone never sees them. */
 function localServiceHtml(): string {
   return `<section class="block settings-section" data-section data-local-agents hidden>
           <h3>Signed-in agents</h3>
@@ -69,6 +69,11 @@ function localServiceHtml(): string {
           <pre class="agents-code" data-lan-link hidden><code></code></pre>
           <p class="settings-copy" data-lan-warning hidden></p>
           <p class="settings-actions"><button type="button" class="plan-btn" data-lan-toggle></button></p>
+        </section>
+        <section class="block settings-section" data-section data-local-logs hidden>
+          <h3>Logs</h3>
+          <p class="settings-copy">Errors and warnings from the plan service and plan pages. They help when something does not work.</p>
+          <p class="settings-actions"><a class="plan-btn" href="/logs">Open logs</a></p>
         </section>
         <script>${LOCAL_SERVICE_SCRIPT}</script>`
 }
@@ -132,6 +137,8 @@ const LOCAL_SERVICE_SCRIPT = `(() => {
               toggle.hidden = !state.canChange
               toggle.disabled = false
               lan.hidden = false
+              const logs = document.querySelector('[data-local-logs]')
+              if (logs) logs.hidden = false
             }
             const readLan = () => json('/api/settings/lan')
             toggle.addEventListener('click', async () => {
