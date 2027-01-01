@@ -89,10 +89,10 @@ Skip when the change is a single obvious step, the user asked for plain prose, o
 6. Do the work, one phase at a time, and update the plan at every checkpoint (see Keep the plan current). For each phase, in this order:
    1. Set the phase to `status="active"` and publish. Do this before you start its work.
    2. Do the work of that phase. When something in the table below happens, publish it then, not later.
-   3. Set the phase to `done`, or to `failed` or `blocked` with the reason in its body, and publish. You can set the next phase to `active` in the same publish.
+   3. Set the phase to `done`, or to `failed` or `blocked` with the reason in its body, and publish.
    4. Collect what the person sent: call `wait_for_events`. When you have more work to do and the call blocks you, pass `timeout_seconds` 5. Handle each event, then start the next phase.
 
-   After an approve verdict, or an approve gate answered yes, the run follows these statuses. The first phase you set to `active` makes the page show Executing. The approval alone starts nothing, so the person can still answer and comment until your first change after it. When every workflow step is done the run ends and the page shows Completed. A failed step ends it and shows Stopped. Setting a phase back to `active` starts it again. While the run is on, the page refuses new answers, comments, and verdicts; `reply_to_comment` still works.
+   After an approve verdict, or an approve gate answered yes, the run follows these statuses. The approval alone starts nothing. Your first publish after it that has a phase past `pending` starts the run, and the page shows Executing. Until then the person can still answer and comment. When every workflow step is done the run ends and the page shows Completed. A failed step ends it and shows Stopped, also when another phase is `active`. Set that phase back to `active` to try it again, or change or remove it when you continue another way. A `blocked` step does not end the run. While the run is on, the page refuses new answers, comments, and verdicts; `reply_to_comment` still works. To ask the person something then, see Ask the person during a run.
    - The plan's own steps are enough for most runs. To show more, such as parallel jobs or retries you find during the work, call `update_run` with `action` `update` and a `graph`. Its nodes are `{ id, label, detail, status, ref }` and its edges `{ from, to, label, fromSide, toSide }`. A node with a workflow step's id updates that step, and a new id adds a step beside the workflow. Each `graph` replaces the last one you sent. Send `{ "nodes": [] }` to remove the steps you added when they are no longer true, because one left `failed` or `active` also counts in the next run. A step from the plan never moves back: to show one `failed` or `blocked`, set its phase status in the plan.
    - `update_run` `start` runs a plan that had no approval, and `stop` ends a run by hand. After a `stop`, the plan does not start the run again until the next approval.
 7. When the work is finished, publish the final state first: every phase `done` or `failed`, every checklist line up to date, and the result in the text. Then stop calling `wait_for_events`. Call `close_plan` when the plan should leave the service. On the account server it stays in the dashboard history, and `serve_plan` with its id opens it again.
@@ -112,8 +112,8 @@ The person follows your work on the page. The page does not see your work: it sh
 |---|---|
 | You start a step | Its phase is `active`. Only one phase is `active` |
 | You finish a step | Its phase is `done`, and its body has the result in one line: what changed, a link, a test count |
-| A step waits for the person or for something else | Its phase is `blocked`, and its body says what it waits for |
-| A step fails and you stop trying | Its phase is `failed`, and its body says why |
+| A step waits for the person or for something else | Its phase is `blocked`, and its body says what it waits for. For an answer on the page, see Ask the person during a run |
+| A step fails and you stop trying | Its phase is `failed`, and its body says why. This ends the run |
 | You finish a checklist line | That `<item>` has `done="true"` |
 | The work needs a new step, or a step is not needed or changes | Add, remove, or change the phase **and** its line and edges in `<workflow>` |
 | The person answers, comments, or tells you something in the chat that changes the plan | The plan text says what was decided |
@@ -124,6 +124,17 @@ Keep the `id` of every phase, interaction, and workflow step when you update. Do
 **Before you start the next step, before you ask the person something, and before you say that the work is done**, check that the page matches the real state of the work: no finished phase still `active`, no started phase still `pending`, no decision missing. If it does not match, publish first.
 
 If you track the work in a to-do list also, update the plan each time you update that list. After a resume or a summary of a long conversation, read your plan file, correct its statuses, and publish before you continue.
+
+### Ask the person during a run
+
+A run locks the page, and a `blocked` phase does not unlock it. If you only mark the phase `blocked` and wait, the person cannot answer. Do this:
+
+1. Call `update_run` with `action` `stop`. The page accepts answers, comments, and verdicts again.
+2. Publish the question as an interaction, with the phase `blocked`. Then call `wait_for_events` until the answer arrives.
+3. Put the decision in the plan, set the phase back to `active`, and publish.
+4. Call `update_run` with `action` `start`. The plan does not start the run again by itself after a `stop`. Only a new approval does that.
+
+When the person answers in the chat instead, you do not need to stop the run.
 
 ## Answering a comment
 

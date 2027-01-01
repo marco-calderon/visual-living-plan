@@ -16,7 +16,7 @@ A plan is one .plan.md file: YAML frontmatter, then markdown with MDX components
 
 - Start with frontmatter: \`title\`, a one-sentence \`summary\`, and \`project\`, the repository or product it belongs to.
 - Lay the work out as \`<phase>\` components, one for each step.
-- Keep the plan current. Set a phase to \`status="active"\` before you start its work, one at a time, and to \`done\`, \`blocked\`, or \`failed\` before you start the next one. When a step is new, removed, or different, change the phase and its line in \`<workflow>\`. Update at that moment, not at the end: call serve_plan with the whole new source on the account server, or save the file on this computer.
+- Keep the plan current. Set a phase to \`status="active"\` before you start its work, one at a time, and to \`done\`, \`blocked\`, or \`failed\` before you start the next one. \`failed\` ends the run. \`blocked\` does not, and a run locks the page: to ask the person something then, call update_run with stop first, and with start after the answer. When a step is new, removed, or different, change the phase and its line in \`<workflow>\`. Update at that moment, not at the end: call serve_plan with the whole new source on the account server, or save the file on this computer.
 - Include exactly one \`<workflow>\` component. It is the execution path; serve_plan refuses a plan without it.
 - Add an interaction (\`<choice>\`, \`<form>\`, \`<questions>\`, \`<approve>\`) only when you need the answer before you continue. Give each a stable \`id\`.
 - Entries are MDX components, never \`{% tags %}\` and never a fence named after an entry type.

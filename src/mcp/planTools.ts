@@ -32,15 +32,15 @@ KEEP THE PLAN CURRENT. The person follows your work on the page, and it shows on
 - You finish a step: set it to "done" before you start the next one. Use "blocked" or "failed", with the reason in its body, when it cannot go on.
 - The plan changes: a step is new, removed, or different, or there is a decision or an answer.
 
+After an approval, your first active phase starts a run. A run locks answers and comments on the page, also while a phase is blocked. To ask the person then, call update_run with stop, ask, and after the answer call update_run with start.
+
 1. Call plan_format once to learn the format, unless you have the live-plan skill. Write a .plan.md file, with one phase for each step. Name its \`project\`; when list_projects has a name that fits, use exactly that name.
-2. Call serve_plan with the file's absolute path. Fix what it refuses and call again. A new plan's page opens for the person; "opened" says where. When they ask to see it again, run \`open "living-plan://plans/<id>"\` on macOS, else open the URL in a browser.
-3. Call wait_for_events for what the person submits: answers, comments, and verdicts. An empty list means nothing came yet. Call it again while you wait for the person, and with a short timeout after each step while you work.
+2. Call serve_plan with the file's absolute path. Fix what it refuses and call again. A new plan's page opens for the person; "opened" says where. When they ask to see it again, run \`open "living-plan://plans/<id>"\` on macOS; if that fails, open the URL in a browser.
+3. Call wait_for_events for what the person submits: answers, comments, verdicts, and edits (read the file again). An empty list means nothing came yet. Call it again while you wait for the person, and with a short timeout after each step while you work.
 4. Answer each comment with reply_to_comment.
 5. Call set_mode with review when you need a verdict. After iterate, update the plan and call it again.
 6. Do the work, and edit the file at each moment above. The page updates when you save. Call serve_plan after a larger edit to check the file.
-7. When the work is done, write the final statuses, then call close_plan.
-
-Optional: update_run draws a custom live diagram or starts and stops the run by hand.`
+7. When the work is done, write the final statuses, then call close_plan.`
 
 export type PlanToolOptions = {
   planHost: PlanHost
