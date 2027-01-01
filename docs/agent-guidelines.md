@@ -54,7 +54,7 @@ Skip it for a one-step change, when the user asked for prose only, or when nobod
 4. An `edit` event means the person changed the plan on the page. It carries the new source on the account server. Take it into your plan before you publish again: `serve_plan` refuses while an edit is waiting.
 5. A `comment` event has `id`, `partId`, `kind`, `excerpt`, and `text`. The page already shows it in progress. Do the work, then call `reply_to_comment`. Use the outcome `errored` or `issues` when that is the result.
 6. For a verdict on the whole plan, call `set_mode` with `review` and wait for the `review` event. On **deny**, stop the work, and wait for events once more so no comment is lost. On **iterate**, change the plan, publish it, answer the comments, and call `set_mode` with `review` again; the round goes up by itself. On **approve**, the plan returns to watch. `set_mode` refuses `review` while the last verdict has not reached an agent.
-7. After an approve verdict, or an approve gate answered yes, the run follows the plan. Mark the phase you start `status="active"` and publish: that change makes the page show Executing and locks forms, comments, and review (HTTP 409). The approval alone starts nothing. Mark each phase `done` or `failed` as it finishes. Every workflow step done ends the run and shows Completed. A failed step ends it and shows Stopped. A phase set back to `active` starts it again.
+7. After an approve verdict, or an approve gate answered yes, the run follows the plan. Mark the phase you start `status="active"` and publish: that change makes the page show Executing and locks forms, comments, and review (HTTP 409). The approval alone starts nothing. Mark each phase `done` or `failed` as it finishes, or `blocked` while it waits. A `blocked` phase keeps the run on and the page locked: to ask the person something, call `update_run` with `stop` first, and with `start` after the answer. Every workflow step done ends the run and shows Completed. A failed step ends it and shows Stopped. A phase set back to `active` starts it again.
 8. When the work is finished, call `close_plan` if the plan should leave the service.
 
 Changes between two publishes are marked on the page as added, edited, and removed sections.
@@ -85,7 +85,7 @@ Full component shapes and the JSON each interaction returns are in [`skills/live
 Authoring rules:
 
 - Keep one plan file for the task. Update it in place.
-- Mark exactly one phase `active` while work is underway.
+- Update the plan at every checkpoint, not at the end: mark a phase `active` before you start its work, and `done`, `blocked`, or `failed` before you start the next one. Mark exactly one phase `active` while work is underway. Update it also when a step or a decision changes. The full list is in the skill, under [Keep the plan current](../skills/live-plan/SKILL.md#keep-the-plan-current).
 - Add an interaction only when you will block on the answer.
 - Answer every comment with `reply_to_comment`.
 - Prose is connective. Status, risks, and decisions belong in `phase` and `callout` components.
