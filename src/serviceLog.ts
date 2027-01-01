@@ -391,7 +391,8 @@ function fromLine(raw: unknown): StoredLine | undefined {
   const level = levelFromLine(row)
   if (!level || typeof row.message !== 'string' || !row.message) return undefined
   const at = typeof row.at === 'number' ? row.at : typeof row.timestamp === 'string' ? Date.parse(row.timestamp) : Number.NaN
-  if (!Number.isFinite(at)) return undefined
+  // A damaged line can hold a number that is not a date.
+  if (Number.isNaN(new Date(at).getTime())) return undefined
   const source = typeof row.source === 'string' && row.source ? row.source : 'server'
   const id = typeof row.id === 'string' && row.id ? row.id : `log_${Math.trunc(at).toString(36)}`
   const detail = typeof row.detail === 'string' && row.detail ? row.detail : undefined

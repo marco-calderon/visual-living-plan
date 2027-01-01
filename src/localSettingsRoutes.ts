@@ -3,7 +3,7 @@
  * signed in to the local MCP server, and local network sharing ([ADR 0059]). The Logs page is here too.
  *
  * Only a page on this computer may call these. With network sharing on, a phone can open plans, but
- * it cannot sign agents out, turn sharing off, or read the sharing link or the logs.
+ * it cannot sign agents out, turn sharing off, read the sharing link, or open the Logs page.
  *
  * [ADR 0059]: ../docs/architecture/decisions/0059-mcp-only.md
  */

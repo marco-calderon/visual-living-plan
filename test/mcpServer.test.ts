@@ -340,6 +340,7 @@ test('an agent signs in with OAuth and drives a plan with the plan tools over MC
     assert.deepEqual([live.active, live.step, live.graph?.nodes.length], [true, 'Load test', 1])
     assert.equal(toolJson(await run({ action: 'stop' })).running, false)
     assert.equal((await execution()).graph?.nodes.length, 1, 'the last diagram stays')
+    assert.deepEqual(toolJson(await run({ action: 'update', graph: { nodes: [] } })).steps, planned)
 
     const mode = toolJson(await client.callTool({ name: 'set_mode', arguments: { plan: service.plan, mode: 'review' } }))
     assert.equal(mode.mode, 'review')

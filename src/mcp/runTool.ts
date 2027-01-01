@@ -5,7 +5,7 @@ import { mergePlannedExecution, type ExecutionAction, type ExecutionGraph, type 
 const MAX_STEPS = 100
 const MAX_LINKS = 300
 
-const stepId = z.string().min(1).max(120)
+const stepId = z.string().trim().min(1).max(120)
 const side = z.enum(['top', 'right', 'bottom', 'left'])
 
 const diagram = z.strictObject({
@@ -19,9 +19,9 @@ const diagram = z.strictObject({
         ref: stepId.optional().describe('Id of the plan block a click opens'),
       }),
     )
-    .min(1)
     .max(MAX_STEPS)
-    .refine((nodes) => new Set(nodes.map((node) => node.id)).size === nodes.length, 'Each step needs its own id.'),
+    .refine((nodes) => new Set(nodes.map((node) => node.id)).size === nodes.length, 'Each step needs its own id.')
+    .describe('An empty list removes the steps you added'),
   edges: z
     .array(
       z.strictObject({
@@ -75,7 +75,7 @@ export function registerRunTool(
     {
       title: 'Update the run',
       description:
-        "Draw a custom live diagram, or start or stop the run by hand. Optional: after an approval the run follows the phase statuses in the plan. update changes the diagram and the current step, and leaves the run on or off. start turns the run on, which locks answers, comments, and verdicts on the page. stop turns it off and keeps the last diagram; the plan does not start the run again until the next approval. A field you leave out keeps its value, and a graph replaces the last graph you sent. The run ends by itself when every step is done or one failed.",
+        "Draw a custom live diagram, or start or stop the run by hand. Optional: after an approval the run follows the phase statuses in the plan. update changes the diagram and the current step, and leaves the run on or off. start turns the run on, which locks answers, comments, and verdicts on the page. stop turns it off and keeps the last diagram; the plan does not start the run again until the next approval. A field you leave out keeps its value, and a graph replaces the last graph you sent. Remove steps you added when they are no longer true: one left failed or active also counts in the next run. A workflow step never moves back, so to show one failed or blocked, set its phase status in the plan. The run ends by itself when every step is done or one failed.",
       inputSchema: z.strictObject({
         plan,
         action: z.enum(['start', 'update', 'stop']),

@@ -151,7 +151,7 @@ test('the Logs page filters by level and day, and shows a message as text', asyn
     assert.doesNotMatch(errors, /logs-page is slow/)
     // An empty level is All. A day without a file, or not a day, falls back to today.
     assert.match(await page('?level=&day=../../x'), /logs-page is slow/)
-    await writeFile(join(process.env.LIVE_PLAN_LOG_HOME ?? '', 'registry', '2026-01-02.log'), '')
+    await writeFile(join(process.env.LIVE_PLAN_LOG_HOME ?? '', 'registry', '2026-01-02.log'), '{"level":"error","message":"damaged","at":1e300}\n')
     const empty = await page('?day=2026-01-02')
     assert.match(empty, /value="2026-01-02" selected/)
     assert.match(empty, /No logs for this day/)
